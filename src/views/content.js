@@ -195,6 +195,12 @@ function overview(root, ctx) {
   const p = ctx.data.project;
   const words = u.words.get(p.sourceLocale) ?? 0;
   const unit = (code) => (CJK.test(code) ? "characters" : "words");
+  // in the page header, beside the language picker
+  const head = root.querySelector(".page-head");
+  if (head) head.append(h("div.head-actions",
+    h("button.btn", { type: "button", title: "Export the script: the story to read, print or send (printable page or Markdown)", onclick: () => exportScript(ctx).catch(fail) }, "⇩ Script"),
+    h("button.btn", { type: "button", title: "Save a copy: a dated zip of project.json, ui-text.json and every conversation, to keep outside Drive", onclick: () => downloadBackup(ctx).catch(fail) }, "⇩ Backup"),
+    head.lastElementChild));
   root.append(
     h("div.stats",
       stat(ctx.data.conversations.length, "conversations"),
@@ -204,8 +210,6 @@ function overview(root, ctx) {
       stat(p.characters.length, "characters"),
       stat(p.locations.length, "locations"),
       stat(p.storyScenes.length, "story scenes")),
-    h("div.row-actions", h("span"), h("button.btn", { type: "button", title: "The story as a script to read, print or send", onclick: () => exportScript(ctx).catch(fail) }, "⇩ Export the script"),
-      h("button.btn", { type: "button", title: "A dated zip of project.json, ui-text.json and every conversation, to keep outside Drive", onclick: () => downloadBackup(ctx).catch(fail) }, "⇩ Save a copy")),
     h("h2", "Translation"),
     h("div.progress-list", p.locales.map((l, i) => {
       const done = u.translated.get(l.code) ?? 0;
@@ -213,8 +217,8 @@ function overview(root, ctx) {
       return h("div.progress-row",
         h("span", l.name, l.code === p.sourceLocale ? h("span.dim", " source") : null),
         h("span.bar", h("span", { style: { width: pct + "%" } })),
-        h("span.dim", `${done} / ${u.lines}`),
-        h("span.dim", `${(u.words.get(l.code) ?? 0).toLocaleString()} ${unit(l.code)} · ${readingTime(u.words.get(l.code) ?? 0, l.code)}`),
+        h("span.dim.progress-count", `${done} / ${u.lines}`, h("span.progress-pct", ` ${pct}%`)),
+        h("span.dim.progress-detail", `${(u.words.get(l.code) ?? 0).toLocaleString()} ${unit(l.code)} · ${readingTime(u.words.get(l.code) ?? 0, l.code)} to read`),
         h("span.lang-tools",
           h("button.mini.faint", { type: "button", title: "Earlier in the game's language list", "aria-label": `Move ${l.name} up`, disabled: i === 0, onclick: () => moveLanguage(ctx, l.code, -1) }, "↑"),
           h("button.mini.faint", { type: "button", title: "Later in the game's language list", "aria-label": `Move ${l.name} down`, disabled: i === p.locales.length - 1, onclick: () => moveLanguage(ctx, l.code, 1) }, "↓"),
