@@ -10,6 +10,7 @@ import { contentView } from "./content.js";
 import { loadUnityReport, watchUnityReport } from "../unity.js";
 import { installJump } from "../jump.js";
 import { menu, ask, confirm } from "../pickers.js";
+import { recordProgress } from "../progress.js";
 
 const LOCALE_KEY = "gpsw.locale";
 let current = null; // { folderId, data, session }
@@ -84,10 +85,17 @@ export function projectView(root, { folderId, section = "conversations", item, l
       rememberGame(folderId, data.folder?.name ?? data.project.game);
       const session = createSession(data);
       current = { folderId, data, session };
+      let progressTimer = 0;
       session.onState((state, error) => {
         if (current?.session === session && !$("#sync").hidden) showSync(session);
+        // writing progress: counted after saves (not on every key)
+        if (state === "saved") {
+          clearTimeout(progressTimer);
+          progressTimer = setTimeout(() => recordProgress(folderId, data), 2000);
+        }
       });
       await session.restoreDrafts();
+      recordProgress(folderId, data);
       root.replaceChildren();
       render(root, current.data, section, item, line);
       loadUnityReport(data).then(() => dispatchEvent(new Event("gpsw:unity")), () => {});
@@ -105,7 +113,7 @@ function render(root, data, section, item, line) {
   const locale = localStorage.getItem(LOCALE_KEY) || data.project.sourceLocale;
   showSync(current.session);
   const ctx = {
-    data, base, section, item, session: current.session,
+    data, base, section, item, session: current.session, folderId: current.folderId,
     locale: data.project.locales.some((l) => l.code === locale) ? locale : data.project.sourceLocale,
     setLocale(code) {
       localStorage.setItem(LOCALE_KEY, code);

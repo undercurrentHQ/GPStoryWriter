@@ -365,7 +365,7 @@ function row(ctx, r, src, loc, terms, hant) {
       h("span.dim", ` ${r.choice ? "choice" : r.speaker || "narration"}`))
     : h("div.tr-where", h("span.dim", "UI text "), h("code", r.key));
 
-  const input = h("textarea.input.tr-input", { rows: 1, spellcheck: false, placeholder: "Not translated yet" });
+  const input = h("textarea.input.tr-input", { rows: 1, spellcheck: true, lang: loc, placeholder: "Not translated yet" });
   input.value = text[loc] ?? "";
   const grow = () => { input.style.height = "auto"; input.style.height = `${input.scrollHeight + 2}px`; };
   requestAnimationFrame(grow);

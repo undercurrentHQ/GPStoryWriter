@@ -20,6 +20,7 @@ import { mapView } from "./map.js";
 import { exportScript } from "../export.js";
 import { downloadBackup } from "../backup.js";
 import { notInUnityYet, ago } from "../unity.js";
+import { recordProgress, progressSummary, setGoal } from "../progress.js";
 
 const ID = /^[A-Za-z][A-Za-z0-9]*$/;
 const FLAG = /^[A-Za-z][A-Za-z0-9_]*$/;
@@ -226,10 +227,45 @@ function overview(root, ctx) {
     })),
     h("div.row-actions", h("button.btn", { type: "button", onclick: (e) => addLanguage(ctx, e.currentTarget).catch(fail) }, "＋ Language")),
     h("p.hint", "Pick a conversation on the left to write in it, or make one with ＋ New."),
+    writingCard(ctx),
     unityCard(ctx),
     ...speakerLabels(ctx),
     mediaImport(ctx),
   );
+}
+
+// Writing progress on this computer: today, this week, the last two weeks, an optional daily goal.
+function writingCard(ctx) {
+  if (ctx.data.sample || !ctx.folderId) return null;
+  recordProgress(ctx.folderId, ctx.data);
+  const s = progressSummary(ctx.folderId);
+  const unit = CJK.test(ctx.data.project.sourceLocale) ? "characters" : "words";
+  const signed = (n) => (n > 0 ? "+" : "") + n.toLocaleString();
+  const max = Math.max(1, s.goal, ...s.days.map((d) => d.gained));
+  const card = h("section.card.writing-card",
+    h("h2", "Writing"),
+    h("div.stats",
+      stat(signed(s.today), `${unit} today${s.goal ? ` of ${s.goal.toLocaleString()}` : ""}`),
+      stat(signed(s.week), `${unit} this week`),
+      s.streak > 1 ? stat(s.streak, "days in a row") : null),
+    s.goal ? h("div.goal-bar", { title: `${Math.min(100, Math.round((Math.max(0, s.today) / s.goal) * 100))}% of today's goal` },
+      h("span", { style: { width: Math.min(100, Math.max(0, (s.today / s.goal) * 100)) + "%" } })) : null,
+    h("div.day-bars", { "aria-label": "The last 14 days" }, s.days.map((d) => h("span.day-bar", {
+      title: `${d.date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}: ${signed(d.gained)} ${unit}`,
+    }, h(`span${d.gained < 0 ? ".neg" : s.goal && d.gained >= s.goal ? ".met" : ""}`, { style: { height: Math.round((Math.min(max, Math.abs(d.gained)) / max) * 100) + "%" } })))),
+    h("p.hint", `Text added minus text removed, in the source language, counted on this computer.${s.started ? "" : " Counting starts now."} `,
+      h("button.link", { type: "button", onclick: () => askGoal(ctx).catch(fail) }, s.goal ? "Change the daily goal" : "Set a daily goal")));
+  return card;
+}
+
+async function askGoal(ctx) {
+  const unit = CJK.test(ctx.data.project.sourceLocale) ? "characters" : "words";
+  const current = progressSummary(ctx.folderId).goal;
+  const v = await ask({ title: "Daily goal", label: `${unit[0].toUpperCase() + unit.slice(1)} a day (empty: no goal)`, value: current ? String(current) : "", type: "number",
+    validate: (t) => (t.trim() && !(Number(t) > 0) ? "A number above 0, or empty." : null) });
+  if (v === undefined || v === null) return;
+  setGoal(ctx.folderId, Math.round(Number(v) || 0));
+  dispatchEvent(new HashChangeEvent("hashchange"));
 }
 
 // What Unity reported: its last sync, what was saved here since, and the Content Check's findings with links to the lines.

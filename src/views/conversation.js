@@ -153,7 +153,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
       h(`div.script.editing${translating ? ".translating" : ""}`, list(conv.body, 0),
         conv.noteAfter && !translating ? noteEl(conv.noteAfter, () => edit(() => { delete conv.noteAfter; })) : null),
       followsPanel(),
-      translating ? null : h("p.hint.keys", "Enter: next line · Shift+Enter: new row in the text · Backspace in an empty line: remove it · Alt+↑/↓: move · Ctrl+1/2/3: red/green/blue · Ctrl+0: plain · Ctrl+Z: undo"),
+      translating ? null : h("p.hint.keys", "Enter: next line (the other speaker) · Ctrl+Enter: next line, same speaker · Alt+S: who says it · Shift+Enter: new row in the text · Backspace in an empty line: remove it · Alt+↑/↓: move · Ctrl+1/2/3: red/green/blue · Ctrl+0: plain · Ctrl+Z: undo"),
     ].filter(Boolean));
     applyMarks();
     scrollTo(0, y);
@@ -572,6 +572,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
   function textField(key, holder, placeholder, keys) {
     holder.text ??= {};
     const f = richField({
+      lang: loc,
       value: holder.text[loc] ?? "",
       placeholder: translating ? `${localeName(loc)}…` : placeholder,
       chipLabel,
@@ -635,8 +636,19 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     if (translating) return bookmarkKey;
     return (e, f) => {
       if (bookmarkKey(e)) return true;
-      if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+      if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
         addLine(nodes, i + 1, nextSpeaker(nodes, i));
+        return true;
+      }
+      // Ctrl+Enter: the next line by the same speaker (a speech in several boxes)
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+        addLine(nodes, i + 1, n.speaker ?? "");
+        return true;
+      }
+      // Alt+S: who says it (a searchable list: type a name, Enter)
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyS") {
+        const anchor = f.el.closest(".card")?.querySelector(".speaker-btn");
+        if (anchor) pickSpeaker(anchor, n, n.lineId).catch(fail);
         return true;
       }
       if (e.key === "Backspace" && f.isEmpty() && !n.signal && !n.flag && !n.sfx && nodes.length > 1) {

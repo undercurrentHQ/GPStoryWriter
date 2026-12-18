@@ -55,6 +55,9 @@ owner. Data lives in Google Drive (one folder per game, format in `FORMAT.md`); 
    report (Overview, Story map, conversation), offline: games opened before open from IndexedDB without signing in
    (views/project.js recentGames; `navigator` is shadowed there by the sidebar function: use window.navigator),
    "Install app" button (beforeinstallprompt), conversation groups renamed or deleted (empty only) from the sidebar ⋯.
+12. Done 2026-12-19: spell check in each text's language (richField `lang`), Ctrl+Enter (same speaker) and Alt+S (speaker
+   picker) while writing, writing progress on Overview (progress.js: daily source-word totals in localStorage per game,
+   optional daily goal).
 10. Done 2026-12-19: Ctrl+K jump (jump.js), "Save a copy" zip (backup.js), style notes per language and glossary
    (lint.js styleProblems, level "style"), history shows what changed since a version (diff.js), text fit from Unity's
    measured boxes (fit.js), play-through coverage on the Story map.

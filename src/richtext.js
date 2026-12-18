@@ -46,7 +46,8 @@ export function fromAtoms(atoms) {
 // options: { value, placeholder, onInput(text), onKey(e, field) → true when handled, chipLabel(cmd, param),
 //            onChipClick(chipEl, atomIndex, field) }
 export function richField(options) {
-  const el = h("div.rich", { contenteditable: "true", spellcheck: "false", "data-placeholder": options.placeholder ?? "" });
+  // spell check in the text's own language (the browser's dictionaries; it skips languages it has none for)
+  const el = h("div.rich", { contenteditable: "true", spellcheck: options.lang ? "true" : "false", lang: options.lang ?? null, "data-placeholder": options.placeholder ?? "" });
   let atoms = toAtoms(options.value);
   let composing = false;
 
