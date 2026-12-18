@@ -132,6 +132,12 @@ export async function move(fileId, fromId, toId) {
   })).json();
 }
 
+export async function rename(fileId, name) {
+  return (await call(`${API}/files/${fileId}?fields=${FIELDS}`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }),
+  })).json();
+}
+
 // Moves a file to Drive's trash (it can be restored there for 30 days).
 export async function trash(fileId) {
   return (await call(`${API}/files/${fileId}?fields=${FIELDS}`, {

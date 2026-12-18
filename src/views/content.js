@@ -9,6 +9,7 @@ import { renameNames, portraitUses } from "../rename.js";
 import { localePicker, SECTIONS } from "./project.js";
 import { imageSlot, portraitDialog, portraitPreview, layersOf, soundButton, chooseFile } from "./media-ui.js";
 import { importMedia, uploadMedia } from "../media.js";
+import * as drive from "../drive.js";
 import { locations, miniGames } from "./world.js";
 import { translateView } from "./translate.js";
 
@@ -20,11 +21,11 @@ const ARG_KINDS = [
 ];
 
 export function contentView(root, ctx) {
-  const pages = { conversations: overview, story, characters, locations, items, flags, signals, sounds, text: uiText, translate: translateView };
+  const pages = { conversations: overview, story, characters, locations, items, minigames: miniGames, flags, signals, sounds, text: uiText, translate: translateView };
   const title = SECTIONS.find(([id]) => id === ctx.section)?.[1] ?? "Overview";
   const draw = () => {
     const scroll = document.scrollingElement.scrollTop;
-    root.replaceChildren(h("div.page-head", h("h1", ctx.section === "conversations" ? ctx.data.project.game : title), localePicker(ctx)));
+    root.replaceChildren(h("div.page-head", h("h1", pages[ctx.section] && ctx.section !== "conversations" ? title : gameTitle(ctx)), localePicker(ctx)));
     (pages[ctx.section] ?? overview)(root, { ...ctx, redraw: draw });
     document.scrollingElement.scrollTop = scroll;
   };
@@ -90,7 +91,7 @@ export function pickerButton(label, empty, onClick) {
 
 function usage(ctx) {
   if (ctx.data.usage) return ctx.data.usage;
-  const u = { lines: 0, speakers: new Map(), flagsSet: new Map(), flagsRead: new Map(), signals: new Map(), translated: new Map() };
+  const u = { lines: 0, speakers: new Map(), flagsSet: new Map(), flagsRead: new Map(), signals: new Map(), translated: new Map(), words: new Map() };
   const bump = (map, key, where) => {
     if (!map.has(key)) map.set(key, new Set());
     map.get(key).add(where);
@@ -99,7 +100,11 @@ function usage(ctx) {
   const texts = (text) => {
     if (!text) return;
     u.lines++;
-    for (const l of ctx.data.project.locales) if (text[l.code]) u.translated.set(l.code, (u.translated.get(l.code) ?? 0) + 1);
+    for (const l of ctx.data.project.locales) {
+      if (!text[l.code]) continue;
+      u.translated.set(l.code, (u.translated.get(l.code) ?? 0) + 1);
+      u.words.set(l.code, (u.words.get(l.code) ?? 0) + wordCount(text[l.code], l.code));
+    }
   };
   const walk = (list, name) => {
     for (const n of list ?? []) {
@@ -145,13 +150,47 @@ const stat = (n, label) => h("div.stat", h("b", n), h("span.muted", label));
 
 // ---- Overview -------------------------------------------------------------------------------
 
+// The game's name: click to rename it (project.json and the Drive folder).
+function gameTitle(ctx) {
+  const p = ctx.data.project;
+  return h("button.title-edit", { type: "button", title: "Rename the game", onclick: async () => {
+    const name = await ask({ title: "Game name", label: "Name (also the name of its Drive folder)", value: p.game ?? "", validate: (v) => (v ? "" : "Give it a name.") });
+    if (!name || name === p.game) return;
+    p.game = name;
+    projectChanged(ctx);
+    if (!ctx.data.sample) {
+      await drive.rename(ctx.data.folder.id, name).catch(fail);
+      ctx.data.folder.name = name;
+    }
+    dispatchEvent(new HashChangeEvent("hashchange"));
+  } }, p.game || "Untitled game", h("span.edit-icon", "✎"));
+}
+
+// Words in a text (for Chinese and Japanese, characters), leaving out markup, spaces and punctuation.
+const CJK = /^(zh|ja|ko)/;
+export function wordCount(text, locale) {
+  const plain = (text ?? "").replace(/\[[^\]]*\]/g, " ");
+  if (CJK.test(locale)) return (plain.match(/[\p{L}\p{N}]/gu) ?? []).length;
+  return (plain.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu) ?? []).length;
+}
+
+// Reading time at an unhurried pace: 230 words or 400 characters a minute.
+function readingTime(count, locale) {
+  const minutes = Math.round(count / (CJK.test(locale) ? 400 : 230));
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
 function overview(root, ctx) {
   const u = usage(ctx);
   const p = ctx.data.project;
+  const words = u.words.get(p.sourceLocale) ?? 0;
+  const unit = (code) => (CJK.test(code) ? "characters" : "words");
   root.append(
     h("div.stats",
       stat(ctx.data.conversations.length, "conversations"),
       stat(u.lines, "lines"),
+      stat(words.toLocaleString(), `${unit(p.sourceLocale)} of text`),
+      h("div.stat", { title: "At 400 characters or 230 words a minute" }, h("b", readingTime(words, p.sourceLocale)), h("span.muted", "to read")),
       stat(p.characters.length, "characters"),
       stat(p.locations.length, "locations"),
       stat(p.storyScenes.length, "story scenes")),
@@ -162,11 +201,71 @@ function overview(root, ctx) {
       return h("div.progress-row",
         h("span", l.name, l.code === p.sourceLocale ? h("span.dim", " source") : null),
         h("span.bar", h("span", { style: { width: pct + "%" } })),
-        h("span.dim", `${done} / ${u.lines}`));
+        h("span.dim", `${done} / ${u.lines}`),
+        h("span.dim", `${(u.words.get(l.code) ?? 0).toLocaleString()} ${unit(l.code)} · ${readingTime(u.words.get(l.code) ?? 0, l.code)}`));
     })),
     h("p.hint", "Pick a conversation on the left to write in it, or make one with ＋ New."),
+    ...speakerLabels(ctx),
     mediaImport(ctx),
   );
+}
+
+// "A：哥……" — a speaker label typed into the text (left by a script pasted with names). A prefix counts when it starts
+// at least two lines in the game, always the same speaker's, or it is the speaker's name; and the line has a speaker.
+const LABEL = /^\s*([^\s:：\[\]]{1,6})\s*[:：]\s*/;
+function findSpeakerLabels(ctx) {
+  const all = [];
+  for (const entry of ctx.data.conversations) {
+    const lines = [];
+    const visit = (nodes) => {
+      for (const n of nodes ?? []) {
+        for (const holder of [n, n.header ?? {}]) {
+          if (!holder.speaker || !holder.text) continue;
+          for (const [locale, t] of Object.entries(holder.text)) {
+            const m = LABEL.exec(t ?? "");
+            if (m) lines.push({ holder, locale, label: m[1], cut: m[0].length });
+          }
+        }
+        for (const o of n.options ?? []) visit(o.body);
+        for (const c of n.cases ?? []) visit(c.body);
+      }
+    };
+    visit(entry.data.body);
+    if (lines.length) all.push({ entry, lines });
+  }
+  const speakers = new Map();
+  for (const l of all.flatMap((f) => f.lines)) {
+    const key = `${l.locale}|${l.label}`;
+    if (!speakers.has(key)) speakers.set(key, { who: new Set(), n: 0 });
+    speakers.get(key).who.add(l.holder.speaker);
+    speakers.get(key).n++;
+  }
+  const counts = (l) => {
+    if (ctx.data.uiText.strings[l.holder.speaker]?.[l.locale] === l.label) return true;
+    const s = speakers.get(`${l.locale}|${l.label}`);
+    return s.n >= 2 && s.who.size === 1;
+  };
+  return all.map((f) => ({ entry: f.entry, lines: f.lines.filter(counts) })).filter((f) => f.lines.length);
+}
+
+function speakerLabels(ctx) {
+  const found = findSpeakerLabels(ctx);
+  if (!found.length) return [];
+  const total = found.reduce((n, f) => n + f.lines.length, 0);
+  const sample = (f) => [...new Set(f.lines.map((l) => l.label + "："))].join(" ");
+  return [h("section.card.media-import",
+    h("h2", "Speaker labels in the text"),
+    h("p", `${total} line(s) start with the speaker's name, like “${found[0].lines[0].label}：”, though the line already says who speaks. The game would show the label too.`),
+    h("ul.import-list", found.map((f) => h("li", convLink(ctx, f.entry.data.name), h("span.dim", ` ${f.lines.length} · ${sample(f)}`)))),
+    h("button.btn.primary", { type: "button", onclick: () => {
+      for (const f of found) {
+        for (const l of f.lines) l.holder.text[l.locale] = l.holder.text[l.locale].slice(l.cut);
+        ctx.session.changed(f.entry);
+      }
+      ctx.data.usage = null;
+      toast(`Removed ${total} speaker label(s) in ${found.length} conversation(s).`);
+      ctx.redraw();
+    } }, "Remove the labels"))];
 }
 
 // Pictures and sounds that are still only in Unity: Unity's Export Project copies them into StoryWriterExport/media.
@@ -380,7 +479,6 @@ function items(root, ctx) {
   }
 
   root.append(
-    h("h2", "Items"),
     h("p.hint", "Name and description in the language picked above. Click the square to set the icon."),
     h("div.grid", p.items.map((i) => h("div.card.item",
       h("div.card-head", imageSlot(ctx, { path: i.icon, folder: "media/item-icons", size: "small", onChange: (v) => { if (v) i.icon = v; else delete i.icon; projectChanged(ctx); ctx.redraw(); } }),
@@ -397,7 +495,6 @@ function items(root, ctx) {
       textField(ctx, i.id + "_desc", { multiline: true, placeholder: "Description" })))),
     h("button.btn", { type: "button", onclick: () => addItem().catch(fail) }, "＋ Item"),
   );
-  miniGames(root, ctx);
 }
 
 // ---- Flags & states ---------------------------------------------------------------------------------
@@ -616,7 +713,7 @@ function sounds(root, ctx) {
   root.append(
     h("div.section-head", h("p.hint", "Sounds for lines (♪) and signals. New ones go to Assets/Sounds/Story Writer in Unity."),
       h("button.btn.small-btn", { type: "button", onclick: () => add().catch(fail) }, "＋ Sound")),
-    p.media || ctx.data.sample ? null : h("p.hint", "Bring in Unity's sounds from the overview page to play them here."),
+    ...(p.media || ctx.data.sample ? [] : [h("p.hint", "Bring in Unity's sounds from the overview page to play them here.")]),
     h("div.sound-list", p.sounds.map((name) => h("div.sound-row", soundButton(ctx, name), h("code", name)))));
 }
 

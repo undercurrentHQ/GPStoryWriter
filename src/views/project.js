@@ -29,11 +29,12 @@ function showSync(session) {
 }
 
 export const SECTIONS = [
-  ["conversations", "Conversations"],
+  ["conversations", "Overview"],
   ["story", "Story scenes"],
   ["characters", "Characters"],
   ["locations", "Locations"],
-  ["items", "Items & mini games"],
+  ["items", "Items"],
+  ["minigames", "Mini games"],
   ["flags", "Flags & states"],
   ["signals", "Signals"],
   ["sounds", "Sounds"],

@@ -35,7 +35,7 @@ export function layoutMap(p) {
   }
 
   const pos = new Map();
-  const taken = new Set();
+  let taken = new Set();   // places taken in the block being laid out (its own coordinates)
   const place = (id, x, y, dx = 1, dy = 0) => {
     while (taken.has(`${x},${y}`)) {
       x += dx || 0;
@@ -49,7 +49,8 @@ export function layoutMap(p) {
   let top = 0;
   for (const seed of seeds) {
     if (pos.has(seed)) continue;
-    place(seed, 0, top);
+    taken = new Set();
+    place(seed, 0, 0);
     const queue = [seed];
     const block = [seed];
     while (queue.length) {
@@ -67,13 +68,8 @@ export function layoutMap(p) {
     const minY = Math.min(...block.map((id) => pos.get(id).y));
     for (const id of block) {
       const q = pos.get(id);
-      taken.delete(`${q.x},${q.y}`);
-    }
-    for (const id of block) {
-      const q = pos.get(id);
       q.x -= minX;
       q.y += top - minY;
-      taken.add(`${q.x},${q.y}`);
     }
     top = Math.max(...block.map((id) => pos.get(id).y)) + 1;
   }
@@ -326,7 +322,7 @@ export function locations(root, ctx) {
     h("div.section-head", h("p.hint", "Rooms linked by their move arrows. Click a room to edit it."),
       h("button.btn.small-btn", { type: "button", onclick: () => addLocation().catch(fail) }, "＋ Location")),
     mapView(ctx, select),
-    room ? roomEditor(ctx, room, () => deleteLocation(room).catch(fail)) : null);
+    ...(room ? [roomEditor(ctx, room, () => deleteLocation(room).catch(fail))] : []));
 }
 
 function roomEditor(ctx, l, remove) {
@@ -495,8 +491,7 @@ export function miniGames(root, ctx) {
     m.followUps.length > 1 ? h("p.hint", "The story scene's own entry wins; “any story scene” is the fallback.") : null);
 
   root.append(
-    h("div.section-head", h("h2", "Mini games"),
+    h("div.section-head", h("p.hint", "A conversation starts one with its start signal. The game itself is made in Unity."),
       h("button.btn.small-btn", { type: "button", onclick: () => addGame().catch(fail) }, "＋ Mini game")),
-    h("p.hint", "A conversation starts one with its start signal. The game itself is made in Unity."),
     h("div.grid", p.miniGames.map(card)));
 }

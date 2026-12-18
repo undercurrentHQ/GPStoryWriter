@@ -165,10 +165,15 @@ export async function importMedia(data, fileList, onProgress) {
 }
 
 // The sound file for a sound name (media/sounds/<name>.<ext>), or null.
-export async function soundPath(data, name) {
+export const soundPath = (data, name) => namedPath(data, "media/sounds/", name);
+
+// A cut-in picture ([$show:name]): Unity's Export Project copies them to media/cut-ins/<name>, for previews only.
+export const cutInPath = (data, name) => namedPath(data, "media/cut-ins/", name);
+
+async function namedPath(data, folder, name) {
   const index = await mediaIndex(data);
   for (const path of index.keys()) {
-    if (!path.startsWith("media/sounds/")) continue;
+    if (!path.startsWith(folder)) continue;
     const file = path.split("/").pop();
     if (file.slice(0, file.lastIndexOf(".")) === name) return path;
   }

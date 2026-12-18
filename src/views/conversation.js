@@ -5,8 +5,9 @@
 // removes it, Alt+↑/↓ moves it, Ctrl+1/2/3 colors the selection red/green/blue, Ctrl+0 makes it plain,
 // Ctrl+Z / Ctrl+Y undo outside a text field.
 import { playConversation } from "./player.js";
-import { layersOf, portraitPreview } from "./media-ui.js";
-import { h, hue, branchHue, toast } from "../dom.js";
+import { layersOf, portraitPreview, hoverPreview, cutInImage, showCutIn, playSound } from "./media-ui.js";
+import { whatFollows, conversationArgs } from "../storyflow.js";
+import { h, hue, branchHue, toast, fail } from "../dom.js";
 import { renderText, describeCondition } from "../markup.js";
 import { parseSignals } from "../project.js";
 import { richField } from "../richtext.js";
@@ -120,6 +121,14 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     if (e.detail === entry) render();
   };
   addEventListener("gpsw:reloaded", onReloaded);
+  // pictures in the text ([$show:name] chips) preview on hover
+  root.addEventListener("pointerover", (e) => {
+    const chip = e.target.closest?.(".inline-chip[data-cmd^='show']");
+    if (!chip || chip.dataset.hover || !chip.dataset.param) return;
+    chip.dataset.hover = "1";
+    hoverPreview(chip, () => cutInImage(ctx, chip.dataset.param));
+    chip.dispatchEvent(new PointerEvent("pointerenter"));
+  });
 
   // ---- Page -------------------------------------------------------------------------------
 
@@ -140,6 +149,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
       formatBar(),
       h(`div.script.editing${translating ? ".translating" : ""}`, list(conv.body, 0),
         conv.noteAfter && !translating ? noteEl(conv.noteAfter, () => edit(() => { delete conv.noteAfter; })) : null),
+      followsPanel(),
       translating ? null : h("p.hint.keys", "Enter: next line · Shift+Enter: new row in the text · Backspace in an empty line: remove it · Alt+↑/↓: move · Ctrl+1/2/3: red/green/blue · Ctrl+0: plain · Ctrl+Z: undo"),
     ].filter(Boolean));
     applyMarks();
@@ -182,6 +192,28 @@ export function conversationView(root, ctx, fileName, startLine = null) {
         localePicker(ctx)));
   }
 
+  // ---- What comes next ---------------------------------------------------------------------
+
+  const convHref = (name) => {
+    const c = data.byName.get(name);
+    return c ? `${ctx.base}/conversations/${encodeURIComponent(c.file.name)}` : null;
+  };
+
+  // Buttons to the conversations this one leads to: Next_ (and other signals naming a conversation) and the next
+  // story scene's first conversation after NextStoryScene.
+  function followsPanel() {
+    const follows = whatFollows(data, conv);
+    if (!follows.length) return null;
+    const scenes = follows.filter((f) => f.kind === "scene").length;
+    return h("div.follows", h("span.follows-label", "Then"), follows.map((f) => {
+      if (f.kind === "conversation") return h("a.btn.small-btn", { href: convHref(f.name), title: `Started by ${f.signal}` }, `→ ${f.name}`);
+      if (!f.scene) return h("span.btn.small-btn.disabled", { title: f.from ? `${f.from} is the last story scene` : "Not linked to a story scene: set it as a story scene's preface or opening, or chain to it" }, f.from ? "⏭ The end of the story" : "⏭ Next story scene (unknown)");
+      if (!f.first) return h("span.btn.small-btn.disabled", { title: `${f.scene} has no preface or opening conversation` }, `⏭ ${f.scene}`);
+      return h("a.btn.small-btn", { href: convHref(f.first), title: `NextStoryScene: ${f.from} → ${f.scene}, which starts with ${f.first}` },
+        `⏭ ${scenes > 1 ? `after ${f.from}: ` : ""}${f.scene} (${f.first})`);
+    }));
+  }
+
   // ---- Map: the conversation's shape, at a glance --------------------------------------------
 
   function mapPanel() {
@@ -221,7 +253,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
         out.push(h("div.map-group.branch-on",
           h("span.map-fork", "↳ Depends on an earlier pick"),
           h("div.map-branches", (n.cases ?? []).map((c) => h("div.map-branch", { style: branchColor(c.value) },
-            h("span.map-label", `If ${c.value}`), mapList(c.body))))));
+            h("span.map-label", caseLabel(nodes, nodes.indexOf(n), c.value)), mapList(c.body))))));
       }
     }
     flush();
@@ -330,6 +362,8 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     if (!atom?.cmd) return;
     const spec = (data.project.inlineCommands ?? []).find((c) => c.name === atom.cmd);
     await menu(chipEl, [
+      atom.cmd.startsWith("show") && atom.param ? { icon: "👁", label: "Preview", run: () => showCutIn(ctx, atom.param) } : null,
+      atom.cmd === "play" && atom.param ? { icon: "▶", label: "Play", run: () => playSound(ctx, atom.param).catch(fail) } : null,
       { icon: "✎", label: "Change…", run: async () => {
         let v;
         if (atom.cmd === "wait") v = await ask({ title: "Pause", label: "Seconds", value: atom.param ?? "0.5", validate: (x) => (/^\d+(\.\d+)?$/.test(x) ? "" : "Type a number of seconds.") });
@@ -636,10 +670,26 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     if (!holder.portrait && !c?.hasPortrait) return null;
     if (translating) return holder.portrait ? h("span.expr", "🙂 ", expressionOf(holder.portrait)) : null;
     const inherited = !holder.portrait ? carried.get(holder) : null;
-    return h(`button.mini${holder.portrait ? "" : ".faint"}`, {
+    return portraitHover(h(`button.mini${holder.portrait ? "" : ".faint"}`, {
       type: "button", title: inherited ? `Portrait: ${inherited}, carried over from an earlier line (click to set this line's own)` : "Portrait",
       onclick: (e) => pickPortrait(e.currentTarget, holder, speaker),
-    }, "🙂 ", holder.portrait ? (holder.portrait.startsWith(speaker + ".") ? expressionOf(holder.portrait) : holder.portrait) : inherited ? `(${inherited})` : "portrait");
+    }, "🙂 ", holder.portrait ? (holder.portrait.startsWith(speaker + ".") ? expressionOf(holder.portrait) : holder.portrait) : inherited ? `(${inherited})` : "portrait"),
+    () => holder.portrait || (inherited ? `${speaker}.${inherited}` : null), speaker);
+  }
+
+  // Hovering a portrait cue shows its pictures (each character of a "A.Smile+B.Normal" cue).
+  function portraitHover(el, cueOf, speaker) {
+    return hoverPreview(el, () => {
+      const cue = cueOf();
+      if (!cue) return null;
+      const shown = cue.split("+").filter(Boolean).map((seg) => {
+        const dot = seg.indexOf(".");
+        const c = data.characters.get(dot > 0 ? seg.slice(0, dot) : speaker);
+        const e = c?.expressions?.find((x) => x.id === (dot > 0 ? seg.slice(dot + 1) : seg));
+        return e?.portrait ? h("div.hover-portrait", portraitPreview(ctx, layersOf(c, e), { size: "thumb" }), h("span.dim.small", seg)) : null;
+      }).filter(Boolean);
+      return shown.length ? h("div.hover-portraits", shown) : null;
+    });
   }
 
   function modeButton(holder) {
@@ -703,24 +753,48 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     return dot > 0 ? h("span", flag.slice(0, dot), " ", h("span.arg", flag.slice(dot + 1))) : flag;
   }
 
+  // Mission_3 → the UI text "mission3" (what the mission panel shows), in the language picked.
+  function missionText(s) {
+    if (!s.name.startsWith("Mission")) return null;
+    for (const key of [s.name + s.args.join(""), [s.name, ...s.args].join("_")]) {
+      const t = data.text(key.toLowerCase(), loc);
+      if (t) return t;
+    }
+    return null;
+  }
+
+  const argsOfKind = (s, kind) => (s.spec?.args ?? []).flatMap((a, i) => (a.kind === kind && s.args[i] ? s.args[i].split("&") : []));
+  const spriteArgs = (s) => argsOfKind(s, "Sprite");
+  const soundArgs = (s) => argsOfKind(s, "Sound");
+
+  // Hovering a signal that shows pictures previews them.
+  function signalHover(s, el) {
+    const names = spriteArgs(s);
+    return names.length ? hoverPreview(el, async () => h("div.hover-cut-ins", await Promise.all(names.map((n) => cutInImage(ctx, n))))) : el;
+  }
+
   // The chips under a line, option or header. withPortrait: actions and headers pick a portrait here too.
   function chips(holder, withPortrait = false) {
     const out = [];
     const signals = parseSignals(holder.signal, data.signals);
-    signals.forEach((s, k) => out.push(h(`button.chip.signal${s.spec ? "" : ".unknown"}`, {
-      type: "button", title: s.spec?.description ?? "Not a declared signal", disabled: translating,
+    signals.forEach((s, k) => out.push(signalHover(s, h(`button.chip.signal${s.spec ? "" : ".unknown"}`, {
+      type: "button", title: s.spec?.description ?? "Not a declared signal",
       onclick: (e) => {
         const anchor = e.currentTarget;
         menu(anchor, [
-          { icon: "✎", label: "Change…", run: async () => {
+          ...conversationArgs(s, data).map((name) => ({ icon: "→", label: `Open ${name}`, run: () => { location.hash = convHref(name); } })),
+          ...spriteArgs(s).map((name) => ({ icon: "👁", label: `Preview ${name}`, run: () => showCutIn(ctx, name) })),
+          ...soundArgs(s).map((name) => ({ icon: "▶", label: `Play ${name}`, run: () => playSound(ctx, name).catch(fail) })),
+          translating ? null : { icon: "✎", label: "Change…", run: async () => {
             const changed = await chooseSignal(anchor, s);
             if (changed) edit(() => setSignals(holder, signals.map((x, j) => (j === k ? changed : x))));
           } },
-          k > 0 ? { icon: "←", label: "Run earlier", run: () => edit(() => setSignals(holder, signals.map((x, j) => (j === k - 1 ? signals[k] : j === k ? signals[k - 1] : x)))) } : null,
-          { icon: "🗑", label: "Remove", danger: true, run: () => edit(() => setSignals(holder, signals.filter((_, j) => j !== k))) },
+          k > 0 && !translating ? { icon: "←", label: "Run earlier", run: () => edit(() => setSignals(holder, signals.map((x, j) => (j === k - 1 ? signals[k] : j === k ? signals[k - 1] : x)))) } : null,
+          translating ? null : { icon: "🗑", label: "Remove", danger: true, run: () => edit(() => setSignals(holder, signals.filter((_, j) => j !== k))) },
         ], s.spec?.description);
       },
-    }, "⚡ ", s.name, s.args.map((a, j) => h("span.arg", { title: s.spec?.args?.[j]?.name ?? "" }, a)))));
+    }, "⚡ ", s.name, s.args.map((a, j) => h("span.arg", { title: s.spec?.args?.[j]?.name ?? "" }, a)),
+    missionText(s) ? h("span.chip-note", missionText(s)) : null))));
 
     if (holder.flag) out.push(h("button.chip.flag", {
       type: "button", title: "Sets this flag or state", disabled: translating,
@@ -733,7 +807,9 @@ export function conversationView(root, ctx, fileName, startLine = null) {
       },
     }, "⚑ ", flagLabel(holder.flag)));
 
-    if (holder.sfx) out.push(h("button.chip.sfx", {
+    if (holder.sfx) out.push(h("span.chip.sfx.split",
+      h("button.chip-play", { type: "button", title: "Play", onclick: () => playSound(ctx, holder.sfx).catch(fail) }, "▶"),
+      h("button.chip-label", {
       type: "button", title: "Plays a sound", disabled: translating,
       onclick: (e) => {
         const anchor = e.currentTarget;
@@ -742,10 +818,10 @@ export function conversationView(root, ctx, fileName, startLine = null) {
           { icon: "🗑", label: "Remove", danger: true, run: () => edit(() => { delete holder.sfx; }) },
         ]);
       },
-    }, "♪ ", holder.sfx));
+    }, "♪ ", holder.sfx)));
 
     if (withPortrait && holder.portrait) {
-      out.push(h("button.chip", { type: "button", disabled: translating, title: "Portrait", onclick: (e) => pickPortrait(e.currentTarget, holder, holder.portrait.split(".")[0]) }, "🙂 ", holder.portrait));
+      out.push(portraitHover(h("button.chip", { type: "button", disabled: translating, title: "Portrait", onclick: (e) => pickPortrait(e.currentTarget, holder, holder.portrait.split(".")[0]) }, "🙂 ", holder.portrait), () => holder.portrait, null));
       out.push(modeButton(holder));
     }
 
@@ -971,12 +1047,25 @@ export function conversationView(root, ctx, fileName, startLine = null) {
 
   // ---- Lines that depend on an earlier branch ---------------------------------------------
 
+  // What a case of a "branch on" means: the option of the choice or condition before it with that value.
+  function caseLabel(nodes, i, value) {
+    for (let k = i - 1; k >= 0; k--) {
+      const g = nodes[k];
+      if (g.kind !== "choice" && g.kind !== "condition") continue;
+      const o = g.options?.find((x) => x.value === value);
+      if (!o) break;
+      if (g.kind === "choice") return `If “${o.text?.[loc] || o.text?.[src] || `option ${value}`}” was picked`;
+      return o.when?.trim() === "else" ? "Otherwise (none of the conditions before)" : `If ${describeCondition(o.when) || `branch ${value}`}`;
+    }
+    return `If branch ${value} (set by what started this conversation)`;
+  }
+
   function branchOnEl(n, nodes, i) {
     return h("div.group.branch-on",
       h("div.group-head", h("span.group-icon", "↳"), h("span", "Depends on the option or branch picked earlier"),
         translating ? null : moreButton((e) => nodeMenu(e.currentTarget, n, nodes, i))),
       h("div.branches", (n.cases ?? []).map((c) => h("div.branch", { style: branchColor(c.value) },
-        h("div.branch-head", h("span.condition", `If ${c.value} was picked`)),
+        h("div.branch-head", h("span.condition", caseLabel(nodes, i, c.value))),
         h("div.branch-body", list(c.body ??= [], 1))))),
       h("div.join", "↓ then the conversation continues here"));
   }

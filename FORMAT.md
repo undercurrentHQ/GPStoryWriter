@@ -14,7 +14,7 @@ shared with the Unity project's service account as Editor.
   ui-text.json                  UI_Text strings, every locale
   conversations/<scene>_<id>.json   one file per conversation (scene number, conversation id)
   media/                        pictures and sounds (see Media)
-    portraits/<Character>/  chat-icons/  item-icons/  covers/  sounds/
+    portraits/<Character>/  chat-icons/  item-icons/  covers/  sounds/  cut-ins/
 ```
 
 A local export from Unity (`Tools > GP Tools > Story Writer > Export Project`) has the same layout, in
@@ -124,6 +124,8 @@ A picture is named by its path in the folder. A Unity asset's path is `media/<ki
 ("Bring in the pictures and sounds") and fills in the paths project.json doesn't have yet. A path that names an asset
 Unity has is assigned as it is; any other is imported from the downloaded file. A sound whose name Unity doesn't have
 is imported. Layers (eyes, talking frames) are drawn over the expression picture at the same canvas size.
+`media/cut-ins/<name>` holds the cut-in pictures `[$show:name]` and Sprite arguments name (copied by Export Project); the
+tool only previews them, and Unity never assigns them.
 
 ### Rule (ConversationRule)
 

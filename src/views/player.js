@@ -124,7 +124,7 @@ function openPlayer(ctx, opts) {
   const fullText = h("div.pl-fulltext");
   const fade = h("div.pl-fade");
   const banner = h("div.pl-banner");
-  const stage = h("div.pl-stage", bg, room, arrows, portraits, box, choices, fullText, fade, banner);
+  const stage = h("div.pl-stage", bg, room, arrows, fade, portraits, box, choices, fullText, banner);
 
   const logEl = h("ol.pl-log");
   const statePanel = h("div.pl-state");
@@ -352,7 +352,8 @@ function openPlayer(ctx, opts) {
         alive(run);
       } else if (name === "FreeMove" || name === "Mission") {
         pending.freeMove = true;
-        log(name === "Mission" ? `Mission ${args[0] ?? ""}, free move` : "Free move after this conversation", ".dim");
+        const mission = name === "Mission" ? strings[`mission${args.join("")}`.toLowerCase()] : null;
+        log(name === "Mission" ? `Mission ${args[0] ?? ""}${mission ? `: ${mission[loc] || mission[src] || ""}` : ""}, free move` : "Free move after this conversation", ".dim");
       } else if (name === "NextStoryScene") {
         pending.nextScene = true;
         log("Next story scene after this conversation", ".signal");

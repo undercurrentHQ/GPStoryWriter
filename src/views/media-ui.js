@@ -1,7 +1,7 @@
 // Picture slots, the portrait editor with its blink / talk preview, and sound play buttons.
 import { h, fail, modal } from "../dom.js";
 import { menu } from "../pickers.js";
-import { mediaUrl, uploadMedia, soundPath } from "../media.js";
+import { mediaUrl, uploadMedia, soundPath, cutInPath } from "../media.js";
 
 // Opens a file chooser; resolves with the File, or null.
 export function chooseFile(accept) {
@@ -239,4 +239,65 @@ export function soundButton(ctx, name) {
     }
   } }, "▶");
   return btn;
+}
+
+// ---- Previews ---------------------------------------------------------------------------------------
+
+// Shows make() (a Node, or a promise of one) next to el while the pointer rests on it.
+export function hoverPreview(el, make) {
+  let timer = null;
+  let box = null;
+  let watch = null;
+  const hide = () => {
+    clearTimeout(timer);
+    clearInterval(watch);
+    box?.remove();
+    box = null;
+  };
+  el.addEventListener("pointerenter", () => {
+    timer = setTimeout(async () => {
+      const content = await make();
+      if (!content || !el.isConnected || !el.matches(":hover")) return;
+      hide();
+      box = h("div.hover-preview", content);
+      (el.closest("dialog") ?? document.body).append(box);
+      const r = el.getBoundingClientRect();
+      const w = box.offsetWidth, ht = box.offsetHeight;
+      box.style.left = `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`;
+      box.style.top = `${r.bottom + 6 + ht < innerHeight ? r.bottom + 6 : Math.max(8, r.top - ht - 6)}px`;
+      watch = setInterval(() => { if (!el.isConnected || !el.matches(":hover")) hide(); }, 300);   // the page changed under it
+    }, 250);
+  });
+  el.addEventListener("pointerleave", hide);
+  el.addEventListener("pointerdown", hide);
+  return el;
+}
+
+// A cut-in picture by its name, as an <img>, or a note when it isn't in the Drive folder yet.
+export async function cutInImage(ctx, name, cls = "") {
+  const path = await cutInPath(ctx.data, name).catch(() => null);
+  const url = path ? await mediaUrl(ctx.data, path).catch(() => null) : null;
+  if (!url) return h("p.dim.small", `${name}: not in the Drive folder yet. In Unity, Export Project, then bring the pictures in from the overview page.`);
+  return h(`img.cut-in${cls}`, { src: url, alt: name });
+}
+
+export async function showCutIn(ctx, name) {
+  const body = await cutInImage(ctx, name, ".large");
+  return modal({ title: name, body, wide: true, actions: [{ label: "Close", kind: "primary", value: true }] });
+}
+
+// Plays a sound by name (again: stops it).
+export async function playSound(ctx, name) {
+  if (playing) {
+    playing.pause();
+    const was = playingName;
+    playing = playingName = null;
+    if (was === name) return;
+  }
+  const path = await soundPath(ctx.data, name);
+  if (!path) throw new Error(`${name} isn't in the Drive folder yet.`);
+  const audio = new Audio(await mediaUrl(ctx.data, path));
+  playing = audio;
+  playingName = name;
+  await audio.play();
 }
