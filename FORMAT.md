@@ -32,7 +32,8 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
   "format": 1,
   "game": "In Search of the Ice Pop",
   "sourceLocale": "zh-Hans",                 // the language the story is written in
-  "locales": [ { "code": "zh-Hans", "name": "简体中文" }, ... ],   // options-list order
+  "locales": [ { "code": "zh-Hans", "name": "简体中文" }, ... ],   // options-list order; "＋ Language" adds one (Unity's
+                                             // sync then adds its Locale and text tables; never removed by the sync)
   "scenes": [ { "value": 1, "name": "Home" }, ... ],             // conversation groups (DialogueManager.SceneType)
   "nextLineId": { "1": 412, ... },           // per scene: the next free LineId (the tool assigns ids)
   "nextConversationId": { "1": 20, ... },    // per scene: the next free conversation id

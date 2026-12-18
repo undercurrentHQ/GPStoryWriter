@@ -4,7 +4,8 @@
 import { h, fail, toast, modal } from "../dom.js";
 import { renderText } from "../markup.js";
 import { sourceHash } from "../hash.js";
-import { confirm, ask } from "../pickers.js";
+import { confirm, ask, pick } from "../pickers.js";
+import { LANGUAGES } from "../project.js";
 import { aiKey, setAiKey, draftTranslations } from "../ai.js";
 
 const PAGE = 150;
@@ -126,13 +127,40 @@ function learnHant(rows) {
   };
 }
 
+// ---- Languages ------------------------------------------------------------------------------------
+
+// Adds a language to the game: Unity adds its Locale and text tables on the next sync (it still needs a font there).
+export async function addLanguage(ctx, anchor) {
+  const p = ctx.data.project;
+  const have = new Set(p.locales.map((l) => l.code));
+  const items = LANGUAGES.filter(([code]) => !have.has(code)).map(([code, name]) => ({ value: code, label: name, hint: code }));
+  const code = (await pick(anchor, {
+    title: "Add a language", items, search: true, custom: (typed) => typed,
+    placeholder: "Search, or type a language code (e.g. vi, pt-PT)",
+  }))?.trim();
+  if (!code) return;
+  if (have.has(code)) return toast("The game has that language already");
+  if (!/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(code)) return fail(new Error(`“${code}” isn't a language code. Use one like vi, pt-PT or zh-Hant.`));
+  const name = LANGUAGES.find(([c]) => c === code)?.[1] ?? await ask({
+    title: "Language name", label: `The name of ${code}, written in that language (the game's options list shows it)`,
+    placeholder: "e.g. Tiếng Việt", validate: (v) => (v ? null : "Give it a name."), ok: "Add",
+  });
+  if (!name) return;
+  p.locales.push({ code, name });
+  ctx.session.projectChanged();
+  state.locale = code;
+  toast(`${name} added. Unity adds it on its next sync; give it a font there.`);
+  ctx.redraw();
+}
+
 // ---- Page -------------------------------------------------------------------------------------------
 
 export function translateView(root, ctx) {
   const p = ctx.data.project;
   const src = p.sourceLocale;
   const targets = p.locales.filter((l) => l.code !== src);
-  if (!targets.length) return root.append(h("p.hint", "This game has only one language."));
+  const addButton = h("button.btn", { type: "button", onclick: (e) => addLanguage(ctx, e.currentTarget).catch(fail) }, "＋ Language");
+  if (!targets.length) return root.append(h("p.hint", "This game has only one language so far."), addButton);
   if (!targets.some((l) => l.code === state.locale)) state.locale = targets[0].code;
   const loc = state.locale;
   const nameOf = (code) => p.locales.find((l) => l.code === code)?.name ?? code;
@@ -153,6 +181,7 @@ export function translateView(root, ctx) {
   const tabs = h("div.chips.tr-tabs", [["texts", "Texts"], ["glossary", `Glossary (${(p.glossary ?? []).length})`]].map(([id, label]) =>
     h(`button.chip${state.tab === id ? ".on" : ""}`, { type: "button", onclick: () => { state.tab = id; redraw(); } }, label)));
 
+  progress.append(addButton);
   root.append(h("p.hint", `Source: ${nameOf(src)}. A translation is “changed” when its ${nameOf(src)} text was edited after it was translated.`), progress, tabs);
   if (state.tab === "glossary") return glossary(root, ctx, targets);
   texts(root, ctx, rows, src, loc, nameOf);

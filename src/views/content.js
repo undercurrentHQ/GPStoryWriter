@@ -11,7 +11,7 @@ import { imageSlot, portraitDialog, portraitPreview, layersOf, soundButton, choo
 import { importMedia, uploadMedia } from "../media.js";
 import * as drive from "../drive.js";
 import { locations, miniGames } from "./world.js";
-import { translateView } from "./translate.js";
+import { translateView, addLanguage } from "./translate.js";
 
 const ID = /^[A-Za-z][A-Za-z0-9]*$/;
 const FLAG = /^[A-Za-z][A-Za-z0-9_]*$/;
@@ -204,6 +204,7 @@ function overview(root, ctx) {
         h("span.dim", `${done} / ${u.lines}`),
         h("span.dim", `${(u.words.get(l.code) ?? 0).toLocaleString()} ${unit(l.code)} · ${readingTime(u.words.get(l.code) ?? 0, l.code)}`));
     })),
+    h("div.row-actions", h("button.btn", { type: "button", onclick: (e) => addLanguage(ctx, e.currentTarget).catch(fail) }, "＋ Language")),
     h("p.hint", "Pick a conversation on the left to write in it, or make one with ＋ New."),
     ...speakerLabels(ctx),
     mediaImport(ctx),
