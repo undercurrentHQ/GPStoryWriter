@@ -1,0 +1,22 @@
+{
+  "format": 1, "scene": 1, "id": 1, "name": "Breakfast", "startsMiniGame": false,
+  "body": [
+    { "kind": "line", "lineId": 1, "speaker": "", "text": { "en": "The kitchen smells of [c2]burnt toast[c].", "ja": "台所は焦げたトーストの匂いがする。" } },
+    { "kind": "line", "lineId": 2, "speaker": "Mia", "portrait": "Mia.Smile", "text": { "en": "Morning![$wait:0.5] Did you sleep at all?" }, "sfx": "DoorOpen" },
+    { "kind": "choice", "lineId": 3, "header": {},
+      "options": [
+        { "lineId": 4, "value": "1", "text": { "en": "Not really." }, "flag": "Mood.Upset",
+          "body": [ { "kind": "line", "lineId": 6, "speaker": "Mia", "text": { "en": "I can tell." } } ] },
+        { "lineId": 5, "value": "2", "text": { "en": "Like a log." }, "flag": "Mood.Calm",
+          "body": [ { "kind": "line", "lineId": 7, "speaker": "Mia", "portrait": "Mia.Smile", "text": { "en": "Lucky you." } },
+                    { "kind": "line", "lineId": 8, "speaker": "Theo", "text": { "en": "Some of us have [c1]work[c]." } } ] }
+      ] },
+    { "kind": "line", "lineId": 9, "speaker": "Theo", "text": { "en": "There's a note on the fridge." } },
+    { "kind": "condition", "lineId": 10, "header": {},
+      "options": [
+        { "lineId": 11, "value": "1", "when": "Mood.Upset", "body": [ { "kind": "line", "lineId": 13, "speaker": "", "text": { "en": "You don't feel like reading it." } } ] },
+        { "lineId": 12, "value": "2", "when": "else", "body": [ { "kind": "action", "lineId": 14, "flag": "Temp_SawNote" } ] }
+      ] },
+    { "kind": "action", "lineId": 15, "signal": "Go_Hall%FreeMove" }
+  ]
+}

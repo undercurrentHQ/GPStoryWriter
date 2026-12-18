@@ -1,0 +1,117 @@
+// A game's project: the navigator on the left, the chosen page on the right.
+import { h, $, fail, setCrumbs } from "../dom.js";
+import * as google from "../google.js";
+import { loadProject, indexProject, SAMPLE } from "../project.js";
+import { conversationView } from "./conversation.js";
+import { contentView } from "./content.js";
+
+const LOCALE_KEY = "gpsw.locale";
+let current = null; // { folderId, data }
+
+export const SECTIONS = [
+  ["conversations", "Conversations"],
+  ["story", "Story scenes"],
+  ["characters", "Characters"],
+  ["locations", "Locations"],
+  ["items", "Items & mini games"],
+  ["flags", "Flags & states"],
+  ["signals", "Signals"],
+  ["text", "UI text"],
+];
+
+export function projectView(root, { folderId, section = "conversations", item }) {
+  if (folderId !== SAMPLE && !google.isSignedIn() && !(current?.folderId === folderId)) {
+    root.append(h("section.card.narrow", h("p", "Sign in to open this game."),
+      h("button.btn.primary", { type: "button", onclick: () => google.signIn("consent").then(() => dispatchEvent(new HashChangeEvent("hashchange")), fail) }, "Sign in with Google")));
+    return;
+  }
+
+  if (current?.folderId === folderId) {
+    render(root, current.data, section, item);
+    return;
+  }
+
+  const progress = h("p.muted", "Opening…");
+  root.append(h("section.card.narrow", progress));
+  loadProject(folderId, (done, total) => (progress.textContent = `Opening… ${done} / ${total} conversations`))
+    .then((loaded) => {
+      current = { folderId, data: indexProject(loaded) };
+      root.replaceChildren();
+      render(root, current.data, section, item);
+    }, (e) => {
+      progress.replaceChildren(h("span.bad", e.message));
+      fail(e);
+    });
+}
+
+function render(root, data, section, item) {
+  const base = `#/p/${data.folder.id}`;
+  setCrumbs(h("a", { href: base }, data.folder.name), data.offline ? h("span.warn", " offline copy") : null);
+
+  const locale = localStorage.getItem(LOCALE_KEY) || data.project.sourceLocale;
+  const ctx = {
+    data, base, section, item,
+    locale: data.project.locales.some((l) => l.code === locale) ? locale : data.project.sourceLocale,
+    setLocale(code) {
+      localStorage.setItem(LOCALE_KEY, code);
+      dispatchEvent(new HashChangeEvent("hashchange"));
+    },
+  };
+
+  const main = h("div.main");
+  root.append(h("div.layout", navigator(ctx), main));
+
+  if (section === "conversations" && item) conversationView(main, ctx, item);
+  else contentView(main, ctx);
+}
+
+function navigator(ctx) {
+  const { data, base, section, item } = ctx;
+  const nav = h("nav.side");
+  for (const [id, label] of SECTIONS) {
+    nav.append(h(`a.side-link${section === id && !item ? ".active" : ""}`, { href: `${base}/${id}` }, label));
+  }
+
+  // conversations, grouped by scene
+  const filter = h("input.input.search", { type: "search", placeholder: "Find a conversation…" });
+  const tree = h("div.conv-tree");
+  const groups = new Map();
+  for (const c of data.conversations) {
+    const scene = data.sceneNames.get(c.data.scene) ?? String(c.data.scene);
+    if (!groups.has(scene)) groups.set(scene, []);
+    groups.get(scene).push(c);
+  }
+  for (const [scene, list] of groups) {
+    const details = h("details.group", { open: list.some((c) => c.file.name === item) },
+      h("summary", scene, h("span.dim", ` ${list.length}`)),
+      list.map((c) => h(`a.conv-link${c.file.name === item ? ".active" : ""}`, { href: `${base}/conversations/${encodeURIComponent(c.file.name)}`, dataset: { name: c.data.name.toLowerCase() } }, c.data.name)));
+    tree.append(details);
+  }
+  filter.addEventListener("input", () => {
+    const q = filter.value.trim().toLowerCase();
+    for (const details of tree.children) {
+      let any = false;
+      for (const a of details.querySelectorAll(".conv-link")) {
+        const show = !q || a.dataset.name.includes(q);
+        a.hidden = !show;
+        any ||= show;
+      }
+      details.hidden = !any;
+      if (q) details.open = any;
+    }
+  });
+
+  nav.append(h("div.side-head", "Conversations"), filter, tree);
+  // show the open conversation in the list without scrolling the page
+  requestAnimationFrame(() => {
+    const active = $(".conv-link.active");
+    if (active) nav.scrollTop = active.offsetTop - nav.clientHeight / 2;
+  });
+  return nav;
+}
+
+export function localePicker(ctx) {
+  const select = h("select.input.locale", { onchange: () => ctx.setLocale(select.value) },
+    ctx.data.project.locales.map((l) => h("option", { value: l.code, selected: l.code === ctx.locale }, l.name + (l.code === ctx.data.project.sourceLocale ? " (source)" : ""))));
+  return select;
+}

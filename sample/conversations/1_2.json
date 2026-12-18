@@ -1,0 +1,10 @@
+{
+  "format": 1, "scene": 1, "id": 2, "name": "Note", "startsMiniGame": false,
+  "body": [
+    { "kind": "line", "lineId": 20, "speaker": "", "variable": "NoteText" },
+    { "kind": "branchOn", "cases": [
+      { "value": "1", "body": [ { "kind": "line", "lineId": 21, "speaker": "Theo", "text": { "en": "Told you." } } ] },
+      { "value": "2", "body": [ { "kind": "line", "lineId": 22, "speaker": "Mia", "text": { "en": "Huh." } } ] }
+    ] }
+  ]
+}

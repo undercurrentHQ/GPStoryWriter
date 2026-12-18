@@ -1,0 +1,120 @@
+// Google Drive REST calls. With the drive.file scope the app sees only the files it created, which is why projects
+// are imported through the app (never uploaded by hand).
+import { config } from "./config.js";
+import { token, dropToken } from "./google.js";
+
+const API = "https://www.googleapis.com/drive/v3";
+const UPLOAD = "https://www.googleapis.com/upload/drive/v3";
+export const FOLDER = "application/vnd.google-apps.folder";
+const FIELDS = "id,name,mimeType,md5Checksum,modifiedTime,version,appProperties";
+
+async function call(url, init = {}, retry = true) {
+  const r = await fetch(url, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${await token()}` } });
+  if (r.status === 401 && retry) {
+    dropToken();
+    return call(url, init, false);
+  }
+  if ((r.status === 429 || r.status >= 500) && retry) {
+    await new Promise((res) => setTimeout(res, 1500));
+    return call(url, init, false);
+  }
+  if (!r.ok) {
+    const body = await r.json().catch(() => ({}));
+    throw new Error(`Drive: ${body.error?.message || r.status + " " + r.statusText}`);
+  }
+  return r;
+}
+
+const q = (s) => s.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+
+export async function list(query) {
+  const files = [];
+  let pageToken = "";
+  do {
+    const url = `${API}/files?q=${encodeURIComponent(query + " and trashed = false")}&pageSize=1000&fields=nextPageToken,files(${FIELDS})${pageToken ? "&pageToken=" + pageToken : ""}`;
+    const data = await (await call(url)).json();
+    files.push(...data.files);
+    pageToken = data.nextPageToken;
+  } while (pageToken);
+  return files;
+}
+
+export const children = (folderId) => list(`'${q(folderId)}' in parents`);
+
+export async function meta(fileId) {
+  return (await call(`${API}/files/${fileId}?fields=${FIELDS}`)).json();
+}
+
+export async function readText(fileId) {
+  return (await call(`${API}/files/${fileId}?alt=media`)).text();
+}
+
+export async function readJson(fileId) {
+  return JSON.parse(await readText(fileId));
+}
+
+export async function createFolder(name, parentId, appProperties) {
+  const body = { name, mimeType: FOLDER, parents: parentId ? [parentId] : undefined, appProperties };
+  return (await call(`${API}/files?fields=${FIELDS}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+}
+
+export async function createFile(name, parentId, content, mimeType = "application/json") {
+  const boundary = "gpsw" + Math.random().toString(36).slice(2);
+  const metaPart = JSON.stringify({ name, parents: [parentId], mimeType });
+  const body = new Blob([
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metaPart}\r\n`,
+    `--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`, content, `\r\n--${boundary}--`,
+  ]);
+  return (await call(`${UPLOAD}/files?uploadType=multipart&fields=${FIELDS}`, {
+    method: "POST", headers: { "Content-Type": `multipart/related; boundary=${boundary}` }, body,
+  })).json();
+}
+
+// Replaces a file's content. expectedVersion: the version you read; if the file changed since (another device),
+// nothing is written and the error says so.
+export async function updateFile(fileId, content, expectedVersion, mimeType = "application/json") {
+  if (expectedVersion != null) {
+    const now = await meta(fileId);
+    if (String(now.version) !== String(expectedVersion)) {
+      const e = new Error("This file was changed somewhere else since you opened it.");
+      e.conflict = now;
+      throw e;
+    }
+  }
+  return (await call(`${UPLOAD}/files/${fileId}?uploadType=media&fields=${FIELDS}`, {
+    method: "PATCH", headers: { "Content-Type": mimeType }, body: content,
+  })).json();
+}
+
+export async function share(fileId, email) {
+  await call(`${API}/files/${fileId}/permissions?sendNotificationEmail=false`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ role: "writer", type: "user", emailAddress: email }),
+  });
+}
+
+// The app's root folder ("GP Story Writer"), made on first use.
+export async function rootFolder() {
+  const found = await list(`mimeType = '${FOLDER}' and appProperties has { key='gpsw' and value='root' }`);
+  if (found.length) return found[0];
+  return createFolder(config.rootFolderName, null, { gpsw: "root" });
+}
+
+export async function projectFolders() {
+  return list(`mimeType = '${FOLDER}' and appProperties has { key='gpsw' and value='project' }`);
+}
+
+// Runs fn over items, n at a time (Drive dislikes bursts).
+export async function pool(items, n, fn, onProgress) {
+  let next = 0;
+  let done = 0;
+  const results = new Array(items.length);
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i], i);
+      onProgress?.(++done, items.length);
+    }
+  }));
+  return results;
+}

@@ -1,0 +1,32 @@
+# GP Story Writer
+
+Static web app (GitHub Pages, no build step, plain ES modules) for writing GP visual novel stories. The only user is the
+owner. Data lives in Google Drive (one folder per game, format in `FORMAT.md`); Unity's GP VN `StoryWriter` sync reads it
+(`Assets/Scripts/GP VN/Integrations/StoryWriter/` in the game project, e.g. `D:\Unity Projects\In Search of the Ice Pop`).
+
+## Rules
+- `FORMAT.md` is the contract with Unity. A change to the data shape changes both sides in the same piece of work:
+  the C# model (`StoryProjectModel.cs`), converter and applier, and this app. Bump `format` for breaking changes.
+- Keep unknown JSON keys when rewriting a file (the C# side does the same with `[JsonExtensionData]`).
+- The tool is the only writer of the story. It assigns LineIds (`project.nextLineId`, per scene) and conversation ids;
+  a LineId is never reused or changed (it is the translation key).
+- Drive scope is `drive.file`: the app only sees files it created. Never ask for broader scopes.
+- Saves check the file's Drive `version` first (`drive.updateFile(…, expectedVersion)`); never overwrite blindly.
+- No secrets in this repo (it is public). The OAuth client id is not a secret.
+- UI: dark stone theme, mirrors the cguanpeng.com admin hub (`h()` helper, toasts, modal). Every view must work on a
+  phone (single column under 760 px) and with a keyboard.
+- No frameworks or bundlers unless a phase really needs one; if so, load ES modules from a CDN with pinned versions.
+
+## Phases (plan)
+1. Import from Unity, browse read-only, Unity auto-sync (done).
+2. Conversation editor (cards, pickers, action chips, save with history).
+3. Nested choices (Unity runtime + tree canvas, condition builder).
+4. Content editors (characters with portrait layers, flags/states, items, sounds, signals with stub generation, story scenes).
+5. World editors (location map, room editor with hotspots and rules, mini games; Unity generates prefabs).
+6. Localization workspace (grid, outdated tracking, glossary, zh-Hans → zh-Hant, optional AI drafts, UI text).
+7. Preview player, then a playable story in the browser.
+8. Retire ContentToolbox, DialogueSheetSync, the Google Sheets and NotionToGoogleSheets.
+
+## Testing
+Serve the folder (`npx http-server -p 8000 -c-1`) and open http://localhost:8000 (an allowed OAuth origin).
+Never test writes against the real game folder: import a copy (a second import makes a second folder).

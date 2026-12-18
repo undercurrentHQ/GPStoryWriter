@@ -1,0 +1,34 @@
+// The page: routing (#/…), the signed-in state, and the open project.
+import { $, h, fail } from "./dom.js";
+import * as google from "./google.js";
+import { homeView } from "./views/home.js";
+import { projectView } from "./views/project.js";
+
+const view = $("#view");
+
+// Routes: #/  ·  #/p/<folderId>  ·  #/p/<folderId>/<section>/<item>
+function route() {
+  const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+  view.replaceChildren();
+  $("#crumbs").replaceChildren();
+  try {
+    if (parts[0] === "p" && parts[1]) projectView(view, { folderId: parts[1], section: parts[2], item: parts[3] });
+    else homeView(view);
+  } catch (e) {
+    fail(e);
+  }
+}
+
+function updateAuth() {
+  const button = $("#signin");
+  button.hidden = google.isSignedIn() || !google.isConfigured();
+}
+
+$("#signin").addEventListener("click", () => google.signIn("consent").then(route, fail));
+google.onAuthChange(updateAuth);
+window.addEventListener("hashchange", route);
+updateAuth();
+route();
+
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+

@@ -1,0 +1,134 @@
+// Loading a game's project folder from Drive (with the local cache), and importing a Unity export into a new one.
+import * as drive from "./drive.js";
+import { getCached, putCached } from "./store.js";
+
+export const FORMAT = 1;
+
+// ---- Load -----------------------------------------------------------------------------------
+
+// Returns { folder, project, uiText, conversations: [{ file, data }], offline }.
+export async function loadProject(folderId, onProgress) {
+  if (folderId === SAMPLE) return loadSample();
+  let index;
+  let offline = false;
+  try {
+    index = await listProjectFiles(folderId);
+    await putCached("index:" + folderId, index);
+  } catch (e) {
+    index = await getCached("index:" + folderId);
+    if (!index) throw e;
+    offline = true;
+  }
+
+  const read = async (file) => {
+    const cached = await getCached(file.id);
+    if (cached && (offline || cached.md5 === file.md5Checksum)) return cached.data;
+    const data = await drive.readJson(file.id);
+    await putCached(file.id, { md5: file.md5Checksum, data });
+    return data;
+  };
+
+  const project = await read(index.project);
+  if (project.format > FORMAT) throw new Error(`This project is format ${project.format}; this Story Writer reads up to ${FORMAT}. Reload the page to update it.`);
+  const uiText = index.uiText ? await read(index.uiText) : { strings: {} };
+  const conversations = await drive.pool(index.conversations, 6, async (file) => ({ file, data: await read(file) }), onProgress);
+
+  return { folder: index.folder, project, uiText, conversations, offline };
+}
+
+// A made-up game shipped with the app (sample/), to try the Story Writer without signing in.
+export const SAMPLE = "sample";
+
+async function loadSample() {
+  const get = async (path) => {
+    const r = await fetch("sample/" + path);
+    if (!r.ok) throw new Error(`sample/${path}: ${r.status}`);
+    return r.json();
+  };
+  const index = await get("index.json");
+  const project = await get("project.json");
+  const conversations = await Promise.all(index.conversations.map(async (name) => ({ file: { id: name, name }, data: await get("conversations/" + name) })));
+  return { folder: { id: SAMPLE, name: project.game + " (sample)" }, project, uiText: await get("ui-text.json"), conversations, offline: false, sample: true };
+}
+
+async function listProjectFiles(folderId) {
+  const folder = await drive.meta(folderId);
+  const top = await drive.children(folderId);
+  const find = (name) => top.find((f) => f.name === name && f.mimeType !== drive.FOLDER);
+  const project = find("project.json");
+  if (!project) throw new Error("This folder has no project.json.");
+  const convFolder = top.find((f) => f.name === "conversations" && f.mimeType === drive.FOLDER);
+  const conversations = convFolder ? (await drive.children(convFolder.id)).filter((f) => f.name.endsWith(".json")) : [];
+  conversations.sort((a, b) => fileOrder(a.name) - fileOrder(b.name));
+  return { folder, project, uiText: find("ui-text.json") ?? null, conversations, conversationsFolder: convFolder ?? null };
+}
+
+const fileOrder = (name) => {
+  const [scene, id] = name.replace(".json", "").split("_").map(Number);
+  return scene * 100000 + id;
+};
+
+// ---- Import ---------------------------------------------------------------------------------
+
+// files: a FileList from <input webkitdirectory> pointing at Unity's StoryWriterExport folder.
+export async function readExportFolder(fileList) {
+  const files = [...fileList];
+  const byPath = (suffix) => files.find((f) => f.webkitRelativePath.split("/").slice(1).join("/") === suffix);
+  const projectFile = byPath("project.json");
+  if (!projectFile) throw new Error("That folder has no project.json. Pick the StoryWriterExport folder in your Unity project.");
+  const project = JSON.parse(await projectFile.text());
+  if (project.format > FORMAT) throw new Error(`The export is format ${project.format}; this Story Writer reads up to ${FORMAT}.`);
+  const uiTextFile = byPath("ui-text.json");
+  const conversations = files.filter((f) => /^[^/]+\/conversations\/[^/]+\.json$/.test(f.webkitRelativePath));
+  return { project, uiTextFile, projectFile, conversations };
+}
+
+export async function importExport(exported, onProgress) {
+  const root = await drive.rootFolder();
+  const folder = await drive.createFolder(exported.project.game || "Untitled game", root.id, { gpsw: "project" });
+  const convFolder = await drive.createFolder("conversations", folder.id);
+
+  const uploads = [
+    { name: "project.json", parent: folder.id, file: exported.projectFile },
+    ...(exported.uiTextFile ? [{ name: "ui-text.json", parent: folder.id, file: exported.uiTextFile }] : []),
+    ...exported.conversations.map((f) => ({ name: f.name, parent: convFolder.id, file: f })),
+  ];
+  await drive.pool(uploads, 4, async (u) => drive.createFile(u.name, u.parent, await u.file.text()), onProgress);
+  return folder;
+}
+
+// ---- Lookups used by the views --------------------------------------------------------------
+
+export function indexProject(loaded) {
+  const { project, uiText } = loaded;
+  const byName = new Map();
+  for (const c of loaded.conversations) byName.set(c.data.name, c);
+  const signals = new Map(project.signals.map((s) => [s.name, s]));
+  const characters = new Map(project.characters.map((c) => [c.id, c]));
+  const sceneNames = new Map(project.scenes.map((s) => [s.value, s.name]));
+  const text = (key, locale) => {
+    const t = uiText.strings?.[key];
+    return t?.[locale] || t?.[project.sourceLocale] || t?.en || null;
+  };
+  return { ...loaded, byName, signals, characters, sceneNames, text };
+}
+
+// "Go_Hall%Wait_1" → [{ name: "Go", args: ["Hall"], spec }, ...]
+export function parseSignals(value, signals) {
+  if (!value) return [];
+  return value.split("%").filter(Boolean).map((one) => {
+    if (signals.has(one) && !signals.get(one).args?.length) return { name: one, args: [], spec: signals.get(one) };
+    // a signal's own name may contain "_": prefer the split whose argument count matches the declaration
+    const parts = one.split("_");
+    let loose = null;
+    for (let n = parts.length - 1; n >= 1; n--) {
+      const name = parts.slice(0, n).join("_");
+      const spec = signals.get(name);
+      if (!spec) continue;
+      const found = { name, args: parts.slice(n), spec };
+      if ((spec.args?.length ?? 0) === found.args.length) return found;
+      loose ??= found;
+    }
+    return loose ?? { name: one, args: [], spec: null };
+  });
+}

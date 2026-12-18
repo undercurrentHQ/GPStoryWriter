@@ -1,0 +1,31 @@
+{
+  "format": 1,
+  "game": "Sample Game",
+  "sourceLocale": "en",
+  "locales": [ { "code": "en", "name": "English" }, { "code": "ja", "name": "日本語" } ],
+  "scenes": [ { "value": 1, "name": "Home" } ],
+  "nextLineId": { "1": 40 },
+  "nextConversationId": { "1": 3 },
+  "characters": [
+    { "id": "Mia", "hasPortrait": true, "defaultExpression": "Normal", "hasChatIcon": false,
+      "expressions": [ { "id": "Normal" }, { "id": "Smile" } ] },
+    { "id": "Theo", "hasPortrait": false, "defaultExpression": "Normal", "hasChatIcon": false, "expressions": [] }
+  ],
+  "flags": [ { "name": "Temp_SawNote", "note": "Read the note on the fridge", "builtInCode": false } ],
+  "states": [ { "category": "Mood", "values": [ "Calm", "Upset" ] } ],
+  "signals": [
+    { "name": "Go", "description": "Moves to a location.", "args": [ { "name": "location", "kind": "Location", "allowList": false, "values": [] } ], "source": "LevelManagerCommands" },
+    { "name": "FreeMove", "description": "Gives the player free move when the conversation ends.", "args": [], "source": "CoreDialogueCommands" }
+  ],
+  "inlineCommands": [],
+  "storyScenes": [ { "id": "Morning", "nameKey": { "table": "UI_Text", "key": "scene_Morning" }, "firstLocation": "Kitchen", "opening": "Breakfast", "freeMoveAfterStart": true } ],
+  "locations": [
+    { "id": "Kitchen", "is2D": true, "neighbors": { "right": "Hall" }, "arrivalRules": [] },
+    { "id": "Hall", "is2D": true, "neighbors": { "left": "Kitchen" },
+      "arrivalRules": [ { "when": { "match": "All", "requirements": [ { "kind": "Flag", "not": false, "value": "Temp_SawNote" } ] }, "conversation": "Note", "once": true, "addToLog": true } ] }
+  ],
+  "items": [ { "id": "Key" } ],
+  "miniGames": [],
+  "sounds": [ "DoorOpen" ],
+  "sprites": [ "NotePhoto" ]
+}

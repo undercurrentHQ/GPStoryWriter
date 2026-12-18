@@ -1,0 +1,7 @@
+{ "format": 1, "strings": {
+  "Mia": { "en": "Mia", "ja": "ミア" },
+  "Theo": { "en": "Theo", "ja": "テオ" },
+  "Key": { "en": "Old key" },
+  "Key_desc": { "en": "It smells of rust." },
+  "scene_Morning": { "en": "Morning", "ja": "朝" }
+} }

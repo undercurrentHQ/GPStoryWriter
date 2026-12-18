@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>GP Story Writer</title>
+  <meta name="theme-color" content="#1c1917">
+  <link rel="manifest" href="app.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://accounts.google.com/gsi/client" async></script>
+  <script type="module" src="src/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#/">Story Writer <span>GP</span></a>
+    <span id="crumbs" class="crumbs"></span>
+    <div class="right">
+      <span id="sync" class="pill" data-state="idle" hidden><span class="dot"></span><span class="label"></span></span>
+      <button id="signin" class="btn" type="button" hidden>Sign in with Google</button>
+    </div>
+  </header>
+  <main id="view"></main>
+  <div id="toasts"></div>
+</body>
+</html>

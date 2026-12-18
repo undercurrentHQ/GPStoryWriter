@@ -1,0 +1,185 @@
+# Story project format (version 1)
+
+The contract between GP Story Writer (this web app) and Unity (GP VN `StoryWriter` sync). Both sides read and write
+exactly this. When it changes, bump `format` and teach both sides the upgrade.
+
+## Folder
+
+One Google Drive folder per game, created by the tool (so the tool's `drive.file` access covers every file in it) and
+shared with the Unity project's service account as Editor.
+
+```
+<Game>/
+  project.json                  content: locales, characters, flags, states, signals, story scenes, locations, items, mini games
+  ui-text.json                  UI_Text strings, every locale
+  conversations/<scene>_<id>.json   one file per conversation (scene number, conversation id)
+```
+
+A local export from Unity (`Tools > GP Tools > Story Writer > Export Project`) has the same layout, in
+`StoryWriterExport/` in the Unity project folder. The tool imports it once to create the Drive folder.
+
+All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (forward compatibility).
+
+## project.json
+
+```jsonc
+{
+  "format": 1,
+  "game": "In Search of the Ice Pop",
+  "sourceLocale": "zh-Hans",                 // the language the story is written in
+  "locales": [ { "code": "zh-Hans", "name": "简体中文" }, ... ],   // options-list order
+  "scenes": [ { "value": 1, "name": "Home" }, ... ],             // conversation groups (DialogueManager.SceneType)
+  "nextLineId": { "1": 412, ... },           // per scene: the next free LineId (the tool assigns ids)
+  "nextConversationId": { "1": 20, ... },    // per scene: the next free conversation id
+
+  "characters": [ {
+      "id": "Coworker",
+      "hasPortrait": true,
+      "defaultExpression": "Normal",
+      "hasChatIcon": false,
+      "expressions": [ { "id": "Smile", "disableBlinking": false, "disableMouthAnimation": false } ]
+  } ],                                       // display names: ui-text key = character id
+
+  "flags":  [ { "name": "Temp_SawNote", "note": "", "builtInCode": false } ],
+  "states": [ { "category": "FindSister", "values": ["Yes", "No"], "note": "" } ],
+
+  "signals": [ {                             // declared signals (sheet "Signal" column / action chips)
+      "name": "Go", "description": "...",
+      "args": [ { "name": "location", "kind": "Location", "prefix": "", "allowList": false, "values": [] } ],
+      "source": "LevelManagerCommands"       // catalog that declares it ("MiniGame" for a mini game's start signal)
+  } ],
+  "inlineCommands": [ ...same shape, one arg... ],
+
+  "storyScenes": [ {                         // in story order
+      "id": "Home1",
+      "nameKey": { "table": "UI_Text", "key": "..." },
+      "firstLocation": "Bedroom",
+      "transitionBridge": false,
+      "preface": "ConversationName" | null,
+      "openingTextKey": { "table": "...", "key": "..." } | null,
+      "opening": "ConversationName" | null,
+      "freeMoveAfterStart": true,
+      "openingMiniGame": "MiniGameId" | null,
+      "coverArt": "spriteName" | null          // chapter select picture
+  } ],
+  "demoEndsBefore": "StorySceneId" | null,
+
+  "locations": [ {
+      "id": "Bedroom", "is2D": true, "prefab": "Assets/.../Bedroom.prefab",
+      "background": "spriteName" | null, "ambience": "clipName" | null,
+      "neighbors": { "left": "Hall", "right": null, "up": null, "down": null },
+      "arrivalRules": [ Rule ]
+  } ],
+
+  "items": [ { "id": "Phone" } ],            // name / description: ui-text keys "<id>" and "<id>_desc"
+
+  "miniGames": [ {
+      "id": "Dial", "startSignal": "StartDial", "playerControl": "FreeMove" | "UI" | "Custom",
+      "instructionKey": "", "playedAt": "LocationId" | null,
+      "followUps": [ { "storyScene": "Id" | null, "conversation": "Name", "location": "Id" | null } ]
+  } ],
+
+  "sounds":  [ "clipName", ... ],            // Sound Library names (Sfx, ambience)
+  "sprites": [ "spriteName", ... ]           // dialogue sprites ([$show:name])
+}
+```
+
+### Rule (ConversationRule)
+
+```jsonc
+{
+  "when": { "match": "All" | "Any", "requirements": [ Requirement ] },   // empty requirements = always
+  "conversation": "Name",
+  "once": true, "addToLog": true, "presentation": ""
+}
+```
+
+Requirement: `{ "kind": "Flag" | "State" | "ConversationRead" | "Item" | "StoryScene", "not": false, "value": "..." }`
+(value: flag name, `Category.Value`, conversation name, item id or story scene id).
+
+## ui-text.json
+
+```jsonc
+{ "format": 1, "strings": { "<key>": { "en": "...", "zh-Hans": "...", ... } } }
+```
+
+## conversations/<scene>_<id>.json
+
+```jsonc
+{
+  "format": 1,
+  "scene": 1, "id": 13, "name": "DescBook",
+  "phone": null | { "chatHeaderKey": { "table": "...", "key": "..." }, "position": "Left" },
+  "startsMiniGame": false,
+  "body": [ Node, ... ]
+}
+```
+
+A conversation is a tree of nodes. Every node that becomes a row in Unity has a permanent `lineId` (unique within the
+scene; translation key `{scene}_{id}_{lineId}`). The tool assigns new ids from `nextLineId` and never reuses one.
+
+### Line
+
+```jsonc
+{
+  "kind": "line", "lineId": 251,
+  "speaker": "Coworker" | "" ,               // "" = narration
+  "portrait": "Coworker.Smile" | "",         // PortraitCue syntax
+  "portraitMode": "None" | "SlideFromLeft" | ...,   // DialogueManager.DialoguePortraitMode name
+  "text": { "zh-Hans": "...", "en": "...", ... },   // markup: [c1]..[c], [$wait:0.5], ...
+  "variable": "BookTitle",                   // instead of text: shows a dialogue variable (VarText)
+  "flag": "", "signal": "", "sfx": "",
+  "translatedFrom": { "en": "<hash>" }       // per locale: hash of the source text it was translated from
+}
+```
+
+### Action (a row with no text box: speaker `Logic`)
+
+```jsonc
+{ "kind": "action", "lineId": 300, "portrait": "", "portraitMode": "None", "flag": "", "signal": "Go_Hall", "sfx": "" }
+```
+
+### Choice (the player picks)
+
+```jsonc
+{
+  "kind": "choice",
+  "lineId": 310,                             // the header row
+  "header": { "portrait": "", "portraitMode": "None", "signal": "", "sfx": "" },
+  "options": [ {
+      "lineId": 311, "value": "1",
+      "text": { "zh-Hans": "...", ... },     // the button label
+      "flag": "", "signal": "", "sfx": "", "translatedFrom": {},
+      "body": [ Node, ... ]                  // plays only when this option was picked
+  } ]
+}
+```
+
+### Condition (the game picks the first option whose condition is met)
+
+```jsonc
+{
+  "kind": "condition",
+  "lineId": 320,
+  "header": { ...as for choice, plus optional "speaker"/"text" when the header row also shows a line... },
+  "options": [ { "lineId": 321, "value": "1", "when": "FindSister.Yes|Phone_Got", "body": [ Node ] } ]
+}
+```
+
+`when` uses the dialogue condition syntax for now (flag, `Category.Value`, `!`, `%` all, `|` any, `else`). The editor shows
+it as a visual builder.
+
+### Branch on (lines that depend on a branch chosen earlier)
+
+```jsonc
+{ "kind": "branchOn", "cases": [ { "value": "1", "body": [ Node ] }, { "value": "2", "body": [ ... ] } ] }
+```
+
+Plays the case whose value is the conversation's current branch (set by an earlier choice or condition, or by the code
+that started the conversation).
+
+### Rows (how Unity flattens a conversation)
+
+Depth-first, in order. A node inside an option or case gets that value as its Branch. Choice/condition: the header row
+(`Choice` = option count, `Flag` = `StartChoice` / `SetBranch`), then the option rows (`Type` Choice / Branch,
+`Branch` = `set=<value>`), then each option's body. The first row is `Start`, the last `End` unless it is an option row.
