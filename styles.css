@@ -536,3 +536,34 @@ tr:hover .row-del { opacity: 1; }
 .input.num { width: 72px; }
 .picture-row { display: flex; align-items: center; gap: 14px; }
 .chip.unity-only { color: var(--muted); }
+
+/* ---- Translation ---- */
+.tr-progress { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0 12px; }
+.tr-lang { display: flex; flex-direction: column; gap: 4px; min-width: 210px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.tr-lang.on { border-color: var(--accent); }
+.tr-lang .bar { display: flex; height: 6px; border-radius: 3px; background: #4a2f2f; overflow: hidden; }
+.tr-lang .bar .done { background: #4caf7a; }
+.tr-lang .bar .outdated { background: #d6a43c; }
+.tr-tabs .chip.on { border-color: var(--accent); color: var(--accent); }
+.tr-filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+.tr-search { min-width: 260px; flex: 1; }
+.tr-grid { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.tr-row { display: grid; grid-template-columns: 150px 1fr 1fr 110px; gap: 10px; align-items: start; padding: 8px 10px; border: 1px solid var(--line); border-left: 3px solid #4caf7a; border-radius: 8px; background: var(--panel2); }
+.tr-row.missing { border-left-color: #c25b5b; }
+.tr-row.outdated { border-left-color: #d6a43c; }
+.tr-where { font-size: 13px; overflow-wrap: anywhere; }
+.tr-source { white-space: pre-wrap; }
+.tr-others { margin-top: 4px; font-size: 12px; color: var(--muted); }
+.tr-input { width: 100%; resize: none; overflow: hidden; min-height: 32px; box-sizing: border-box; font: inherit; }
+.tr-notes { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.tr-notes .chip { font-size: 12px; }
+.chip.term.bad, .tr-notes .chip.bad { border-color: #c25b5b; color: #e08a8a; }
+.tr-side { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; font-size: 12px; }
+.tr-status { color: var(--muted); }
+.tr-row.outdated .tr-status { color: #d6a43c; }
+.tr-row.missing .tr-status { color: #e08a8a; }
+.tr-glossary { border-collapse: collapse; margin-bottom: 10px; }
+.tr-glossary th { text-align: left; font-weight: 600; color: var(--muted); padding: 4px 6px; }
+.tr-glossary td { padding: 3px 4px; }
+.tr-glossary .input { width: 150px; }
+@media (max-width: 900px) { .tr-row { grid-template-columns: 1fr; } }

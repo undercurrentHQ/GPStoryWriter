@@ -106,7 +106,8 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
   } ],
 
   "sounds":  [ "clipName", ... ],            // Sound Library names (Sfx, ambience); files: media/sounds/<name>.<ext>
-  "media": true,                             // pictures are in media/ (until then Unity keeps its own sprites)
+  "media": true,
+  "glossary": [ { "term": "术语", "text": { "en": "term" }, "note": "" } ],   // translation page: words always translated the same way                             // pictures are in media/ (until then Unity keeps its own sprites)
   "sprites": [ "spriteName", ... ]           // dialogue sprites ([$show:name])
 }
 ```
@@ -136,7 +137,8 @@ Requirement: `{ "kind": "Flag" | "State" | "ConversationRead" | "Item" | "StoryS
 ## ui-text.json
 
 ```jsonc
-{ "format": 1, "strings": { "<key>": { "en": "...", "zh-Hans": "...", ... } } }
+{ "format": 1, "strings": { "<key>": { "en": "...", "zh-Hans": "...", ... } },
+  "translatedFrom": { "<key>": { "en": "<hash>" } } }   // tool only: hash of the source text each translation was made from
 ```
 
 ## conversations/<scene>_<id>.json

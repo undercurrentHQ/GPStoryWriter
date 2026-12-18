@@ -36,6 +36,9 @@ owner. Data lives in Google Drive (one folder per game, format in `FORMAT.md`); 
    Part 1 done: location map, rooms (background, ambience, move arrows, arrival rules), mini games (world.js).
    Part 2 done: room editor (room.js): hotspots drawn over the background, drag/resize, inspector; Unity applies them to the prefab.
 6. Localization workspace (grid, outdated tracking, glossary, zh-Hans → zh-Hant, optional AI drafts, UI text).
+   Part 1 done (translate.js): grid of lines and UI text per language (missing / source changed, "Still right"), markup check,
+   glossary (project.json), zh-Hant filled from zh-Hans with a character map learned from the game's own pairs (no CDN code).
+   UI text keeps `translatedFrom` per key in ui-text.json. Part 2: AI drafts.
 7. Preview player, then a playable story in the browser.
 8. Retire ContentToolbox, DialogueSheetSync, the Google Sheets and NotionToGoogleSheets.
 

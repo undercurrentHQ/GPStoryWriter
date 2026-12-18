@@ -236,6 +236,9 @@ export function createSession(data) {
       for (const key of keys) {
         if (data.uiText.strings[key]) remote.strings[key] = data.uiText.strings[key];
         else delete remote.strings[key];
+        const from = data.uiText.translatedFrom?.[key];
+        if (from) (remote.translatedFrom ??= {})[key] = from;
+        else if (remote.translatedFrom) delete remote.translatedFrom[key];
       }
       replaceInPlace(data.uiText, remote);
       file = await drive.updateFile(meta.id, json(data.uiText), e.conflict.version);

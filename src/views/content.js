@@ -9,6 +9,7 @@ import { localePicker, SECTIONS } from "./project.js";
 import { imageSlot, portraitDialog, portraitPreview, layersOf, soundButton, chooseFile } from "./media-ui.js";
 import { importMedia, uploadMedia } from "../media.js";
 import { locations, miniGames } from "./world.js";
+import { translateView } from "./translate.js";
 
 const ID = /^[A-Za-z][A-Za-z0-9]*$/;
 const FLAG = /^[A-Za-z][A-Za-z0-9_]*$/;
@@ -18,7 +19,7 @@ const ARG_KINDS = [
 ];
 
 export function contentView(root, ctx) {
-  const pages = { conversations: overview, story, characters, locations, items, flags, signals, sounds, text: uiText };
+  const pages = { conversations: overview, story, characters, locations, items, flags, signals, sounds, text: uiText, translate: translateView };
   const title = SECTIONS.find(([id]) => id === ctx.section)?.[1] ?? "Overview";
   const draw = () => {
     const scroll = document.scrollingElement.scrollTop;

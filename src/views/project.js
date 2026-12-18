@@ -37,6 +37,7 @@ export const SECTIONS = [
   ["signals", "Signals"],
   ["sounds", "Sounds"],
   ["text", "UI text"],
+  ["translate", "Translation"],
 ];
 
 export function projectView(root, { folderId, section = "conversations", item }) {
