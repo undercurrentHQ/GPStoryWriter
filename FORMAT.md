@@ -78,7 +78,8 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
 
   "locations": [ {
       "id": "Bedroom", "is2D": true, "prefab": "Assets/.../Bedroom.prefab",
-      "background": "spriteName" | null, "ambience": "clipName" | null,
+      "background": "spriteName" | null,        // export only
+      "picture": "media/backgrounds/..." | null, "ambience": "clipName" | null,
       "neighbors": { "left": "Hall", "right": null, "up": null, "down": null },
       "arrivalRules": [ Rule ]
   } ],
