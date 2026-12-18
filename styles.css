@@ -392,3 +392,25 @@ button.chip:not(:disabled):hover { filter: brightness(1.25); }
   .history-list { max-height: 160px; }
   .format-bar { top: 52px; }
 }
+
+/* ---- Map ---- */
+.btn.small-btn.on { border-color: var(--accent); color: var(--accent); }
+.map { margin: 0 0 12px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow-x: auto; max-height: 46vh; overflow-y: auto; }
+.map-flow, .map-branch { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.map-step, .map-fork, .map-label {
+  font: inherit; font-size: 13px; text-align: left; color: var(--text); cursor: pointer; border-radius: 6px; padding: 2px 8px;
+  background: var(--panel2); border: 1px solid var(--line); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.map-step { color: var(--muted); }
+.map-step b { color: var(--text); font-weight: 600; }
+.map-step:hover, .map-fork:hover, .map-label:hover { border-color: var(--accent); }
+.map-fork { background: var(--primary); border-color: var(--primary); color: #fff; }
+.map-group.condition > .map-fork, .map-group.branch-on > .map-fork { background: #6b5a2a; border-color: #6b5a2a; }
+.map-group { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.map-branches { display: flex; gap: 8px; align-items: flex-start; padding-left: 12px; border-left: 1px dashed var(--line); }
+.map-branch { --h: 210; padding: 6px; border-radius: 8px; border-top: 3px solid hsl(var(--h) 60% 55%); background: hsl(var(--h) 20% 13%); }
+.map-label { background: hsl(var(--h) 45% 24%); border-color: hsl(var(--h) 50% 42%); font-weight: 600; }
+.map-end { color: var(--warn); }
+.map-empty { font-size: 12px; color: var(--dim); }
+/* nested branches get narrower columns */
+.branch .branches { grid-auto-columns: minmax(240px, 1fr); }

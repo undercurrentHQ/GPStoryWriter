@@ -68,7 +68,6 @@ export function lintConversation(conv, ix) {
         case "choice":
         case "condition": {
           const isChoice = n.kind === "choice";
-          if (depth > 0) add(n, "error", `A ${isChoice ? "choice" : "condition"} inside a branch can't play yet (nested choices come in a later version).`);
           const header = n.header ?? {};
           if (header.text) {
             speaker(n, header.speaker ?? "");
@@ -81,6 +80,7 @@ export function lintConversation(conv, ix) {
           const values = new Set();
           options.forEach((o, i) => {
             if (values.has(o.value)) add(o, "error", `Two branches have the value ${o.value}.`);
+            if (String(o.value).includes(".")) add(o, "error", `Branch value “${o.value}” can't contain a dot (dots separate nested branches).`);
             values.add(o.value);
             if (isChoice) {
               text(o, o.text, `Option ${i + 1} has no label.`);
@@ -94,7 +94,6 @@ export function lintConversation(conv, ix) {
           break;
         }
         case "branchOn":
-          if (depth > 0) add(n, "error", "Lines that depend on an earlier branch can't sit inside another branch.");
           for (const c of n.cases ?? []) nodes(c.body, depth + 1);
           break;
         default:

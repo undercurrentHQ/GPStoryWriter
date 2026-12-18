@@ -54,6 +54,7 @@ export function conversationView(root, ctx, fileName) {
   let typingBase = null;             // the conversation before the current typing run (for undo)
   let lintTimer = null;
   let ix = null;
+  let showMap = localStorage.getItem("gpsw.map") === "1";
 
   // ---- Changes and undo -------------------------------------------------------------------
 
@@ -132,6 +133,7 @@ export function conversationView(root, ctx, fileName) {
       head(),
       translating ? h("p.translate-note", `Translating into ${localeName(loc)}. The ${localeName(src)} text is shown above each line; only the text can change here.`) : null,
       lintPanel(),
+      showMap ? mapPanel() : null,
       formatBar(),
       h(`div.script.editing${translating ? ".translating" : ""}`, list(conv.body, 0)),
       translating ? null : h("p.hint.keys", "Enter: next line · Shift+Enter: new row in the text · Backspace in an empty line: remove it · Alt+↑/↓: move · Ctrl+1/2/3: red/green/blue · Ctrl+0: plain · Ctrl+Z: undo"),
@@ -162,12 +164,64 @@ export function conversationView(root, ctx, fileName) {
       h("div.head-actions",
         button(".undo-btn", "↶", "Undo (Ctrl+Z)", undo, !undoStack.length),
         button("", "↷", "Redo (Ctrl+Y)", redo, !redoStack.length),
+        button(showMap ? ".on" : "", "Map", "The shape of the conversation: its choices and branches", () => {
+          showMap = !showMap;
+          localStorage.setItem("gpsw.map", showMap ? "1" : "0");
+          render();
+        }),
         button("", "History", "Earlier versions", () => showHistory(ctx, entry, (old) => edit(() => replaceInPlace(conv, old)))),
         translating ? null : button("", "⋯", "More", (e) => menu(e.currentTarget, [
           { icon: "✎", label: "Rename…", run: () => renameConversation(ctx, entry) },
           { icon: "🗑", label: "Delete conversation…", danger: true, run: () => deleteConversation(ctx, entry) },
         ])),
         localePicker(ctx)));
+  }
+
+  // ---- Map: the conversation's shape, at a glance --------------------------------------------
+
+  function mapPanel() {
+    return h("div.map", h("div.map-flow", mapList(conv.body)));
+  }
+
+  // Runs of lines become one step ("4 lines · Mia, Theo"); choices and conditions fork into their branches.
+  function mapList(nodes) {
+    const out = [];
+    let run = null;
+    const flush = () => {
+      if (!run) return;
+      const who = [...run.speakers].map((s) => (s ? displayName(s) : "narration"));
+      out.push(h("button.map-step", { type: "button", onclick: () => reveal(run.first) },
+        h("b", `${run.count} line${run.count === 1 ? "" : "s"}`), who.length ? " · " + who.slice(0, 3).join(", ") + (who.length > 3 ? "…" : "") : "",
+        run.end ? h("span.map-end", " ■ ends") : null));
+      run = null;
+    };
+    for (const n of nodes ?? []) {
+      if (n.kind === "line" || n.kind === "action") {
+        run ??= { count: 0, speakers: new Set(), first: n.lineId };
+        run.count++;
+        if (n.kind === "line") run.speakers.add(n.speaker ?? "");
+        if (n.end) { run.end = true; flush(); }
+        continue;
+      }
+      flush();
+      if (n.kind === "choice" || n.kind === "condition") {
+        const isChoice = n.kind === "choice";
+        out.push(h(`div.map-group.${n.kind}`,
+          h("button.map-fork", { type: "button", onclick: () => reveal(n.lineId) }, isChoice ? "⑂ The player chooses" : "? The game checks"),
+          h("div.map-branches", (n.options ?? []).map((o) => h("div.map-branch", { style: branchColor(o.value) },
+            h("button.map-label", { type: "button", onclick: () => reveal(o.lineId) },
+              isChoice ? (o.text?.[src] || "(no text)") : o.when?.trim() === "else" ? "Otherwise" : describeCondition(o.when) || "(no condition)"),
+            mapList(o.body))))));
+      } else if (n.kind === "branchOn") {
+        out.push(h("div.map-group.branch-on",
+          h("span.map-fork", "↳ Depends on an earlier pick"),
+          h("div.map-branches", (n.cases ?? []).map((c) => h("div.map-branch", { style: branchColor(c.value) },
+            h("span.map-label", `If ${c.value}`), mapList(c.body))))));
+      }
+    }
+    flush();
+    if (!out.length) out.push(h("span.map-empty", "nothing"));
+    return out;
   }
 
   // ---- Problems ---------------------------------------------------------------------------
@@ -316,8 +370,8 @@ export function conversationView(root, ctx, fileName) {
       { icon: avatar(speaker), label: speaker ? `Line by ${displayName(speaker)}` : "Line", run: () => addLine(nodes, i, speaker) },
       speaker ? { icon: avatar(""), label: "Narration", run: () => addLine(nodes, i, "") } : null,
       { icon: "⚙", label: "Action", hint: "A signal, flag or sound, with no text box", run: () => addAction(nodes, i) },
-      depth === 0 ? { icon: "⑂", label: "Choice", hint: "The player picks an option", run: () => addGroup(nodes, i, "choice") } : null,
-      depth === 0 ? { icon: "?", label: "Condition", hint: "The game checks flags or states and plays one branch", run: () => addGroup(nodes, i, "condition") } : null,
+      { icon: "⑂", label: "Choice", hint: depth ? "The player picks an option (inside this branch)" : "The player picks an option", run: () => addGroup(nodes, i, "choice") },
+      { icon: "?", label: "Condition", hint: "The game checks flags or states and plays one branch", run: () => addGroup(nodes, i, "condition") },
     ]);
   }
 

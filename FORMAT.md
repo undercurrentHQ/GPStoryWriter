@@ -181,8 +181,14 @@ it as a visual builder.
 Plays the case whose value is the conversation's current branch (set by an earlier choice or condition, or by the code
 that started the conversation).
 
+Choices and conditions can sit inside an option's body (nested); a `branchOn` case refers to an option of a group at
+the same depth. Option and case values are local ("1", "2"; no dots).
+
 ### Rows (how Unity flattens a conversation)
 
-Depth-first, in order. A node inside an option or case gets that value as its Branch. Choice/condition: the header row
+Depth-first, in order. A node inside an option or case gets that option's **branch path** as its Branch: the values
+from the top down joined by dots (`1`, then `1.2` for option 2 of a group inside option 1). An option row sets its
+path (`set=1.2`). At runtime a row plays when its Branch is empty, `all`, the current path, or a leading part of it
+(`1` plays on `1.2`), so the rest of branch 1 goes on after a nested group. Choice/condition: the header row
 (`Choice` = option count, `Flag` = `StartChoice` / `SetBranch`), then the option rows (`Type` Choice / Branch,
 `Branch` = `set=<value>`), then each option's body. The first row is `Start`, the last `End` unless it is an option row.

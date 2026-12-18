@@ -23,12 +23,12 @@ owner. Data lives in Google Drive (one folder per game, format in `FORMAT.md`); 
 - New LineIds and conversation ids come only from `session.newLineId` / `newConversationId` (never reused).
 - `views/conversation.js` edits the tree in place; every structural change goes through `edit()` (undo + save + redraw).
   Text is a `richtext.js` field (atoms model; markup in, markup out). `lint.js` mirrors the Content Check's checks.
-- Nested choices are refused by the lint until the Unity runtime supports them (phase 3).
+- Groups nest: rows carry dotted branch paths (FORMAT.md, Rows); option values stay local and dot-free.
 
 ## Phases (plan)
 1. Import from Unity, browse read-only, Unity auto-sync (done).
 2. Conversation editor (cards, pickers, action chips, save with history) (done).
-3. Nested choices (Unity runtime + tree canvas, condition builder).
+3. Nested choices (Unity runtime + map view, condition builder) (done).
 4. Content editors (characters with portrait layers, flags/states, items, sounds, signals with stub generation, story scenes).
 5. World editors (location map, room editor with hotspots and rules, mini games; Unity generates prefabs).
 6. Localization workspace (grid, outdated tracking, glossary, zh-Hans → zh-Hant, optional AI drafts, UI text).
