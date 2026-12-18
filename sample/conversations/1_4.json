@@ -1,0 +1,22 @@
+{
+ "format": 1,
+ "scene": 1,
+ "id": 4,
+ "name": "Called",
+ "startsMiniGame": false,
+ "body": [
+  {
+   "kind": "line",
+   "lineId": 32,
+   "speaker": "Theo",
+   "text": {
+    "en": "Nobody answered."
+   }
+  },
+  {
+   "kind": "action",
+   "lineId": 33,
+   "signal": "NextStoryScene"
+  }
+ ]
+}

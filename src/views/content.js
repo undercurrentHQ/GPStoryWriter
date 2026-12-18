@@ -1,6 +1,7 @@
 // The game's content pages: overview, story scenes, characters, items, flags & states, signals, sounds, UI text;
 // locations and mini games are in world.js. Every change saves itself (project.json / ui-text.json), and
 // Unity's sync builds the assets from them.
+import { playStory } from "./player.js";
 import { h, hue, fail, toast } from "../dom.js";
 import { parseSignals } from "../project.js";
 import { pick, menu, ask, confirm } from "../pickers.js";
@@ -231,6 +232,7 @@ function story(root, ctx) {
         h("button.mini", { type: "button", title: "Later in the story", disabled: i === scenes.length - 1, onclick: () => move(i, 1) }, "↓"),
         h("button.mini", {
           type: "button", title: "More", onclick: (e) => menu(e.currentTarget, [
+            { icon: "▶", label: "Play from this story scene", run: () => playStory(ctx, { scene: s.id }) },
             { icon: "＋", label: "Add a story scene after this one", run: () => addScene(i + 1) },
             p.demoEndsBefore === s.id
               ? { icon: "✂", label: "Remove the demo end", run: () => set(p, "demoEndsBefore", null) }
@@ -270,7 +272,8 @@ function story(root, ctx) {
   };
 
   root.append(
-    h("p.hint", "In story order: a new game starts at the first one. Names and opening texts are written in the language picked above."),
+    h("div.row-actions", h("p.hint", "In story order: a new game starts at the first one. Names and opening texts are written in the language picked above."),
+      h("button.btn.primary.small-btn", { type: "button", title: "Play the story in the browser from the first story scene", onclick: () => playStory(ctx) }, "▶ Play the story")),
     h("ol.timeline", scenes.map(card)),
     h("button.btn", { type: "button", onclick: () => addScene(scenes.length).catch(fail) }, "＋ Story scene"));
 }

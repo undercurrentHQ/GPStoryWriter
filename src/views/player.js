@@ -1,15 +1,25 @@
-// Preview player: plays a conversation the way the game does (typewriter, portraits, choices, conditions, branches,
-// flags and states, sounds, Go_/Next_/BlackOut_ signals) over the room's background, with a panel of pretend state.
+// Preview player. Two ways in:
+//   playConversation: one conversation, the way the game shows it, with a panel of pretend state.
+//   playStory: the whole story from a story scene: preface, opening, rooms with their hotspots and move arrows, arrival
+//   rules, pick-ups, mini games (finished with a button, then their follow-ups), Next_ chains and NextStoryScene.
+// What only the game's code does (its own signals, code on click) is listed in the log, not played.
 import { h, fail } from "../dom.js";
 import { mediaUrl, soundPath } from "../media.js";
 import { layersOf, portraitPreview } from "./media-ui.js";
 import { describeCondition } from "../markup.js";
 
-// Pretend state, kept while the page is open so several conversations can be played in a row.
-const world = { flags: new Set(), states: {}, read: new Set(), location: null, branch: "" };
+const CANVAS = { w: 512, h: 288 };
 
-// ---- Conditions (dialogue syntax: flag, Category.Value, !, % all, | any, else) -------------------------------------
+// Pretend state, kept while the page is open so several plays can follow each other.
+const world = { flags: new Set(), states: {}, read: new Set(), items: new Map(), picked: new Set(), location: null, startBranch: "", scene: null, freeMove: false };
+const clearWorld = () => {
+  world.flags.clear(); world.states = {}; world.read.clear(); world.items.clear(); world.picked.clear();
+  world.startBranch = ""; world.scene = null; world.freeMove = false;
+};
 
+// ---- Conditions ------------------------------------------------------------------------------------------------
+
+// Dialogue syntax: flag, Category.Value, !, % all, | any, else.
 function test(part) {
   let t = part.trim();
   const not = t.startsWith("!");
@@ -26,25 +36,31 @@ export function conditionMet(when) {
   return c.split("%").every(test);
 }
 
-function applyFlag(flag, log) {
-  const f = (flag ?? "").trim();
-  if (!f) return;
-  const dot = f.indexOf(".");
-  if (dot > 0) {
-    world.states[f.slice(0, dot)] = f.slice(dot + 1);
-    log(`State ${f.slice(0, dot)} = ${f.slice(dot + 1)}`);
-  } else {
-    world.flags.add(f);
-    log(`Flag ${f}`);
-  }
+// Story rules: { match: All | Any, requirements: [{ kind, not, value }] }.
+function requirementMet(r) {
+  const v = r.value ?? "";
+  let yes;
+  if (r.kind === "Flag") yes = world.flags.has(v);
+  else if (r.kind === "State") { const d = v.indexOf("."); yes = d > 0 && world.states[v.slice(0, d)] === v.slice(d + 1); }
+  else if (r.kind === "ConversationRead") yes = world.read.has(v);
+  else if (r.kind === "Item") yes = (world.items.get(v) ?? 0) > 0;
+  else if (r.kind === "StoryScene") yes = world.scene === v;
+  else yes = false;
+  return r.not ? !yes : yes;
 }
+function whenMet(when) {
+  const list = when?.requirements ?? [];
+  if (!list.length) return true;
+  return when.match === "Any" ? list.some(requirementMet) : list.every(requirementMet);
+}
+// First rule met (a "once" rule only while its conversation is unread).
+const firstRule = (rules) => (rules ?? []).find((r) => whenMet(r.when) && !(r.once && world.read.has(r.conversation)));
 
 // ---- Typewriter text ---------------------------------------------------------------------------------------------
 
 const COLORS = { c1: "red", c2: "green", c3: "blue" };
 const TOKEN = /\[(c[123])\]|\[c\]|\[\$([A-Za-z_]+)(?::([^\]]*))?\]/g;
 
-// The text as steps: characters (with their colour) and commands, revealed one at a time.
 function steps(text) {
   const out = [];
   let color = null;
@@ -61,9 +77,19 @@ function steps(text) {
   return out;
 }
 
-// ---- Player --------------------------------------------------------------------------------------------------
+// ---- Entry points ------------------------------------------------------------------------------------------------
 
 export function playConversation(ctx, entry, { from = null } = {}) {
+  openPlayer(ctx, { entry, from });
+}
+
+export function playStory(ctx, { scene = null } = {}) {
+  openPlayer(ctx, { story: true, scene });
+}
+
+// ---- Player ------------------------------------------------------------------------------------------------------
+
+function openPlayer(ctx, opts) {
   const { data } = ctx;
   const p = data.project;
   const src = p.sourceLocale;
@@ -71,49 +97,72 @@ export function playConversation(ctx, entry, { from = null } = {}) {
   const strings = data.uiText.strings;
   const byName = new Map(data.conversations.map((c) => [c.data.name, c]));
   const nameOf = (id) => strings[id]?.[loc] || strings[id]?.[src] || id;
+  const keyText = (k) => (k?.key ? strings[k.key]?.[loc] || strings[k.key]?.[src] || "" : "");
   const textOf = (t) => (t?.[loc] ? { text: t[loc] } : { text: t?.[src] ?? "", untranslated: loc !== src });
+  const localeName = (code) => p.locales.find((l) => l.code === code)?.name ?? code;
+  const story = !!opts.story;
 
   const timers = new Set();
   const later = (ms) => new Promise((ok) => { const t = setTimeout(() => { timers.delete(t); ok(); }, ms); timers.add(t); });
   const sounds = new Set();
+  let ambience = null;
   let closed = false;
   let runId = 0;
+  const alive = (run) => { if (run !== runId) throw "stop"; };
 
-  // stage
+  // ---- Stage ----
+
   const bg = h("img.pl-bg", { alt: "" });
+  const room = h("div.pl-room");
+  const arrows = h("div.pl-arrows");
   const portraits = h("div.pl-portraits");
   const speaker = h("div.pl-speaker");
   const line = h("div.pl-text");
   const next = h("span.pl-next", "▼");
   const box = h("div.pl-box", speaker, line, next);
   const choices = h("div.pl-choices");
+  const fullText = h("div.pl-fulltext");
   const fade = h("div.pl-fade");
   const banner = h("div.pl-banner");
-  const stage = h("div.pl-stage", bg, portraits, box, choices, fade, banner);
+  const stage = h("div.pl-stage", bg, room, arrows, portraits, box, choices, fullText, fade, banner);
 
   const logEl = h("ol.pl-log");
   const statePanel = h("div.pl-state");
   const title = h("b");
   const localeSel = h("select.input", { onchange: (e) => { loc = e.target.value; restart(); } },
     p.locales.map((l) => h("option", { value: l.code, selected: l.code === loc }, l.name)));
-  const roomSel = h("select.input", { onchange: (e) => { world.location = e.target.value || null; showRoom(); } });
+  const roomSel = h("select.input", { title: story ? "Jump to a room (no arrival rules)" : "The room behind the conversation",
+    onchange: async (e) => { world.location = e.target.value || null; await showRoom(); if (story && idle) freeMoveOrStuck(runId); } });
+  const sceneSel = story ? h("select.input", { title: "Start this story scene (keeps the state)", onchange: (e) => startScene(e.target.value) },
+    p.storyScenes.map((s) => h("option", { value: s.id }, s.id))) : null;
   const dlg = h("dialog.player",
-    h("div.pl-head", title, h("span.grow"), h("label.pl-field", "Language ", localeSel), h("label.pl-field", "Room ", roomSel),
-      h("button.btn.small-btn", { type: "button", onclick: () => restart() }, "↺ Restart"),
+    h("div.pl-head", title, h("span.grow"),
+      story ? h("label.pl-field", "Story scene ", sceneSel) : null,
+      h("label.pl-field", "Room ", roomSel), h("label.pl-field", "Language ", localeSel),
+      h("button.btn.small-btn", { type: "button", title: story ? "Clear the state and start again" : "Play again", onclick: () => restart(true) }, "↺ Restart"),
       h("button.btn.small-btn", { type: "button", onclick: () => close() }, "✕ Close")),
-    h("div.pl-body", h("div.pl-left", stage, h("p.hint.small", "Click, Space or Enter: next line. Esc: close.")),
+    h("div.pl-body", h("div.pl-left", stage, h("p.hint.small", story
+      ? "Click, Space or Enter: next line. In free move, click things in the room and the arrows at the edges. Esc: close."
+      : "Click, Space or Enter: next line. Esc: close.")),
       h("div.pl-side", h("h3", "State"), statePanel, h("h3", "What happened"), logEl)));
   document.body.append(dlg);
   dlg.showModal();
   dlg.addEventListener("cancel", (e) => { e.preventDefault(); close(); });
   dlg.addEventListener("close", () => close());
 
+  function stopAll() {
+    runId++;
+    timers.forEach(clearTimeout);
+    timers.clear();
+    sounds.forEach((a) => a.pause());
+    sounds.clear();
+    advance = null;
+  }
   function close() {
     if (closed) return;
     closed = true;
-    runId++;
-    timers.forEach(clearTimeout);
-    sounds.forEach((a) => a.pause());
+    stopAll();
+    ambience?.pause();
     dlg.close();
     dlg.remove();
   }
@@ -123,18 +172,73 @@ export function playConversation(ctx, entry, { from = null } = {}) {
     logEl.scrollTop = logEl.scrollHeight;
   };
 
-  // ---- Room, portraits, sounds ----
+  // ---- Flags, items ----
 
+  function applyFlag(flag) {
+    const f = (flag ?? "").trim();
+    if (!f) return;
+    const dot = f.indexOf(".");
+    if (dot > 0) {
+      world.states[f.slice(0, dot)] = f.slice(dot + 1);
+      log(`State ${f.slice(0, dot)} = ${f.slice(dot + 1)}`);
+    } else {
+      world.flags.add(f);
+      log(`Flag ${f}`);
+    }
+    renderStateSoon();
+  }
+  function giveItem(id, amount = 1) {
+    world.items.set(id, (world.items.get(id) ?? 0) + amount);
+    world.flags.add(`${id}_Got`);
+    log(`🎒 ${nameOf(id)}${amount > 1 ? ` ×${amount}` : ""}`, ".pick");
+    renderStateSoon();
+  }
+
+  // ---- Room ----
+
+  const locationOf = (id) => p.locations.find((x) => x.id === id);
   function fillRooms() {
     roomSel.replaceChildren(h("option", { value: "" }, "— none —"), ...p.locations.map((l) => h("option", { value: l.id, selected: l.id === world.location }, l.id)));
   }
   async function showRoom() {
-    const l = p.locations.find((x) => x.id === world.location);
+    const l = locationOf(world.location);
     roomSel.value = world.location ?? "";
     const url = l?.picture ? await mediaUrl(data, l.picture).catch(() => null) : null;
     bg.hidden = !url;
     if (url) bg.src = url;
+    if (story && l?.ambience !== ambienceName) playAmbience(l?.ambience);
+    drawRoom();
   }
+
+  // Hotspots: placed in canvas units; shown as the game would (start state or rules), clickable only in free move.
+  function drawRoom() {
+    const l = locationOf(world.location);
+    room.replaceChildren();
+    arrows.replaceChildren();
+    if (!story || !l) return;
+    for (const hs of l.hotspots ?? []) {
+      if (world.picked.has(`${l.id}/${hs.id}`)) continue;
+      const visible = hs.visibleWhen ? whenMet(hs.visibleWhen) : !hs.hidden;
+      if (!visible) continue;
+      const clickable = hs.clickableWhen ? whenMet(hs.clickableWhen) : !hs.notClickable;
+      const at = (hs.positions ?? []).find((r) => whenMet(r.when)) ?? hs;
+      const tip = keyText(hs.tooltip) || hs.id;
+      const el = h(`button.pl-hotspot${hs.picture && !hs.invisible ? "" : ".area"}${clickable && world.freeMove ? "" : ".off"}`, {
+        type: "button", title: tip, tabIndex: clickable && world.freeMove ? 0 : -1,
+        style: { left: `${(at.x / CANVAS.w) * 100}%`, top: `${(at.y / CANVAS.h) * 100}%`, width: `${(hs.w / CANVAS.w) * 100}%`, height: `${(hs.h / CANVAS.h) * 100}%` },
+        onclick: (e) => { e.stopPropagation(); if (clickable && world.freeMove && idle) clickHotspot(l, hs).catch(fail); },
+      });
+      if (hs.picture && !hs.invisible) mediaUrl(data, hs.picture).then((u) => { if (u) el.append(h("img", { src: u, alt: "" })); }).catch(() => {});
+      room.append(el);
+    }
+    if (!world.freeMove) return;
+    for (const [dir, label] of [["left", "◀"], ["right", "▶"], ["up", "▲"], ["down", "▼"]]) {
+      const to = l.neighbors?.[dir];
+      if (to) arrows.append(h(`button.pl-arrow.${dir}`, { type: "button", title: to, onclick: (e) => { e.stopPropagation(); if (idle) moveTo(to, runId).catch(fail); } }, label));
+    }
+  }
+
+  // ---- Portraits, sounds ----
 
   const onStage = new Map();   // character → { el, expression }
   function showPortrait(cue, who, talkingSpeaker) {
@@ -154,17 +258,23 @@ export function playConversation(ctx, entry, { from = null } = {}) {
       const old = onStage.get(id);
       if (old?.expression === expr) continue;
       const el = portraitPreview(ctx, layersOf(c, e), { size: "stage" });
-      el.dataset.who = id;
       if (old) old.el.replaceWith(el); else portraits.append(el);
       onStage.set(id, { el, expression: expr });
     }
     for (const [id, s] of onStage) s.el.classList.toggle("dim", !!talkingSpeaker && id !== talkingSpeaker);
   }
   const setTalking = (who, on) => onStage.get(who)?.el.setTalk?.(on);
+  function clearPortraits() {
+    onStage.clear();
+    portraits.replaceChildren();
+  }
 
-  async function play(name) {
+  async function soundUrl(name) {
     const path = await soundPath(data, name).catch(() => null);
-    const url = path ? await mediaUrl(data, path).catch(() => null) : null;
+    return path ? mediaUrl(data, path).catch(() => null) : null;
+  }
+  async function play(name) {
+    const url = await soundUrl(name);
     if (!url) return log(`♪ ${name} (no sound file)`, ".dim");
     const a = new Audio(url);
     sounds.add(a);
@@ -172,46 +282,98 @@ export function playConversation(ctx, entry, { from = null } = {}) {
     a.play().catch(() => {});
     log(`♪ ${name}`, ".dim");
   }
+  let ambienceName = null;
+  async function playAmbience(name) {
+    ambience?.pause();
+    ambience = null;
+    ambienceName = name ?? null;
+    if (!name) return;
+    const url = await soundUrl(name);
+    if (!url || ambienceName !== name || closed) return;
+    ambience = new Audio(url);
+    ambience.loop = true;
+    ambience.volume = 0.5;
+    ambience.play().catch(() => {});
+  }
+
+  // ---- Screen ----
+
+  async function black(on, run, seconds = 0.4) {
+    fade.classList.toggle("on", on);
+    fade.style.transitionDuration = `${seconds}s`;
+    await later(seconds * 1000);
+    alive(run);
+  }
+
+  // A full-screen text (a story scene's opening text) until the player clicks.
+  async function showFullText(text, run) {
+    fullText.textContent = text;
+    fullText.hidden = false;
+    await waitPress();
+    fullText.hidden = true;
+    alive(run);
+  }
 
   // ---- Signals ----
 
-  let chainTo = null;
-  let untranslatedCount = 0;
+  // What the running conversation asked for when it ends.
+  let pending = {};
   async function signal(raw, run) {
     for (const s of (raw ?? "").split("%").map((x) => x.trim()).filter(Boolean)) {
       const [name, ...args] = s.split("_");
+      const seconds = (i, d) => (Number(args[i]) > 0 ? Number(args[i]) : d);
       if ((name === "Go" || name === "GoBlack") && args[0]) {
         log(`→ ${args[0]}`);
         if (name === "GoBlack") await black(true, run);
         world.location = args[0];
+        pending.moved = true;
         await showRoom();
-        if (name === "GoBlack") await black(false, run);
       } else if (name === "Next" && args[0]) {
-        chainTo = args[0];
+        pending.next = args[0];
         log(`Next: ${args[0]}${args[1] ? ` after ${args[1]} s` : ""}`);
       } else if (name === "BlackOut") {
+        log("Screen to black and back");
+        await black(true, run, 0.4);
+        await later(seconds(0, 1) * 1000);
+        await black(false, run, 0.4);
+      } else if (name === "BlackOutStay") {
         log("Screen to black");
-        await black(true, run);
+        await black(true, run, seconds(0, 0.4));
       } else if (name === "BlackIn") {
         log("Screen from black");
-        await black(false, run);
+        await black(false, run, seconds(0, 0.4));
+      } else if (name === "WhiteFlash" || name === "BlackFlash") {
+        log(name === "WhiteFlash" ? "White flash" : "Black flash", ".dim");
+      } else if (name === "ClearPortraits") {
+        clearPortraits();
+      } else if (name === "Wait") {
+        box.hidden = true;
+        await later(seconds(0, 1) * 1000);
+        alive(run);
+      } else if (name === "FreeMove" || name === "Mission") {
+        pending.freeMove = true;
+        log(name === "Mission" ? `Mission ${args[0] ?? ""}, free move` : "Free move after this conversation", ".dim");
+      } else if (name === "NextStoryScene") {
+        pending.nextScene = true;
+        log("Next story scene after this conversation", ".signal");
       } else {
         const game = p.miniGames.find((g) => g.startSignal === name);
-        log(game ? `🎮 Starts mini game ${game.id}` : `Signal ${s}`, ".signal");
+        if (game) {
+          pending.miniGame = game;
+          log(`🎮 Starts mini game ${game.id}`, ".signal");
+        } else {
+          const known = p.signals.find((x) => x.name === name);
+          log(`Signal ${s}${known && !["LevelManagerCommands", "CoreDialogueCommands"].includes(known.source) ? " (the game's code)" : ""}`, ".signal");
+        }
       }
     }
-  }
-  async function black(on, run) {
-    fade.classList.toggle("on", on);
-    await later(400);
-    if (run !== runId) throw "stop";
   }
 
   // ---- Input ----
 
-  let advance = null;   // resolves the wait for the player
+  let advance = null;
   const press = () => { const a = advance; advance = null; a?.(); };
-  stage.addEventListener("click", (e) => { if (!e.target.closest(".pl-choices")) press(); });
+  stage.addEventListener("click", (e) => { if (!e.target.closest(".pl-choices, .pl-banner, .pl-hotspot, .pl-arrow")) press(); });
   dlg.addEventListener("keydown", (e) => {
     if ((e.key === " " || e.key === "Enter") && !e.target.closest("select, input, button")) { e.preventDefault(); press(); }
   });
@@ -219,11 +381,13 @@ export function playConversation(ctx, entry, { from = null } = {}) {
 
   // ---- Lines ----
 
+  let untranslatedCount = 0;
+  let branch = "";   // the running conversation's branch path
   async function say(holder, run) {
     const who = holder.speaker || "";
     showPortrait(holder.portrait, who, who);
     if (holder.sfx) play(holder.sfx);
-    applyFlag(holder.flag, log);
+    applyFlag(holder.flag);
     speaker.textContent = who ? nameOf(who) : "";
     speaker.hidden = !who;
     box.hidden = false;
@@ -231,15 +395,14 @@ export function playConversation(ctx, entry, { from = null } = {}) {
     const { text, untranslated } = holder.variable != null ? { text: `⟨${holder.variable}⟩` } : textOf(holder.text);
     line.replaceChildren();
     line.classList.toggle("untranslated", !!untranslated);
-    const spaced = /[a-zA-Z]/.test(text);   // per-character delay: slower for CJK, like the game's EN/CJK speeds
-    const delay = spaced ? 22 : 45;
+    const delay = /[a-zA-Z]/.test(text) ? 22 : 45;   // slower for CJK, like the game's speeds
     let skip = false;
     advance = () => (skip = true);
     setTalking(who, true);
     let parent = line;
     let color;
     for (const s of steps(text)) {
-      if (run !== runId) throw "stop";
+      alive(run);
       if (s.cmd) {
         if (s.cmd === "wait" && !skip) { setTalking(who, false); await later(Number(s.arg) * 1000 || 0); setTalking(who, true); }
         else if (s.cmd === "play") play(s.arg);
@@ -254,11 +417,11 @@ export function playConversation(ctx, entry, { from = null } = {}) {
       if (!skip) await later("…。！？".includes(s.ch) ? delay * 4 : delay);
     }
     setTalking(who, false);
-    if (run !== runId) throw "stop";
+    alive(run);
     next.hidden = false;
     if (untranslated) untranslatedCount++;
     await waitPress();
-    if (run !== runId) throw "stop";
+    alive(run);
   }
 
   function pick(options, run) {
@@ -268,157 +431,337 @@ export function playConversation(ctx, entry, { from = null } = {}) {
         return h(`button.pl-choice${untranslated ? ".untranslated" : ""}`, { type: "button", onclick: () => { choices.replaceChildren(); ok(o); } }, text);
       }));
       choices.querySelector("button")?.focus();
-    }).then((o) => { if (run !== runId) throw "stop"; return o; });
+    }).then((o) => { alive(run); return o; });
   }
 
   // ---- The tree ----
 
   // path: branch values from the top down. Returns "end" when the conversation ends early.
   async function runList(list, path, run, start = 0) {
-    for (let i = start; i < list.length; i++) {
-      const n = list[i];
-      if (await runNode(n, path, run, null) === "end") return "end";
-    }
+    for (let i = start; i < list.length; i++) if (await runNode(list[i], path, run) === "end") return "end";
   }
 
-  async function runNode(n, path, run, resume) {
+  async function runNode(n, path, run) {
     if (n.kind === "line") {
       await say(n, run);
       if (n.signal) await signal(n.signal, run);
     } else if (n.kind === "action") {
       showPortrait(n.portrait, "", null);
-      applyFlag(n.flag, log);
+      applyFlag(n.flag);
       if (n.sfx) play(n.sfx);
       if (n.signal) await signal(n.signal, run);
     } else if (n.kind === "choice" || n.kind === "condition") {
       const head = n.header ?? {};
-      let option = resume?.option;
-      if (!option) {
-        if (head.text) await say(head, run);
-        else showPortrait(head.portrait, head.speaker || "", null);
-        if (head.sfx) play(head.sfx);
-        if (head.signal) await signal(head.signal, run);
-        if (n.kind === "choice") {
-          option = await pick(n.options, run);
-          log(`Picked “${textOf(option.text).text}”`, ".pick");
-        } else {
-          option = n.options.find((o) => conditionMet(o.when));
-          log(option ? `Condition: ${describeCondition(option.when)} → ${option.value}` : "Condition: nothing met", ".pick");
-          if (!option) return;
-        }
-        applyFlag(option.flag, log);
-        if (option.sfx) play(option.sfx);
-        if (option.signal) await signal(option.signal, run);
+      if (head.text) await say(head, run);
+      else showPortrait(head.portrait, head.speaker || "", null);
+      if (head.sfx) play(head.sfx);
+      if (head.signal) await signal(head.signal, run);
+      let option;
+      if (n.kind === "choice") {
+        option = await pick(n.options, run);
+        log(`Picked “${textOf(option.text).text}”`, ".pick");
+      } else {
+        option = n.options.find((o) => conditionMet(o.when));
+        log(option ? `Condition: ${describeCondition(option.when)} → ${option.value}` : "Condition: nothing met", ".pick");
+        if (!option) return;
       }
+      applyFlag(option.flag);
+      if (option.sfx) play(option.sfx);
+      if (option.signal) await signal(option.signal, run);
       const inner = [...path, option.value];
-      world.branch = inner.join(".");
-      if (await runList(option.body ?? [], inner, run, resume?.start ?? 0) === "end") return "end";
-      if (resume?.after) return resume.after();
+      branch = inner.join(".");
+      if (await runList(option.body ?? [], inner, run) === "end") return "end";
     } else if (n.kind === "branchOn") {
-      const value = (world.branch || "").split(".")[path.length];
+      const value = (branch || "").split(".")[path.length];
       const c = n.cases?.find((x) => x.value === value);
       if (c && await runList(c.body ?? [], path, run) === "end") return "end";
     }
     if (n.end) return "end";
   }
 
-  // Where a node sits: the chain of (list, index, option) from the top, to start in the middle.
   function locate(list, target, chain = []) {
     for (let i = 0; i < list.length; i++) {
       const n = list[i];
       if (n === target) return [...chain, { list, i }];
       for (const o of n.options ?? []) { const r = locate(o.body ?? [], target, [...chain, { list, i, option: o }]); if (r) return r; }
-      for (const c of n.cases ?? []) { const r = locate(c.body ?? [], target, [...chain, { list, i, cased: c }]); if (r) return r; }
+      for (const c of n.cases ?? []) { const r = locate(c.body ?? [], target, [...chain, { list, i }]); if (r) return r; }
     }
     return null;
   }
 
-  // Plays from a located position: the innermost list from the node, then each enclosing list after its group.
+  // From a node in the middle: the rest of its list, then the rest of each enclosing list after its group.
   async function runFrom(chain, run) {
-    const path = [];
-    for (const step of chain) if (step.option) path.push(step.option.value);
-    world.branch = path.join(".") || world.branch;
+    const path = chain.filter((s) => s.option).map((s) => s.option.value);
+    branch = path.join(".") || branch;
     for (let k = chain.length - 1; k >= 0; k--) {
-      const step = chain[k];
-      const depth = chain.slice(0, k).filter((s) => s.option).length;
-      const here = path.slice(0, depth);
-      const start = k === chain.length - 1 ? step.i : step.i + 1;
-      if (await runList(step.list, here, run, start) === "end") return;
+      const here = path.slice(0, chain.slice(0, k).filter((s) => s.option).length);
+      if (await runList(chain[k].list, here, run, k === chain.length - 1 ? chain[k].i : chain[k].i + 1) === "end") return;
     }
   }
 
-  // ---- Run ----
-
-  let current = entry;
-  async function start(conv, fromNode) {
-    const run = ++runId;
-    chainTo = null;
+  // Plays one conversation; returns what it asked for at its end ({ next, nextScene, miniGame, freeMove, moved }).
+  async function runConversation(conv, run, fromNode = null, why = "") {
+    pending = {};
+    branch = story ? "" : world.startBranch;   // the game starts each conversation on no branch unless code sets one
     untranslatedCount = 0;
-    title.textContent = `▶ ${conv.data.name}`;
     choices.replaceChildren();
-    banner.hidden = true;
     box.hidden = true;
-    log(`— ${conv.data.name}${fromNode ? " (from a line)" : ""} —`, ".head");
-    try {
-      const chain = fromNode ? locate(conv.data.body, fromNode) : null;
-      if (chain) await runFrom(chain, run);
-      else await runList(conv.data.body, [], run);
-    } catch (e) {
-      if (e === "stop") return;
-      throw e;
-    }
-    if (run !== runId) return;
-    if (untranslatedCount) log(`${untranslatedCount} line(s) not translated into ${p.locales.find((l) => l.code === loc)?.name ?? loc} (shown in ${p.locales.find((l) => l.code === src)?.name ?? src})`, ".dim");
+    log(`— ${conv.data.name}${fromNode ? " (from a line)" : ""}${why ? ` · ${why}` : ""} —`, ".head");
+    const chain = fromNode ? locate(conv.data.body, fromNode) : null;
+    if (chain) await runFrom(chain, run);
+    else await runList(conv.data.body, [], run);
+    alive(run);
+    if (untranslatedCount) log(`${untranslatedCount} line(s) not in ${localeName(loc)} (shown in ${localeName(src)})`, ".dim");
     world.read.add(conv.data.name);
-    renderState();
-    log("— end —", ".head");
     box.hidden = true;
     for (const id of onStage.keys()) setTalking(id, false);
-    const target = chainTo && byName.get(chainTo);
-    banner.hidden = false;
-    banner.replaceChildren(...[h("p", "The conversation ended."),
-      target ? h("button.btn.primary", { type: "button", onclick: () => { current = target; start(target).catch(fail); } }, `Continue: ${chainTo}`) : null,
-      chainTo && !target ? h("p.bad", `No conversation ${chainTo}`) : null,
-      h("button.btn", { type: "button", onclick: () => restart() }, "Play again")].filter(Boolean));
+    clearPortraits();
+    renderState();
+    return pending;
   }
 
-  function restart() {
-    runId++;
-    timers.forEach(clearTimeout);
-    timers.clear();
-    sounds.forEach((a) => a.pause());
-    advance = null;
-    onStage.clear();
-    portraits.replaceChildren();
-    fade.classList.remove("on");
-    logEl.replaceChildren();
+  // ---- One conversation ----
+
+  async function conversationMode(run) {
+    let conv = opts.entry;
+    let fromNode = opts.from;
+    title.textContent = `▶ ${conv.data.name}`;
+    for (;;) {
+      const asked = await runConversation(conv, run, fromNode);
+      fromNode = null;
+      log("— end —", ".head");
+      const target = asked.next && byName.get(asked.next);
+      const go = await endBanner([
+        h("p", "The conversation ended."),
+        asked.miniGame ? h("p.dim", `It starts the mini game ${asked.miniGame.id}.`) : null,
+        target ? h("button.btn.primary", { type: "button", "data-v": "next" }, `Continue: ${asked.next}`) : null,
+        asked.next && !target ? h("p.bad", `No conversation ${asked.next}`) : null,
+        h("button.btn", { type: "button", "data-v": "again" }, "Play again")], run);
+      if (go === "next") { conv = target; title.textContent = `▶ ${conv.data.name}`; continue; }
+      return restart();
+    }
+  }
+
+  // Shows the banner and resolves with the data-v of the button pressed.
+  function endBanner(children, run) {
+    banner.hidden = false;
+    banner.replaceChildren(...children.filter(Boolean));
+    return new Promise((ok) => {
+      banner.onclick = (e) => { const v = e.target.closest("[data-v]")?.dataset.v; if (v) { banner.hidden = true; banner.onclick = null; ok(v); } };
+    }).then((v) => { alive(run); return v; });
+  }
+
+  // ---- The story ----
+
+  let idle = false;   // free move, waiting for the player
+
+  // A conversation and everything it leads to: Next_ chains, mini games and their follow-ups, a move's arrival, the
+  // next story scene. Ends in free move, or in "stuck" when nothing gives the player control.
+  async function storyRun(conv, run, why, freeAfter = false) {
+    idle = false;
+    drawRoom();
+    let asked = await runConversation(conv, run, null, why);
+    if (freeAfter) asked.freeMove = true;
+    for (;;) {
+      if (asked.freeMove) world.freeMove = true;
+      if (asked.next) {
+        const target = byName.get(asked.next);
+        if (!target) { log(`No conversation ${asked.next}`, ".bad"); asked = {}; continue; }
+        asked = await runConversation(target, run, null, "Next_");
+        continue;
+      }
+      if (asked.miniGame) {
+        const follow = await miniGame(asked.miniGame, run);
+        if (follow) { asked = follow; continue; }
+      }
+      if (asked.nextScene) return nextScene(run);
+      if (asked.moved) {
+        const rule = firstRule(locationOf(world.location)?.arrivalRules);
+        if (rule && byName.get(rule.conversation)) { asked = await runConversation(byName.get(rule.conversation), run, null, `arrival in ${world.location}`); continue; }
+      }
+      return freeMoveOrStuck(run);
+    }
+  }
+
+  // A mini game: the player finishes it with a button; then its follow-up for this story scene.
+  async function miniGame(game, run) {
+    if (game.playedAt && game.playedAt !== world.location) { world.location = game.playedAt; await showRoom(); }
+    const go = await endBanner([h("p", `🎮 Mini game ${game.id}`), h("p.dim", "Played in Unity. Pretend it was finished:"),
+      h("button.btn.primary", { type: "button", "data-v": "done" }, "Finish the mini game")], run);
+    if (go !== "done") return null;
+    log(`🎮 Finished ${game.id}`, ".pick");
+    const f = (game.followUps ?? []).find((x) => !x.storyScene || x.storyScene === world.scene);
+    if (!f?.conversation) return null;
+    if (f.location && f.location !== world.location) { world.location = f.location; await showRoom(); }
+    const target = byName.get(f.conversation);
+    if (!target) { log(`No conversation ${f.conversation}`, ".bad"); return null; }
+    world.freeMove = false;
+    return runConversation(target, run, null, `after ${game.id}`);
+  }
+
+  function freeMoveOrStuck(run) {
+    banner.hidden = true;
     renderState();
-    start(current, current === entry ? from : null).catch(fail);
+    if (world.freeMove) {
+      idle = true;
+      drawRoom();
+      return;
+    }
+    idle = false;
+    drawRoom();
+    endBanner([h("p", "The player has no control here: no free move, nothing playing."),
+      h("p.dim", "In the game, code may take over (a mini game, a cutscene). Carry on with:"),
+      h("button.btn", { type: "button", "data-v": "free" }, "Free move anyway"),
+      h("button.btn", { type: "button", "data-v": "scene" }, "Next story scene")], run).then((v) => {
+      if (v === "free") { world.freeMove = true; freeMoveOrStuck(run); } else nextScene(run).catch(fail);
+    }, (e) => { if (e !== "stop") fail(e); });
+  }
+
+  async function clickHotspot(l, hs) {
+    const run = runId;
+    idle = false;
+    log(`Click ${hs.id}`, ".dim");
+    if (hs.unity?.includes("runs code when clicked")) log(`${hs.id} also runs code in the game`, ".dim");
+    if (hs.sound) play(hs.sound);
+    if (hs.pickUp?.item) {
+      giveItem(hs.pickUp.item, hs.pickUp.amount || 1);
+      world.picked.add(`${l.id}/${hs.id}`);
+    }
+    const rule = firstRule(hs.rules);
+    const name = rule?.conversation ?? hs.default;
+    try {
+      if (name && byName.get(name)) return await storyRun(byName.get(name), run, `click ${hs.id}`);
+      if (hs.location) return await moveTo(hs.location, run);
+      freeMoveOrStuck(run);
+    } catch (e) { if (e !== "stop") throw e; }
+  }
+
+  async function moveTo(id, run) {
+    idle = false;
+    log(`→ ${id}`);
+    world.location = id;
+    await showRoom();
+    const rule = firstRule(locationOf(id)?.arrivalRules);
+    try {
+      if (rule && byName.get(rule.conversation)) return await storyRun(byName.get(rule.conversation), run, `arrival in ${id}`);
+      freeMoveOrStuck(run);
+    } catch (e) { if (e !== "stop") throw e; }
+  }
+
+  async function nextScene(run) {
+    const i = p.storyScenes.findIndex((s) => s.id === world.scene);
+    const next = p.storyScenes[i + 1];
+    if (!next) {
+      idle = false;
+      await endBanner([h("p", "The end of the story so far."), h("button.btn", { type: "button", "data-v": "again" }, "Play again")], run);
+      return restart(true);
+    }
+    return startScene(next.id);
+  }
+
+  // A story scene as LevelManager starts it: Temp_ flags cleared, preface over black, the first room, the opening
+  // text, the opening conversation, its mini game, then free move if the scene allows it.
+  async function startScene(id) {
+    stopAll();
+    const run = runId;
+    const s = p.storyScenes.find((x) => x.id === id);
+    if (!s) return;
+    idle = false;
+    banner.hidden = true;
+    clearPortraits();
+    for (const f of [...world.flags]) if (f.startsWith("Temp_")) world.flags.delete(f);
+    world.scene = s.id;
+    world.freeMove = false;
+    if (sceneSel) sceneSel.value = s.id;
+    title.textContent = `▶ ${keyText(s.nameKey) || s.id}`;
+    log(`══ ${keyText(s.nameKey) || s.id} ══`, ".head");
+    renderState();
+    try {
+      if (s.preface && byName.get(s.preface)) {
+        await black(true, run, 0);
+        const asked = await runConversation(byName.get(s.preface), run, null, "preface");
+        if (asked.freeMove) world.freeMove = true;
+      }
+      world.location = s.firstLocation ?? world.location;
+      await showRoom();
+      await black(false, run, 0.6);
+      const opening = keyText(s.openingTextKey);
+      if (opening) await showFullText(opening, run);
+      if (s.opening && byName.get(s.opening)) {
+        const conv = byName.get(s.opening);
+        if (s.openingMiniGame) {
+          await runConversation(conv, run, null, "opening");
+          const game = p.miniGames.find((g) => g.id === s.openingMiniGame);
+          const follow = game ? await miniGame(game, run) : null;
+          if (follow?.freeMove) world.freeMove = true;
+        } else {
+          return await storyRun(conv, run, "opening", !!s.freeMoveAfterStart);
+        }
+      }
+      if (s.freeMoveAfterStart) world.freeMove = true;
+      freeMoveOrStuck(run);
+    } catch (e) {
+      if (e !== "stop") fail(e);
+    }
+  }
+
+  // ---- Restart ----
+
+  function restart(clear = false) {
+    stopAll();
+    clearPortraits();
+    fade.classList.remove("on");
+    fullText.hidden = true;
+    banner.hidden = true;
+    logEl.replaceChildren();
+    if (story) {
+      if (clear) clearWorld();
+      fillRooms();
+      startScene(sceneSel?.value || p.storyScenes[0]?.id);
+      return;
+    }
+    renderState();
+    conversationMode(runId).catch((e) => { if (e !== "stop") fail(e); });
   }
 
   // ---- State panel ----
 
+  let stateTimer = null;
+  const renderStateSoon = () => { clearTimeout(stateTimer); stateTimer = setTimeout(renderState, 100); };
   function renderState() {
+    const flagBox = (name) => h("label.pl-flag", h("input", { type: "checkbox", checked: world.flags.has(name),
+      onchange: (e) => { if (e.target.checked) world.flags.add(name); else world.flags.delete(name); if (idle) drawRoom(); } }), name);
+    const itemBox = (id) => h("label.pl-flag", h("input", { type: "checkbox", checked: (world.items.get(id) ?? 0) > 0, onchange: (e) => {
+      if (e.target.checked) { world.items.set(id, 1); world.flags.add(`${id}_Got`); } else { world.items.delete(id); world.flags.delete(`${id}_Got`); }
+      if (idle) drawRoom();
+    } }), id);
     const flags = p.flags.map((f) => f.name);
-    const items = p.items.map((i) => `${i.id}_Got`);
-    const flagBox = (name) => h("label.pl-flag", h("input", { type: "checkbox", checked: world.flags.has(name), onchange: (e) => { if (e.target.checked) world.flags.add(name); else world.flags.delete(name); } }), name);
-    statePanel.replaceChildren(
+    statePanel.replaceChildren(...[
+      story ? h("p.dim", `${world.scene ?? "—"} · ${world.location ?? "no room"}${world.freeMove ? " · free move" : ""}`) : null,
       h("details", { open: true }, h("summary", "States"), p.states.length ? p.states.map((s) => h("label.pl-flag", s.category, " ",
-        h("select.input.small", { onchange: (e) => { if (e.target.value) world.states[s.category] = e.target.value; else delete world.states[s.category]; } },
+        h("select.input.small", { onchange: (e) => { if (e.target.value) world.states[s.category] = e.target.value; else delete world.states[s.category]; if (idle) drawRoom(); } },
           h("option", { value: "" }, "—"), s.values.map((v) => h("option", { value: v, selected: world.states[s.category] === v }, v))))) : h("p.dim", "None")),
-      h("details", { open: flags.length < 20 }, h("summary", `Flags (${world.flags.size} on)`), flags.map(flagBox)),
-      h("details", h("summary", "Items"), items.map(flagBox)),
-      h("label.pl-flag", "Starting branch ", h("input.input.small", { value: world.branch, placeholder: "e.g. 1", size: 6, onchange: (e) => (world.branch = e.target.value.trim()) })),
-      h("button.btn.small-btn", { type: "button", onclick: () => { world.flags.clear(); world.states = {}; world.read.clear(); world.branch = ""; renderState(); } }, "Clear state"));
+      h("details", { open: flags.length < 20 }, h("summary", `Flags (${flags.filter((f) => world.flags.has(f)).length} on)`), flags.map(flagBox)),
+      h("details", h("summary", `Items (${world.items.size})`), p.items.map((i) => itemBox(i.id))),
+      h("details", h("summary", `Read (${world.read.size})`), [...world.read].sort().map((n) => h("div.dim", n))),
+      story ? null : h("label.pl-flag", "Starting branch ", h("input.input.small", { value: world.startBranch, placeholder: "e.g. 1", size: 6, onchange: (e) => (world.startBranch = e.target.value.trim()) })),
+      h("button.btn.small-btn", { type: "button", onclick: () => { clearWorld(); renderState(); if (idle) drawRoom(); } }, "Clear state")].filter(Boolean));
   }
 
-  // The room the conversation is likely played in: a story scene it opens, or a room whose hotspots or arrival start it.
-  const name = entry.data.name;
-  const usedIn = (l) => (l.arrivalRules ?? []).some((r) => r.conversation === name) ||
-    (l.hotspots ?? []).some((hs) => hs.default === name || (hs.rules ?? []).some((r) => r.conversation === name));
-  const guess = p.storyScenes.find((s) => s.opening === name || s.preface === name)?.firstLocation ?? p.locations.find(usedIn)?.id;
-  if (guess) world.location = guess;
-  fillRooms();
-  showRoom().catch(() => {});
-  restart();
+  // ---- Start ----
+
+  if (story) {
+    if (sceneSel && opts.scene) sceneSel.value = opts.scene;
+    restart(!opts.scene);
+  } else {
+    // The room the conversation is likely played in: a story scene it opens, or a room whose hotspots or arrival start it.
+    const name = opts.entry.data.name;
+    const usedIn = (l) => (l.arrivalRules ?? []).some((r) => r.conversation === name) ||
+      (l.hotspots ?? []).some((hs) => hs.default === name || (hs.rules ?? []).some((r) => r.conversation === name));
+    const guess = p.storyScenes.find((s) => s.opening === name || s.preface === name)?.firstLocation ?? p.locations.find(usedIn)?.id;
+    if (guess) world.location = guess;
+    fillRooms();
+    showRoom().catch(() => {});
+    restart();
+  }
 }

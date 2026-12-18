@@ -1,0 +1,23 @@
+{
+ "format": 1,
+ "scene": 1,
+ "id": 3,
+ "name": "Leave",
+ "startsMiniGame": true,
+ "body": [
+  {
+   "kind": "line",
+   "lineId": 30,
+   "speaker": "Mia",
+   "portrait": "Mia.Normal",
+   "text": {
+    "en": "Wait. Call Grandma first."
+   }
+  },
+  {
+   "kind": "action",
+   "lineId": 31,
+   "signal": "StartDial"
+  }
+ ]
+}

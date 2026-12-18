@@ -46,7 +46,11 @@ owner. Data lives in Google Drive (one folder per game, format in `FORMAT.md`); 
    Part 1 done (views/player.js): ▶ Play on a conversation and "Play from here" on a line. Typewriter with markup,
    portraits (blink/talk), choices, conditions, branchOn, flags/states, Sfx, Go_/GoBlack_/BlackOut_/BlackIn_/Next_ signals
    (Next_ offers to continue), pretend state panel (kept while the page is open), language and room pickers.
-   Part 2: the whole story (story scenes, rooms with hotspots, arrival rules, mini games skipped).
+   Part 2 done (same file, playStory): "▶ Play the story" on Story scenes (or a scene's ⋯ menu). Scene start as
+   LevelManager (Temp_ flags cleared, preface over black, first room, opening text, opening, opening mini game, free move),
+   rooms with hotspots (visible/clickable/position rules, pick-ups, click rules/default, moves), arrows, arrival rules,
+   Next_ chains, mini games finished with a button then their follow-up, NextStoryScene; "no control" offers a way on.
+   Each conversation starts on no branch. Game-code signals and code on click are only logged.
 8. Retire ContentToolbox, DialogueSheetSync, the Google Sheets and NotionToGoogleSheets.
 
 ## Testing

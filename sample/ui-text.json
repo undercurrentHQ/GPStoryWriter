@@ -3,5 +3,7 @@
   "Theo": { "en": "Theo", "ja": "テオ" },
   "Key": { "en": "Old key" },
   "Key_desc": { "en": "It smells of rust." },
-  "scene_Morning": { "en": "Morning", "ja": "朝" }
+  "scene_Morning": { "en": "Morning", "ja": "朝" },
+  "scene_Evening": { "en": "Evening" },
+  "scene_Evening_text": { "en": "That evening, the phone stayed silent." }
 } }

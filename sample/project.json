@@ -22,7 +22,7 @@
     "1": 40
   },
   "nextConversationId": {
-    "1": 3
+    "1": 5
   },
   "characters": [
     {
@@ -90,6 +90,18 @@
       "description": "Gives the player free move when the conversation ends.",
       "args": [],
       "source": "CoreDialogueCommands"
+    },
+    {
+      "name": "StartDial",
+      "description": "Starts the Dial mini game.",
+      "args": [],
+      "source": "MiniGame"
+    },
+    {
+      "name": "NextStoryScene",
+      "description": "Go to the next story scene.",
+      "args": [],
+      "source": "LevelManagerCommands"
     }
   ],
   "inlineCommands": [
@@ -170,6 +182,19 @@
       "opening": "Breakfast",
       "freeMoveAfterStart": true,
       "cover": "media/covers/Morning.png"
+    },
+    {
+      "id": "Evening",
+      "nameKey": {
+        "table": "UI_Text",
+        "key": "scene_Evening"
+      },
+      "firstLocation": "Kitchen",
+      "openingTextKey": {
+        "table": "UI_Text",
+        "key": "scene_Evening_text"
+      },
+      "freeMoveAfterStart": true
     }
   ],
   "locations": [
@@ -245,7 +270,8 @@
           ],
           "unity": [
             "runs code when clicked"
-          ]
+          ],
+          "default": "Leave"
         }
       ]
     }
@@ -256,7 +282,22 @@
       "icon": "media/item-icons/Key.png"
     }
   ],
-  "miniGames": [],
+  "miniGames": [
+    {
+      "id": "Dial",
+      "startSignal": "StartDial",
+      "playerControl": "UI",
+      "instructionKey": "",
+      "playedAt": null,
+      "followUps": [
+        {
+          "storyScene": null,
+          "conversation": "Called",
+          "location": null
+        }
+      ]
+    }
+  ],
   "sounds": [
     "DoorOpen"
   ],

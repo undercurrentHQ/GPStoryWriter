@@ -615,3 +615,16 @@ dialog.player::backdrop { background: rgb(0 0 0 / 0.75); }
 .pl-log li.signal { color: #d6a43c; }
 .pl-log li.dim { color: var(--muted); }
 .pl-log li.bad { color: var(--bad); }
+.pl-room, .pl-arrows { position: absolute; inset: 0; pointer-events: none; }
+.pl-hotspot { position: absolute; padding: 0; border: 0; background: none; pointer-events: auto; cursor: pointer; }
+.pl-hotspot img { width: 100%; height: 100%; object-fit: fill; image-rendering: pixelated; display: block; }
+.pl-hotspot:hover:not(.off), .pl-hotspot:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pl-hotspot.area:hover:not(.off) { background: rgb(124 180 255 / 0.18); }
+.pl-hotspot.off { cursor: default; pointer-events: none; }
+.pl-arrow { position: absolute; pointer-events: auto; font-size: 2.4cqw; padding: 0.4cqw 1cqw; color: #fff; background: rgb(0 0 0 / 0.45); border: 1px solid rgb(255 255 255 / 0.3); border-radius: 0.6cqw; cursor: pointer; }
+.pl-arrow:hover { border-color: var(--accent); }
+.pl-arrow.left { left: 1cqw; top: 45%; } .pl-arrow.right { right: 1cqw; top: 45%; }
+.pl-arrow.up { top: 1cqw; left: 48%; } .pl-arrow.down { bottom: 1cqw; left: 48%; }
+.pl-fulltext { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 8%; background: #000; color: #eee; font-size: 2.4cqw; text-align: center; white-space: pre-wrap; }
+.pl-fulltext[hidden] { display: none; }
+.row-actions { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
