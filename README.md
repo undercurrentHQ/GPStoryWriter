@@ -15,9 +15,12 @@ Status: phase 4 done (conversations, characters with portrait pictures, flags, i
      Authorized JavaScript origins: `https://<your GitHub user>.github.io` and `http://localhost:8000`.
    - Put the client id in `src/config.js` (`googleClientId`) and push.
 2. **GitHub Pages**: repo Settings → Pages → Deploy from branch `main`, folder `/ (root)`.
-3. **Import the game**: in Unity, `Tools › GP Tools › Story Writer › Export Project`. In the Story Writer, sign in,
-   enter Unity's service account email (`client_email` in its key file) and choose the `StoryWriterExport` folder.
-4. **Connect Unity**: `Tools › GP Tools › Story Writer › Settings`, paste the Drive Folder Id the import showed.
+3. **Start or import the game**: a new game: sign in and use **Start a new game** (name, languages, Unity's service
+   account email, the `client_email` in its key file). A game that is already in Unity: `Tools › GP Tools › Story Writer
+   › Export Project` there, then in the Story Writer enter the service account email and choose the `StoryWriterExport` folder.
+4. **Connect Unity**: `Tools › GP Tools › Story Writer › Settings`, paste the Drive Folder Id the tool showed. For a new
+   game, then `Tools › GP Tools › Story Writer › Set Up New Game`: it makes the content lists, Flag Definitions, Sound
+   Library, languages and text tables the sync writes into, and syncs.
 
 ## Run locally
 

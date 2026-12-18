@@ -77,6 +77,11 @@ section.card + section.card, .page > .card { margin-top: 18px; }
 .steps { padding-left: 20px; }
 .steps li { margin: 8px 0; }
 .steps .input { margin-top: 6px; max-width: 420px; }
+.form-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 14px; align-items: start; margin: 12px 0; }
+.form-grid > label { color: var(--muted); padding-top: 7px; }
+.form-grid .input { max-width: 420px; }
+.checks { display: flex; flex-wrap: wrap; gap: 6px 14px; padding-top: 7px; }
+.check { white-space: nowrap; }
 .projects { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
 .project-tile {
   display: flex; flex-direction: column; gap: 4px; padding: 16px; border-radius: var(--radius);

@@ -18,7 +18,10 @@ shared with the Unity project's service account as Editor.
 ```
 
 A local export from Unity (`Tools > GP Tools > Story Writer > Export Project`) has the same layout, in
-`StoryWriterExport/` in the Unity project folder. The tool imports it once to create the Drive folder.
+`StoryWriterExport/` in the Unity project folder. The tool imports it once to create the Drive folder. A game started in
+the tool ("Start a new game") begins with one conversation group, one story scene `Chapter1` opening with the
+conversation `Opening`, and the signals of GP's own catalogs (`src/gp-commands.js`); Unity's `Set Up New Game` makes
+what the sync needs in a fresh project. Conversation groups are added in the tool (New conversation → New group).
 
 All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (forward compatibility).
 

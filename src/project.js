@@ -1,6 +1,7 @@
 // Loading a game's project folder from Drive (with the local cache), and importing a Unity export into a new one.
 import * as drive from "./drive.js";
 import { getCached, putCached } from "./store.js";
+import { GP_SIGNALS, GP_INLINE_COMMANDS } from "./gp-commands.js";
 
 export const FORMAT = 1;
 
@@ -95,6 +96,51 @@ export async function importExport(exported, onProgress) {
     ...exported.conversations.map((f) => ({ name: f.name, parent: convFolder.id, file: f })),
   ];
   await drive.pool(uploads, 4, async (u) => drive.createFile(u.name, u.parent, await u.file.text()), onProgress);
+  return folder;
+}
+
+// ---- New game ------------------------------------------------------------------------------
+
+// Languages offered for a new game (more can be typed in): code, and the name written in that language.
+export const LANGUAGES = [
+  ["en", "English"], ["zh-Hans", "简体中文"], ["zh-Hant", "繁體中文"], ["ja", "日本語"], ["ko", "한국어"],
+  ["fr", "Français"], ["de", "Deutsch"], ["es", "Español"], ["it", "Italiano"], ["pt-BR", "Português (Brasil)"], ["ru", "Русский"],
+];
+
+// The files of a game started in the tool: one conversation group, one story scene that opens with one conversation.
+export function newProjectFiles(game, sourceLocale, locales) {
+  const scene = 1;
+  const text = (s) => ({ [sourceLocale]: s });
+  const project = {
+    format: FORMAT, game, sourceLocale, locales,
+    scenes: [{ value: scene, name: "Main" }],
+    nextLineId: { [scene]: 2 }, nextConversationId: { [scene]: 2 },
+    characters: [], flags: [], states: [],
+    signals: structuredClone(GP_SIGNALS), inlineCommands: structuredClone(GP_INLINE_COMMANDS),
+    storyScenes: [{
+      id: "Chapter1", nameKey: { table: "UI_Text", key: "scene_Chapter1" }, firstLocation: null, transitionBridge: false,
+      preface: null, openingTextKey: null, opening: "Opening", freeMoveAfterStart: false, openingMiniGame: null, cover: null,
+    }],
+    demoEndsBefore: null,
+    locations: [], items: [], miniGames: [], sounds: [], sprites: [],
+    media: true,
+  };
+  const uiText = { format: FORMAT, strings: { scene_Chapter1: text("Chapter 1") } };
+  const opening = {
+    format: FORMAT, scene, id: 1, name: "Opening", startsMiniGame: false,
+    body: [{ kind: "line", lineId: 1, speaker: "", text: text("") }],
+  };
+  return { project, uiText, conversations: [{ name: `${scene}_1.json`, data: opening }] };
+}
+
+export async function createProject(files) {
+  const json = (d) => JSON.stringify(d, null, 2) + "\n";
+  const root = await drive.rootFolder();
+  const folder = await drive.createFolder(files.project.game, root.id, { gpsw: "project" });
+  const convFolder = await drive.createFolder("conversations", folder.id);
+  await drive.createFile("project.json", folder.id, json(files.project));
+  await drive.createFile("ui-text.json", folder.id, json(files.uiText));
+  for (const c of files.conversations) await drive.createFile(c.name, convFolder.id, json(c.data));
   return folder;
 }
 

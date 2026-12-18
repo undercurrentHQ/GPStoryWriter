@@ -3,7 +3,7 @@ import { h, toast, fail } from "./dom.js";
 import * as drive from "./drive.js";
 import { deleteCached } from "./store.js";
 import { ask, confirm } from "./pickers.js";
-import { parseSignals } from "./project.js";
+import { parseSignals, refreshIndex } from "./project.js";
 import { walk } from "./lint.js";
 import { renderReadOnly } from "./views/readonly.js";
 
@@ -46,8 +46,9 @@ export async function newConversation(ctx, scene) {
   const { data, session } = ctx;
   const scenes = data.project.scenes;
   let chosen = scene ?? scenes[0]?.value;
-  const select = h("select.input", { onchange: () => (chosen = Number(select.value)) },
-    scenes.map((s) => h("option", { value: s.value, selected: s.value === chosen }, s.name)));
+  const select = h("select.input", { onchange: () => (chosen = select.value === "new" ? "new" : Number(select.value)) },
+    scenes.map((s) => h("option", { value: s.value, selected: s.value === chosen }, s.name)),
+    h("option", { value: "new" }, "New group…"));
   const name = await ask({
     title: "New conversation",
     label: "Name",
@@ -57,6 +58,19 @@ export async function newConversation(ctx, scene) {
     ok: "Create",
   });
   if (!name) return;
+  if (chosen === "new") {
+    const group = await ask({
+      title: "New conversation group", label: "Group name", placeholder: "e.g. Harbor",
+      hint: "Groups keep a game's conversations apart (a part of the story, or a place). Unity numbers them; the name is for you.",
+      validate: (v) => (!v.trim() ? "Give it a name." : scenes.some((s) => s.name === v.trim()) ? "There is a group with that name." : null),
+      ok: "Add",
+    });
+    if (!group) return;
+    chosen = Math.max(0, ...scenes.map((s) => s.value)) + 1;
+    scenes.push({ value: chosen, name: group.trim() });
+    refreshIndex(data);
+    session.projectChanged();
+  }
   try {
     const id = session.newConversationId(chosen);
     const conversation = {

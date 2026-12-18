@@ -2,7 +2,7 @@
 import { h, fail, toast, setCrumbs } from "../dom.js";
 import * as google from "../google.js";
 import * as drive from "../drive.js";
-import { readExportFolder, importExport } from "../project.js";
+import { readExportFolder, importExport, LANGUAGES, newProjectFiles, createProject } from "../project.js";
 
 const SA_KEY = "gpsw.serviceAccount";
 
@@ -33,6 +33,7 @@ export function homeView(root) {
     h("section.page",
       h("h1", "Your games"),
       list,
+      newGameCard(),
       importCard(),
     ),
   );
@@ -41,18 +42,89 @@ export function homeView(root) {
     list.replaceChildren(...(folders.length
       ? folders.sort((a, b) => a.name.localeCompare(b.name)).map((f) => h("a.project-tile", { href: `#/p/${f.id}` },
           h("span.title", f.name), h("span.muted", "Changed " + new Date(f.modifiedTime).toLocaleString())))
-      : [h("p.muted", "No games yet. Import one from Unity below.")]));
+      : [h("p.muted", "No games yet. Start one below, or import one from Unity.")]));
   }, (e) => {
     list.replaceChildren(h("p.bad", e.message));
   });
 }
 
+const serviceAccountInput = () => h("input.input", {
+  type: "email", placeholder: "…@….iam.gserviceaccount.com",
+  value: localStorage.getItem(SA_KEY) ?? "",
+});
+
+async function shareWithUnity(folder, email) {
+  const sa = email.value.trim();
+  if (!sa) return false;
+  localStorage.setItem(SA_KEY, sa);
+  await drive.share(folder.id, sa);
+  return true;
+}
+
+function connectUnity(folder, shared, setUp) {
+  return [
+    h("span.ok", setUp ? "Created. " : "Imported. "),
+    "In Unity, open ", h("b", "Tools › GP Tools › Story Writer › Settings"), " and paste this Drive Folder Id: ",
+    copyable(folder.id),
+    setUp ? h("span", " Then ", h("b", "Tools › GP Tools › Story Writer › Set Up New Game"), " makes the lists, languages and text tables the story needs. ") : "",
+    shared ? "" : h("span.warn", " (not shared with Unity's service account yet: share the folder with it in Drive.)"),
+  ];
+}
+
+function newGameCard() {
+  const status = h("p.hint");
+  const name = h("input.input", { placeholder: "e.g. The Lighthouse Keeper" });
+  const source = h("select.input", LANGUAGES.map(([code, n]) => h("option", { value: code }, n)));
+  const boxes = LANGUAGES.map(([code, n]) => {
+    const box = h("input", { type: "checkbox", value: code });
+    return { code, n, box, label: h("label.check", box, " ", n) };
+  });
+  const sync = () => boxes.forEach((b) => {
+    const isSource = b.code === source.value;
+    b.box.disabled = isSource;
+    if (isSource) b.box.checked = true;
+  });
+  source.addEventListener("change", sync);
+  sync();
+  const email = serviceAccountInput();
+  const button = h("button.btn.primary", { type: "button", onclick: create }, "Create the game");
+
+  async function create() {
+    const game = name.value.trim();
+    if (!game) { name.focus(); return; }
+    const codes = [source.value, ...boxes.filter((b) => b.box.checked && b.code !== source.value).map((b) => b.code)];
+    const locales = codes.map((c) => ({ code: c, name: LANGUAGES.find(([code]) => code === c)[1] }));
+    button.disabled = true;
+    status.textContent = "Creating…";
+    try {
+      const folder = await createProject(newProjectFiles(game, source.value, locales));
+      const shared = await shareWithUnity(folder, email);
+      status.replaceChildren(...connectUnity(folder, shared, true), " ", h("a", { href: `#/p/${folder.id}` }, "Open it and start writing →"));
+      toast("Game created");
+    } catch (e) {
+      status.textContent = "";
+      fail(e);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  return h("section.card",
+    h("h2", "Start a new game"),
+    h("p.hint", "Write the story here first; make the Unity project whenever you're ready. The game starts with one story scene that opens with the conversation “Opening”."),
+    h("div.form-grid",
+      h("label", "Name"), name,
+      h("label", "Written in"), source,
+      h("label", "Languages"), h("div.checks", boxes.map((b) => b.label)),
+      h("label", "Unity's service account"), h("div", email, h("p.hint.small", "Optional: the ", h("code", "client_email"), " in the Unity project's key file, so Unity can read the story."))),
+    h("div.row-actions", button),
+    status,
+  );
+}
+
 function importCard() {
   const status = h("p.hint");
-  const email = h("input.input", {
-    type: "email", placeholder: "…@….iam.gserviceaccount.com",
-    value: localStorage.getItem(SA_KEY) ?? "",
-  });
+  const email = serviceAccountInput();
   const picker = h("input", { type: "file", webkitdirectory: true, hidden: true });
   const button = h("button.btn.primary", { type: "button", onclick: () => picker.click() }, "Choose the StoryWriterExport folder…");
 
@@ -64,18 +136,8 @@ function importCard() {
       status.textContent = `Uploading ${exported.project.game}: ${exported.conversations.length} conversations…`;
       const folder = await importExport(exported, (done, total) => (status.textContent = `Uploading… ${done} / ${total}`));
 
-      const sa = email.value.trim();
-      if (sa) {
-        localStorage.setItem(SA_KEY, sa);
-        await drive.share(folder.id, sa);
-      }
-
-      status.replaceChildren(
-        h("span.ok", "Imported. "),
-        "In Unity, open ", h("b", "Tools › GP Tools › Story Writer › Settings"), " and paste this Drive Folder Id: ",
-        copyable(folder.id),
-        sa ? "" : h("span.warn", " (not shared with Unity's service account yet: add its email and import again, or share the folder in Drive.)"),
-      );
+      const shared = await shareWithUnity(folder, email);
+      status.replaceChildren(...connectUnity(folder, shared, false));
       toast("Game imported");
     } catch (e) {
       status.textContent = "";
