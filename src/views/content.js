@@ -1,14 +1,14 @@
-// The game's content pages: overview, story scenes, characters, items, flags & states, signals, UI text (editable),
-// and locations / mini games (read-only until phase 5). Every change saves itself (project.json / ui-text.json), and
+// The game's content pages: overview, story scenes, characters, items, flags & states, signals, sounds, UI text;
+// locations and mini games are in world.js. Every change saves itself (project.json / ui-text.json), and
 // Unity's sync builds the assets from them.
 import { h, hue, fail, toast } from "../dom.js";
-import { describeCondition } from "../markup.js";
 import { parseSignals } from "../project.js";
 import { pick, menu, ask, confirm } from "../pickers.js";
 import { renameNames, portraitUses } from "../rename.js";
 import { localePicker, SECTIONS } from "./project.js";
 import { imageSlot, portraitDialog, portraitPreview, layersOf, soundButton, chooseFile } from "./media-ui.js";
 import { importMedia, uploadMedia } from "../media.js";
+import { locations, miniGames } from "./world.js";
 
 const ID = /^[A-Za-z][A-Za-z0-9]*$/;
 const FLAG = /^[A-Za-z][A-Za-z0-9_]*$/;
@@ -35,7 +35,7 @@ export function contentView(root, ctx) {
 
 const projectChanged = (ctx) => ctx.session.projectChanged();
 
-function setText(ctx, key, locale, value) {
+export function setText(ctx, key, locale, value) {
   const strings = ctx.data.uiText.strings;
   const t = (strings[key] ??= {});
   if (value) t[locale] = value;
@@ -44,7 +44,7 @@ function setText(ctx, key, locale, value) {
 }
 
 // An input for a UI text key in the chosen language; the source text shows as the placeholder while translating.
-function textField(ctx, key, { multiline = false, placeholder = "" } = {}) {
+export function textField(ctx, key, { multiline = false, placeholder = "" } = {}) {
   const value = ctx.data.uiText.strings[key]?.[ctx.locale] ?? "";
   const source = ctx.locale !== ctx.data.project.sourceLocale ? ctx.data.uiText.strings[key]?.[ctx.data.project.sourceLocale] : null;
   const el = h(multiline ? "textarea.input.text-field" : "input.input.text-field", {
@@ -61,16 +61,16 @@ function plainField(value, onCommit, placeholder = "") {
   return el;
 }
 
-function toggle(label, checked, onChange, title = "") {
+export function toggle(label, checked, onChange, title = "") {
   const box = h("input", { type: "checkbox", checked, onchange: () => onChange(box.checked) });
   return h("label.toggle", { title }, box, " ", label);
 }
 
 const unique = (list, value, what) => (list.some((x) => x.toLowerCase() === value.toLowerCase()) ? `There is already ${what} called ${value}.` : "");
 
-const validId = (list, what) => (v) => (!v ? "Give it a name." : !ID.test(v) ? "Letters and digits only, starting with a letter." : unique(list, v, what));
+export const validId = (list, what) => (v) => (!v ? "Give it a name." : !ID.test(v) ? "Letters and digits only, starting with a letter." : unique(list, v, what));
 
-function pickerButton(label, empty, onClick) {
+export function pickerButton(label, empty, onClick) {
   return h(`button.pick-btn${label ? "" : ".empty"}`, { type: "button", onclick: (e) => onClick(e.currentTarget).catch(fail) }, label || empty);
 }
 
@@ -122,7 +122,7 @@ function usage(ctx) {
 // Where a flag or "Category.Value" is set or checked.
 const usesOf = (u, name) => new Set([...(u.flagsSet.get(name) ?? []), ...(u.flagsRead.get(name) ?? [])]);
 
-const convLink = (ctx, name) => {
+export const convLink = (ctx, name) => {
   const c = ctx.data.byName.get(name);
   return c ? h("a", { href: `${ctx.base}/conversations/${encodeURIComponent(c.file.name)}` }, name) : h("span.bad", { title: "No conversation with this name" }, name);
 };
@@ -130,7 +130,6 @@ const convLink = (ctx, name) => {
 const used = (set) => h("span.dim", { title: set?.size ? [...set].join(", ") : "" }, set?.size ? `used in ${set.size}` : "unused");
 
 const stat = (n, label) => h("div.stat", h("b", n), h("span.muted", label));
-const fact = (label, value) => value ? [h("dt", label), h("dd", value)] : null;
 
 // ---- Overview -------------------------------------------------------------------------------
 
@@ -348,25 +347,6 @@ function characters(root, ctx) {
 
 // ---- Locations (read-only until phase 5) ------------------------------------------------------
 
-function rule(ctx, r) {
-  const req = r.when?.requirements ?? [];
-  const when = req.length
-    ? req.map((q) => `${q.not ? "not " : ""}${q.kind === "ConversationRead" ? "read " : q.kind === "StoryScene" ? "in " : q.kind === "Item" ? "has " : ""}${q.kind === "State" ? describeCondition(q.value) : q.value}`).join(r.when.match === "Any" ? " or " : " and ")
-    : "always";
-  return h("li", h("span.condition", when), " → ", convLink(ctx, r.conversation), r.once ? h("span.dim", " · once") : null, r.presentation ? h("span.dim", ` · ${r.presentation}`) : null);
-}
-
-function locations(root, ctx) {
-  root.append(h("p.hint", "Locations are edited in Unity for now (the map and room editors come next)."), h("div.grid", ctx.data.project.locations.map((l) => {
-    const n = l.neighbors ?? {};
-    return h("div.card",
-      h("h3", l.id),
-      h("p.muted", [l.background && `🖼 ${l.background}`, l.ambience && `♪ ${l.ambience}`].filter(Boolean).join(" · ") || "—"),
-      h("div.chips", [["←", n.left], ["→", n.right], ["↑", n.up], ["↓", n.down]].filter(([, v]) => v).map(([a, v]) => h("span.chip", a, " ", v))),
-      l.arrivalRules?.length ? [h("div.side-head", "On arrival"), h("ul.rules", l.arrivalRules.map((r) => rule(ctx, r)))] : null);
-  })));
-}
-
 // ---- Items & mini games --------------------------------------------------------------------------
 
 function items(root, ctx) {
@@ -400,12 +380,8 @@ function items(root, ctx) {
         ]).catch(fail) }, "⋯")),
       textField(ctx, i.id + "_desc", { multiline: true, placeholder: "Description" })))),
     h("button.btn", { type: "button", onclick: () => addItem().catch(fail) }, "＋ Item"),
-    h("h2", "Mini games"),
-    h("p.hint", "Edited in Unity for now."),
-    h("div.grid", p.miniGames.map((m) => h("div.card", h("h3", m.id),
-      h("dl.facts", fact("Start signal", m.startSignal), fact("Player control", m.playerControl), fact("Played at", m.playedAt)),
-      m.followUps?.length ? h("ul.rules", m.followUps.map((f) => h("li", f.storyScene ? `in ${f.storyScene}: ` : "", f.conversation ? convLink(ctx, f.conversation) : "—", f.location ? ` → ${f.location}` : ""))) : null))),
   );
+  miniGames(root, ctx);
 }
 
 // ---- Flags & states ---------------------------------------------------------------------------------

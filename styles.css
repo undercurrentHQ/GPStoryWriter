@@ -490,3 +490,28 @@ tr:hover .row-del { opacity: 1; }
 .sound-list { display: flex; flex-direction: column; gap: 4px; }
 .sound-row { display: flex; align-items: center; gap: 10px; }
 .mini.play { width: 28px; }
+
+/* ---- World: map, rooms, rules ---- */
+.world-map { overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); padding: 6px; margin-bottom: 16px; max-height: 60vh; }
+.map-canvas { position: relative; }
+.map-lines { position: absolute; inset: 0; color: var(--muted); pointer-events: none; }
+.map-lines line { stroke: currentColor; stroke-width: 2; }
+.map-lines line.one-way { stroke-dasharray: 5 4; }
+.room {
+  position: absolute; padding: 0; border-radius: 8px; overflow: hidden; cursor: pointer; font: inherit; color: #fff;
+  border: 1px solid var(--line); background: #2a2522; display: flex; align-items: flex-end;
+}
+.room img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.75; }
+.room-name { position: relative; padding: 3px 7px; font-size: 13px; font-weight: 600; background: rgba(0, 0, 0, 0.55); border-top-right-radius: 6px; }
+.room-badges { position: absolute; top: 4px; right: 5px; display: flex; gap: 4px; font-size: 11px; }
+.room-badges span { background: rgba(0, 0, 0, 0.6); border-radius: 4px; padding: 0 4px; }
+.room:hover, .room.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.room-editor h2 { margin: 0; }
+.room-editor h3 { margin: 18px 0 4px; }
+.arrows { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.arrow-pick { display: inline-flex; align-items: center; gap: 4px; }
+.arrow-pick .arrow { color: var(--muted); width: 14px; text-align: center; }
+.rules.edit { list-style: none; padding: 0; margin: 4px 0 8px; display: flex; flex-direction: column; gap: 6px; }
+.rule-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); }
+.rule-row .cond-value { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card.minigame .side-head { margin-top: 10px; }

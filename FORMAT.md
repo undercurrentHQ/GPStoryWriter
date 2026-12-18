@@ -100,7 +100,7 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
 ### Media
 
 A picture is named by its path in the folder. A Unity asset's path is `media/<kind>/<file name>` (kinds: `portraits/<Character>`,
-`chat-icons`, `item-icons`, `covers`, `sounds`), or, for a file the sync imported, its place under `Assets/Story Writer Media/`
+`chat-icons`, `item-icons`, `covers`, `backgrounds`, `sounds`), or, for a file the sync imported, its place under `Assets/Story Writer Media/`
 (sounds: `Assets/Sounds/Story Writer/`). Export Project copies Unity's files to those paths; the tool uploads them
 ("Bring in the pictures and sounds") and fills in the paths project.json doesn't have yet. A path that names an asset
 Unity has is assigned as it is; any other is imported from the downloaded file. A sound whose name Unity doesn't have

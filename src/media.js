@@ -1,5 +1,5 @@
 // Pictures and sounds: files under media/ in the game's Drive folder (media/portraits/<Character>/, media/item-icons/,
-// media/covers/, media/chat-icons/, media/sounds/). project.json names them by path ("media/covers/Bedroom.png").
+// media/covers/, media/backgrounds/, media/chat-icons/, media/sounds/). project.json names them by path ("media/covers/Bedroom.png").
 // Unity's sync downloads them and assigns them (see FORMAT.md, Media).
 import * as drive from "./drive.js";
 import { getCached, putCached } from "./store.js";
@@ -130,6 +130,10 @@ export async function importMedia(data, fileList, onProgress) {
   for (const s of p.storyScenes) {
     const e = exported.storyScenes?.find((x) => x.id === s.id);
     if (e) fill(s, e, ["cover"]);
+  }
+  for (const l of p.locations ?? []) {
+    const e = exported.locations?.find((x) => x.id === l.id);
+    if (e) fill(l, e, ["picture"]);
   }
   p.media = true;
   return uploads.length;

@@ -33,6 +33,8 @@ owner. Data lives in Google Drive (one folder per game, format in `FORMAT.md`); 
    Part 1 done: characters, flags/states (rename updates every use), items, story scenes, signals, UI text.
    Part 2 done: pictures and sounds in media/ (portrait layers with blink/talk preview, item icons, covers, sounds page).
 5. World editors (location map, room editor with hotspots and rules, mini games; Unity generates prefabs).
+   Part 1 done: location map, rooms (background, ambience, move arrows, arrival rules), mini games (world.js).
+   Part 2: room editor with hotspots (Unity builds the prefab contents).
 6. Localization workspace (grid, outdated tracking, glossary, zh-Hans → zh-Hant, optional AI drafts, UI text).
 7. Preview player, then a playable story in the browser.
 8. Retire ContentToolbox, DialogueSheetSync, the Google Sheets and NotionToGoogleSheets.
