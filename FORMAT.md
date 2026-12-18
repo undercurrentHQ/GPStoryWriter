@@ -129,14 +129,16 @@ scene; translation key `{scene}_{id}_{lineId}`). The tool assigns new ids from `
   "text": { "zh-Hans": "...", "en": "...", ... },   // markup: [c1]..[c], [$wait:0.5], ...
   "variable": "BookTitle",                   // instead of text: shows a dialogue variable (VarText)
   "flag": "", "signal": "", "sfx": "",
-  "translatedFrom": { "en": "<hash>" }       // per locale: hash of the source text it was translated from
+  "translatedFrom": { "en": "<hash>" },      // per locale: hash of the source text it was translated from
+  "end": true                                // the conversation ends after this row; only written when it isn't
+                                             // the last row (e.g. the end of a branch). Its signals wait for the end.
 }
 ```
 
 ### Action (a row with no text box: speaker `Logic`)
 
 ```jsonc
-{ "kind": "action", "lineId": 300, "portrait": "", "portraitMode": "None", "flag": "", "signal": "Go_Hall", "sfx": "" }
+{ "kind": "action", "lineId": 300, "portrait": "", "portraitMode": "None", "flag": "", "signal": "Go_Hall", "sfx": "", "end": true }
 ```
 
 ### Choice (the player picks)
@@ -148,6 +150,7 @@ scene; translation key `{scene}_{id}_{lineId}`). The tool assigns new ids from `
   "header": { "portrait": "", "portraitMode": "None", "signal": "", "sfx": "" },
   "options": [ {
       "lineId": 311, "value": "1",
+      "speaker": "You",                      // who says the option, if anyone (shown in the log)
       "text": { "zh-Hans": "...", ... },     // the button label
       "flag": "", "signal": "", "sfx": "", "translatedFrom": {},
       "body": [ Node, ... ]                  // plays only when this option was picked
