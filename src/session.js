@@ -4,6 +4,7 @@
 import * as drive from "./drive.js";
 import { getCached, putCached, deleteCached } from "./store.js";
 import { h, modal, toast } from "./dom.js";
+import { refreshIndex } from "./project.js";
 
 const SAVE_DELAY = 1500;
 const DRAFT_DELAY = 300;
@@ -13,6 +14,9 @@ export function createSession(data) {
   const sample = !!data.sample;
   const dirty = new Set();            // conversation entries waiting to be saved
   let projectDirty = false;
+  const uiTextKeys = new Set();       // UI text keys changed since the last save
+  const stripCounters = (p) => JSON.stringify({ ...p, nextLineId: null, nextConversationId: null });
+  let projectBase = stripCounters(data.project);   // project.json as last loaded or saved, without the id counters
   let saving = null;                  // the running save loop
   let timer = null;
   let state = sample ? "sample" : "saved";
@@ -71,6 +75,7 @@ export function createSession(data) {
 
   function changed(entry) {
     dirty.add(entry);
+    data.usage = null;
     if (sample) return;
     clearTimeout(draftTimers.get(entry));
     draftTimers.set(entry, setTimeout(() => {
@@ -81,6 +86,13 @@ export function createSession(data) {
 
   function projectChanged() {
     projectDirty = true;
+    refreshIndex(data);
+    if (!sample) schedule();
+  }
+
+  // A UI text key whose texts changed (or that was added or removed).
+  function uiTextChanged(key) {
+    uiTextKeys.add(key);
     if (!sample) schedule();
   }
 
@@ -94,15 +106,21 @@ export function createSession(data) {
   async function flush() {
     if (sample) return;
     clearTimeout(timer);
-    if (saving) return saving.then(() => (dirty.size || projectDirty ? flush() : undefined));
-    if (!dirty.size && !projectDirty) return;
+    const waiting = () => dirty.size || projectDirty || uiTextKeys.size;
+    if (saving) return saving.then(() => (waiting() ? flush() : undefined));
+    if (!waiting()) return;
     saving = (async () => {
       setState("saving");
       try {
-        while (dirty.size || projectDirty) {
+        while (waiting()) {
           if (projectDirty) {
             projectDirty = false;
             await saveProject().catch((e) => { projectDirty = true; throw e; });
+          }
+          if (uiTextKeys.size) {
+            const keys = [...uiTextKeys];
+            uiTextKeys.clear();
+            await saveUiText(keys).catch((e) => { keys.forEach((k) => uiTextKeys.add(k)); throw e; });
           }
           for (const entry of [...dirty]) {
             dirty.delete(entry);
@@ -155,8 +173,8 @@ export function createSession(data) {
     if (!dirty.has(entry)) await deleteCached("draft:" + entry.file.id);
   }
 
-  // project.json only changes here through the id counters, so a conflict is merged: keep the other copy and the
-  // higher counters of both.
+  // project.json: when the other copy differs from ours only in the id counters, merge them (the higher of each);
+  // when content was edited on both sides, ask which to keep (the counters are merged either way).
   async function saveProject() {
     const meta = data.files.project;
     let file;
@@ -165,16 +183,65 @@ export function createSession(data) {
     } catch (e) {
       if (!e.conflict) throw e;
       const remote = await drive.readJson(meta.id);
-      for (const key of ["nextLineId", "nextConversationId"]) {
-        const merged = { ...(remote[key] ?? {}) };
-        for (const [scene, n] of Object.entries(data.project[key] ?? {})) merged[scene] = Math.max(merged[scene] ?? 0, n);
-        remote[key] = merged;
+      const mergeCounters = (into, from) => {
+        for (const key of ["nextLineId", "nextConversationId"]) {
+          const merged = { ...(into[key] ?? {}) };
+          for (const [scene, n] of Object.entries(from[key] ?? {})) merged[scene] = Math.max(merged[scene] ?? 0, n);
+          into[key] = merged;
+        }
+      };
+      const mineEdited = stripCounters(data.project) !== projectBase;
+      const theirsEdited = stripCounters(remote) !== projectBase;
+      let keepMine = mineEdited && !theirsEdited;
+      if (mineEdited && theirsEdited) {
+        keepMine = (await modal({
+          title: "Changed on another device",
+          body: h("p", "The game's content (characters, flags, story scenes…) was saved somewhere else after you opened it here. Which version do you want?"),
+          actions: [
+            { label: "Use the other version", value: "theirs" },
+            { label: "Keep mine", kind: "primary", value: "mine" },
+          ],
+        })) === "mine";
       }
-      replaceInPlace(data.project, remote);
+      if (keepMine) mergeCounters(data.project, remote);
+      else {
+        mergeCounters(remote, data.project);
+        replaceInPlace(data.project, remote);
+        refreshIndex(data);
+        dispatchEvent(new CustomEvent("gpsw:reloaded", { detail: null }));
+      }
       file = await drive.updateFile(meta.id, json(data.project), e.conflict.version);
     }
+    projectBase = stripCounters(data.project);
     Object.assign(meta, { version: file.version, md5Checksum: file.md5Checksum });
     await putCached(meta.id, { md5: file.md5Checksum, data: data.project });
+  }
+
+  // ui-text.json: only the keys changed here are written over the other copy, so edits on two devices to different
+  // keys both survive.
+  async function saveUiText(keys) {
+    let meta = data.files.uiText;
+    if (!meta) {
+      meta = data.files.uiText = await drive.createFile("ui-text.json", data.folder.id, json(data.uiText));
+      await putCached(meta.id, { md5: meta.md5Checksum, data: data.uiText });
+      return;
+    }
+    let file;
+    try {
+      file = await drive.updateFile(meta.id, json(data.uiText), meta.version);
+    } catch (e) {
+      if (!e.conflict) throw e;
+      const remote = await drive.readJson(meta.id);
+      remote.strings ??= {};
+      for (const key of keys) {
+        if (data.uiText.strings[key]) remote.strings[key] = data.uiText.strings[key];
+        else delete remote.strings[key];
+      }
+      replaceInPlace(data.uiText, remote);
+      file = await drive.updateFile(meta.id, json(data.uiText), e.conflict.version);
+    }
+    Object.assign(meta, { version: file.version, md5Checksum: file.md5Checksum });
+    await putCached(meta.id, { md5: file.md5Checksum, data: data.uiText });
   }
 
   // ---- Opening: unsaved copies from last time --------------------------------------------------
@@ -208,7 +275,7 @@ export function createSession(data) {
   // Drafts saved with version null overwrite; restore the check once written.
   addEventListener("online", () => (state === "offline" ? flush().catch(() => {}) : null));
   addEventListener("beforeunload", (e) => {
-    if (dirty.size || projectDirty || saving) {
+    if (dirty.size || projectDirty || uiTextKeys.size || saving) {
       flush().catch(() => {});
       e.preventDefault();
     }
@@ -218,9 +285,9 @@ export function createSession(data) {
     sample,
     get state() { return state; },
     get error() { return lastError; },
-    get pending() { return dirty.size + (projectDirty ? 1 : 0); },
+    get pending() { return dirty.size + (projectDirty ? 1 : 0) + uiTextKeys.size; },
     onState(fn) { listeners.add(fn); return () => listeners.delete(fn); },
-    changed, projectChanged, flush, newLineId, newConversationId, restoreDrafts,
+    changed, projectChanged, uiTextChanged, flush, newLineId, newConversationId, restoreDrafts,
     forget(entry) { dirty.delete(entry); },
   };
 }

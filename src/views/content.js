@@ -1,18 +1,78 @@
-// The game's content pages: overview, story scenes, characters, locations, items, flags, signals, UI text.
-// Read-only for now; each becomes an editor in a later phase.
-import { h, hue } from "../dom.js";
+// The game's content pages: overview, story scenes, characters, items, flags & states, signals, UI text (editable),
+// and locations / mini games (read-only until phase 5). Every change saves itself (project.json / ui-text.json), and
+// Unity's sync builds the assets from them.
+import { h, hue, fail, toast } from "../dom.js";
 import { describeCondition } from "../markup.js";
 import { parseSignals } from "../project.js";
+import { pick, menu, ask, confirm } from "../pickers.js";
+import { renameNames, portraitUses } from "../rename.js";
 import { localePicker, SECTIONS } from "./project.js";
+
+const ID = /^[A-Za-z][A-Za-z0-9]*$/;
+const FLAG = /^[A-Za-z][A-Za-z0-9_]*$/;
+const ARG_KINDS = [
+  ["Text", "Any text"], ["Number", "A number, e.g. 0.5"], ["WholeNumber", "A whole number"], ["Conversation", "A conversation"],
+  ["Location", "A location"], ["Sound", "A sound"], ["Sprite", "A picture"],
+];
 
 export function contentView(root, ctx) {
   const pages = { conversations: overview, story, characters, locations, items, flags, signals, text: uiText };
   const title = SECTIONS.find(([id]) => id === ctx.section)?.[1] ?? "Overview";
-  root.append(h("div.page-head", h("h1", ctx.section === "conversations" ? ctx.data.project.game : title), localePicker(ctx)));
-  (pages[ctx.section] ?? overview)(root, ctx);
+  const draw = () => {
+    const scroll = document.scrollingElement.scrollTop;
+    root.replaceChildren(h("div.page-head", h("h1", ctx.section === "conversations" ? ctx.data.project.game : title), localePicker(ctx)));
+    (pages[ctx.section] ?? overview)(root, { ...ctx, redraw: draw });
+    document.scrollingElement.scrollTop = scroll;
+  };
+  draw();
+  const onReloaded = () => (root.isConnected ? draw() : removeEventListener("gpsw:reloaded", onReloaded));
+  addEventListener("gpsw:reloaded", onReloaded);
 }
 
-// ---- Usage, gathered once per project ---------------------------------------------------------
+// ---- Shared editing helpers -----------------------------------------------------------------
+
+const projectChanged = (ctx) => ctx.session.projectChanged();
+
+function setText(ctx, key, locale, value) {
+  const strings = ctx.data.uiText.strings;
+  const t = (strings[key] ??= {});
+  if (value) t[locale] = value;
+  else delete t[locale];
+  ctx.session.uiTextChanged(key);
+}
+
+// An input for a UI text key in the chosen language; the source text shows as the placeholder while translating.
+function textField(ctx, key, { multiline = false, placeholder = "" } = {}) {
+  const value = ctx.data.uiText.strings[key]?.[ctx.locale] ?? "";
+  const source = ctx.locale !== ctx.data.project.sourceLocale ? ctx.data.uiText.strings[key]?.[ctx.data.project.sourceLocale] : null;
+  const el = h(multiline ? "textarea.input.text-field" : "input.input.text-field", {
+    placeholder: source || placeholder, spellcheck: false, rows: multiline ? 2 : undefined,
+    onchange: () => setText(ctx, key, ctx.locale, el.value.trim()),
+  });
+  el.value = value;
+  return el;
+}
+
+function plainField(value, onCommit, placeholder = "") {
+  const el = h("input.input.text-field", { placeholder, spellcheck: false, onchange: () => onCommit(el.value.trim()) });
+  el.value = value ?? "";
+  return el;
+}
+
+function toggle(label, checked, onChange, title = "") {
+  const box = h("input", { type: "checkbox", checked, onchange: () => onChange(box.checked) });
+  return h("label.toggle", { title }, box, " ", label);
+}
+
+const unique = (list, value, what) => (list.some((x) => x.toLowerCase() === value.toLowerCase()) ? `There is already ${what} called ${value}.` : "");
+
+const validId = (list, what) => (v) => (!v ? "Give it a name." : !ID.test(v) ? "Letters and digits only, starting with a letter." : unique(list, v, what));
+
+function pickerButton(label, empty, onClick) {
+  return h(`button.pick-btn${label ? "" : ".empty"}`, { type: "button", onclick: (e) => onClick(e.currentTarget).catch(fail) }, label || empty);
+}
+
+// ---- Usage, gathered once per project (reset when anything changes) ---------------------------
 
 function usage(ctx) {
   if (ctx.data.usage) return ctx.data.usage;
@@ -21,7 +81,7 @@ function usage(ctx) {
     if (!map.has(key)) map.set(key, new Set());
     map.get(key).add(where);
   };
-  const conditionNames = (cond) => (cond ?? "").split(/[|%]/).map((p) => p.trim().replace(/^!/, "")).filter((p) => p && p !== "else" && p !== "Otherwise");
+  const conditionNames = (cond) => (cond ?? "").split(/[|%]/).map((p) => p.trim().replace(/^!/, "").trim()).filter((p) => p && p !== "else" && p !== "Otherwise");
   const texts = (text) => {
     if (!text) return;
     u.lines++;
@@ -41,7 +101,10 @@ function usage(ctx) {
         if (o.flag) bump(u.flagsSet, o.flag, name);
         for (const s of parseSignals(o.signal, ctx.data.signals)) bump(u.signals, s.name, name);
         for (const f of conditionNames(o.when)) bump(u.flagsRead, f, name);
-        if (n.kind === "choice") texts(o.text);
+        if (n.kind === "choice") {
+          texts(o.text);
+          if (o.speaker) bump(u.speakers, o.speaker, name);
+        }
         walk(o.body, name);
       }
       for (const c of n.cases ?? []) walk(c.body, name);
@@ -54,14 +117,20 @@ function usage(ctx) {
   return (ctx.data.usage = u);
 }
 
+// Where a flag or "Category.Value" is set or checked.
+const usesOf = (u, name) => new Set([...(u.flagsSet.get(name) ?? []), ...(u.flagsRead.get(name) ?? [])]);
+
 const convLink = (ctx, name) => {
   const c = ctx.data.byName.get(name);
   return c ? h("a", { href: `${ctx.base}/conversations/${encodeURIComponent(c.file.name)}` }, name) : h("span.bad", { title: "No conversation with this name" }, name);
 };
 
-const used = (set) => h("span.dim", { title: set ? [...set].join(", ") : "" }, set ? `used in ${set.size}` : "unused");
+const used = (set) => h("span.dim", { title: set?.size ? [...set].join(", ") : "" }, set?.size ? `used in ${set.size}` : "unused");
 
-// ---- Pages ----------------------------------------------------------------------------------
+const stat = (n, label) => h("div.stat", h("b", n), h("span.muted", label));
+const fact = (label, value) => value ? [h("dt", label), h("dd", value)] : null;
+
+// ---- Overview -------------------------------------------------------------------------------
 
 function overview(root, ctx) {
   const u = usage(ctx);
@@ -86,33 +155,163 @@ function overview(root, ctx) {
   );
 }
 
-const stat = (n, label) => h("div.stat", h("b", n), h("span.muted", label));
+// ---- Story scenes -----------------------------------------------------------------------------
 
 function story(root, ctx) {
   const p = ctx.data.project;
-  root.append(h("ol.timeline", p.storyScenes.map((s) => h("li.card",
-    p.demoEndsBefore === s.id ? h("div.demo-end", "— the long demo ends here —") : null,
-    h("h3", s.nameKey ? ctx.data.text(s.nameKey.key, ctx.locale) ?? s.id : s.id, h("span.dim", "  " + s.id)),
-    h("dl.facts",
-      fact("First location", s.firstLocation),
-      fact("Preface", s.preface && convLink(ctx, s.preface)),
-      fact("Opening text", s.openingTextKey && (ctx.data.text(s.openingTextKey.key, ctx.locale) ?? s.openingTextKey.key)),
-      fact("Opening", s.opening && convLink(ctx, s.opening)),
-      fact("Opening mini game", s.openingMiniGame),
-      fact("Free move after start", s.freeMoveAfterStart ? "yes" : "no"))))));
+  const scenes = p.storyScenes;
+  const conversationItems = () => [{ value: null, label: "None", icon: "∅" },
+    ...[...ctx.data.byName.keys()].sort().map((name) => ({ value: name, label: name }))];
+
+  const set = (s, key, value) => {
+    if (value === undefined) return;
+    if (value === null) delete s[key];
+    else s[key] = value;
+    projectChanged(ctx);
+    ctx.redraw();
+  };
+
+  async function addScene(at) {
+    const id = await ask({ title: "New story scene", label: "Id (letters and digits, kept for good once saves exist)", validate: validId(scenes.map((s) => s.id), "a story scene") });
+    if (!id) return;
+    const before = scenes[at - 1];
+    const scene = { id, nameKey: { table: "UI_Text", key: `story_scene_${id}` }, firstLocation: before?.firstLocation ?? p.locations[0]?.id ?? null, transitionBridge: false, freeMoveAfterStart: true };
+    scenes.splice(at, 0, scene);
+    setText(ctx, scene.nameKey.key, p.sourceLocale, id);
+    projectChanged(ctx);
+    ctx.redraw();
+  }
+
+  function move(i, d) {
+    const j = i + d;
+    if (j < 0 || j >= scenes.length) return;
+    [scenes[i], scenes[j]] = [scenes[j], scenes[i]];
+    projectChanged(ctx);
+    ctx.redraw();
+  }
+
+  const card = (s, i) => {
+    const nameKey = s.nameKey?.key;
+    const openingKey = s.openingTextKey?.key;
+    return h("li.card.scene-card",
+      p.demoEndsBefore === s.id ? h("div.demo-end", "— the long demo ends here —") : null,
+      h("div.card-head",
+        nameKey ? textField(ctx, nameKey, { placeholder: "Name shown in chapter select" }) : h("span", s.id),
+        h("span.dim", s.id),
+        h("span.spacer"),
+        h("button.mini", { type: "button", title: "Earlier in the story", disabled: i === 0, onclick: () => move(i, -1) }, "↑"),
+        h("button.mini", { type: "button", title: "Later in the story", disabled: i === scenes.length - 1, onclick: () => move(i, 1) }, "↓"),
+        h("button.mini", {
+          type: "button", title: "More", onclick: (e) => menu(e.currentTarget, [
+            { icon: "＋", label: "Add a story scene after this one", run: () => addScene(i + 1) },
+            p.demoEndsBefore === s.id
+              ? { icon: "✂", label: "Remove the demo end", run: () => set(p, "demoEndsBefore", null) }
+              : { icon: "✂", label: "The long demo ends before this scene", run: () => set(p, "demoEndsBefore", s.id) },
+            openingKey ? { icon: "✕", label: "Remove the opening text", run: () => set(s, "openingTextKey", null) } : null,
+            { icon: "🗑", label: "Delete this story scene", danger: true, run: async () => {
+              if (!(await confirm("Delete story scene", `Delete ${s.id}? Saves made in it will no longer resume there. Its conversations stay.`, "Delete", true))) return;
+              scenes.splice(i, 1);
+              if (p.demoEndsBefore === s.id) delete p.demoEndsBefore;
+              projectChanged(ctx);
+              ctx.redraw();
+            } },
+          ]).catch(fail),
+        }, "⋯")),
+      h("dl.facts.edit",
+        h("dt", "First location"), h("dd", pickerButton(s.firstLocation, "choose…", (a) => pick(a, {
+          title: "First location", items: p.locations.map((l) => ({ value: l.id, label: l.id })), current: s.firstLocation,
+        }).then((v) => set(s, "firstLocation", v)))),
+        h("dt", "Preface"), h("dd", pickerButton(s.preface, "none", (a) => pick(a, { title: "Preface: played on black before the scene", items: conversationItems(), current: s.preface ?? null }).then((v) => set(s, "preface", v))),
+          s.preface ? [" ", convLink(ctx, s.preface)] : null),
+        h("dt", "Opening text"), h("dd", openingKey
+          ? textField(ctx, openingKey, { multiline: true, placeholder: "Shown full screen at the start" })
+          : h("button.pick-btn.empty", { type: "button", onclick: () => {
+            s.openingTextKey = { table: "UI_Text", key: `op_text_${s.id.toLowerCase()}` };
+            projectChanged(ctx);
+            ctx.redraw();
+          } }, "add")),
+        h("dt", "Opening"), h("dd", pickerButton(s.opening, "none", (a) => pick(a, { title: "Opening conversation", items: conversationItems(), current: s.opening ?? null }).then((v) => set(s, "opening", v))),
+          s.opening ? [" ", convLink(ctx, s.opening)] : null),
+        h("dt", "Opening mini game"), h("dd", pickerButton(s.openingMiniGame, "none", (a) => pick(a, {
+          title: "Opening mini game", items: [{ value: null, label: "None", icon: "∅" }, ...p.miniGames.map((m) => ({ value: m.id, label: m.id }))], current: s.openingMiniGame ?? null,
+        }).then((v) => set(s, "openingMiniGame", v)))),
+        h("dt", "Start"), h("dd.toggles",
+          toggle("Free move after the start", !!s.freeMoveAfterStart, (v) => set(s, "freeMoveAfterStart", v), "Off: the opening (or code) hands control to the player."),
+          toggle("Transition bridge", !!s.transitionBridge, (v) => set(s, "transitionBridge", v), "Show the transition screen between the previous scene and this one."))));
+  };
+
+  root.append(
+    h("p.hint", "In story order: a new game starts at the first one. Names and opening texts are written in the language picked above."),
+    h("ol.timeline", scenes.map(card)),
+    h("button.btn", { type: "button", onclick: () => addScene(scenes.length).catch(fail) }, "＋ Story scene"));
 }
 
-const fact = (label, value) => value ? [h("dt", label), h("dd", value)] : null;
+// ---- Characters ---------------------------------------------------------------------------------
 
 function characters(root, ctx) {
   const u = usage(ctx);
-  root.append(h("div.grid", ctx.data.project.characters.map((c) => h("div.card.character",
-    h("span.avatar.big", { style: { "--h": hue(c.id) } }, c.id.slice(0, 1).toUpperCase()),
-    h("div",
-      h("h3", ctx.data.text(c.id, ctx.locale) ?? c.id, h("span.dim", "  " + c.id)),
-      h("p.muted", c.hasPortrait ? "Has a portrait" : "No portrait", " · ", used(u.speakers.get(c.id))),
-      h("div.chips", c.expressions.map((e) => h("span.chip", e.id === c.defaultExpression ? { title: "Default" } : {}, "🙂 ", e.id, e.id === c.defaultExpression ? " ★" : ""))))))));
+  const p = ctx.data.project;
+  const changed = () => {
+    projectChanged(ctx);
+    ctx.redraw();
+  };
+
+  async function addCharacter() {
+    const id = await ask({ title: "New character", label: "Id (letters and digits; written in every line they say)", hint: "Its name in each language is set on its card.", validate: validId(p.characters.map((c) => c.id), "a character") });
+    if (!id) return;
+    p.characters.push({ id, hasPortrait: true, defaultExpression: "Normal", hasChatIcon: false, expressions: [{ id: "Normal", disableBlinking: false, disableMouthAnimation: false }] });
+    if (!ctx.data.uiText.strings[id]?.[p.sourceLocale]) setText(ctx, id, p.sourceLocale, id);
+    changed();
+  }
+
+  async function addExpression(c) {
+    const id = await ask({ title: `New expression for ${c.id}`, label: "Name, e.g. Smile", validate: validId(c.expressions.map((e) => e.id), "an expression") });
+    if (!id) return;
+    c.expressions.push({ id, disableBlinking: false, disableMouthAnimation: false });
+    changed();
+  }
+
+  const expressionMenu = (c, e, anchor) => menu(anchor, [
+    e.id !== c.defaultExpression ? { icon: "★", label: "Make it the default", run: () => { c.defaultExpression = e.id; changed(); } } : null,
+    { icon: e.disableBlinking ? "☐" : "☑", label: "Blinks", hint: "Off for eyes drawn into the portrait", run: () => { e.disableBlinking = !e.disableBlinking; changed(); } },
+    { icon: e.disableMouthAnimation ? "☐" : "☑", label: "Mouth moves while talking", hint: "Off for a mouth drawn into the portrait", run: () => { e.disableMouthAnimation = !e.disableMouthAnimation; changed(); } },
+    { icon: "🗑", label: "Remove", danger: true, disabled: e.id === c.defaultExpression, run: async () => {
+      const uses = portraitUses(ctx.data, c.id, e.id);
+      if (uses.size && !(await confirm("Remove expression", `${c.id}.${e.id} is used in ${[...uses].join(", ")}. Those lines will show an error until changed. Remove it?`, "Remove", true))) return;
+      c.expressions.splice(c.expressions.indexOf(e), 1);
+      changed();
+    } },
+  ], `${c.id}.${e.id}`).catch(fail);
+
+  root.append(
+    h("p.hint", "Names are written in the language picked above. Portrait pictures are added in Unity for now."),
+    h("div.grid", p.characters.map((c) => h("div.card.character",
+      h("span.avatar.big", { style: { "--h": hue(c.id) } }, c.id.slice(0, 1).toUpperCase()),
+      h("div.grow",
+        h("div.card-head", textField(ctx, c.id, { placeholder: "Name" }), h("span.dim", c.id), h("span.spacer"),
+          h("button.mini", { type: "button", title: "More", onclick: (e) => menu(e.currentTarget, [
+            { icon: "🗑", label: "Delete character", danger: true, run: async () => {
+              const lines = u.speakers.get(c.id);
+              if (lines?.size) return toast(`${c.id} speaks in ${lines.size} conversation(s); change those lines first.`, "bad");
+              if (!(await confirm("Delete character", `Delete ${c.id}?`, "Delete", true))) return;
+              p.characters.splice(p.characters.indexOf(c), 1);
+              changed();
+            } },
+          ]).catch(fail) }, "⋯")),
+        h("p.muted", used(u.speakers.get(c.id))),
+        h("div.toggles",
+          toggle("Portrait", c.hasPortrait, (v) => { c.hasPortrait = v; changed(); }, "Off for a speaker shown only by name"),
+          toggle("Chat icon", c.hasChatIcon, (v) => { c.hasChatIcon = v; changed(); }, "An icon in phone conversations")),
+        c.hasPortrait ? h("div.chips",
+          c.expressions.map((e) => h("button.chip.expr", {
+            type: "button", title: [e.id === c.defaultExpression ? "Default" : "", e.disableBlinking ? "doesn't blink" : "", e.disableMouthAnimation ? "mouth still" : ""].filter(Boolean).join(", "),
+            onclick: (ev) => expressionMenu(c, e, ev.currentTarget),
+          }, "🙂 ", e.id, e.id === c.defaultExpression ? " ★" : "")),
+          h("button.chip.add", { type: "button", title: "Add an expression", onclick: () => addExpression(c).catch(fail) }, "＋")) : null)))),
+    h("button.btn", { type: "button", onclick: () => addCharacter().catch(fail) }, "＋ Character"));
 }
+
+// ---- Locations (read-only until phase 5) ------------------------------------------------------
 
 function rule(ctx, r) {
   const req = r.when?.requirements ?? [];
@@ -123,7 +322,7 @@ function rule(ctx, r) {
 }
 
 function locations(root, ctx) {
-  root.append(h("div.grid", ctx.data.project.locations.map((l) => {
+  root.append(h("p.hint", "Locations are edited in Unity for now (the map and room editors come next)."), h("div.grid", ctx.data.project.locations.map((l) => {
     const n = l.neighbors ?? {};
     return h("div.card",
       h("h3", l.id),
@@ -133,70 +332,289 @@ function locations(root, ctx) {
   })));
 }
 
+// ---- Items & mini games --------------------------------------------------------------------------
+
 function items(root, ctx) {
   const p = ctx.data.project;
+  const u = usage(ctx);
+
+  async function addItem() {
+    const id = await ask({ title: "New item", label: "Id (letters and digits; picking it up sets the flag <Id>_Got)", validate: validId(p.items.map((i) => i.id), "an item") });
+    if (!id) return;
+    p.items.push({ id });
+    setText(ctx, id, p.sourceLocale, id);
+    setText(ctx, id + "_desc", p.sourceLocale, "");
+    projectChanged(ctx);
+    ctx.redraw();
+  }
+
   root.append(
     h("h2", "Items"),
-    h("div.grid", p.items.map((i) => h("div.card", h("h3", ctx.data.text(i.id, ctx.locale) ?? i.id, h("span.dim", "  " + i.id)),
-      h("p.muted", ctx.data.text(i.id + "_desc", ctx.locale) ?? "")))),
+    h("p.hint", "Name and description in the language picked above. Icons are added in Unity for now."),
+    h("div.grid", p.items.map((i) => h("div.card.item",
+      h("div.card-head", textField(ctx, i.id, { placeholder: "Name" }), h("span.dim", i.id), h("span.spacer"),
+        h("button.mini", { type: "button", title: "More", onclick: (e) => menu(e.currentTarget, [
+          { icon: "🗑", label: "Delete item", danger: true, run: async () => {
+            const uses = usesOf(u, i.id + "_Got");
+            if (!(await confirm("Delete item", uses.size ? `${i.id}_Got is used in ${[...uses].join(", ")}. Delete ${i.id} anyway?` : `Delete ${i.id}?`, "Delete", true))) return;
+            p.items.splice(p.items.indexOf(i), 1);
+            projectChanged(ctx);
+            ctx.redraw();
+          } },
+        ]).catch(fail) }, "⋯")),
+      textField(ctx, i.id + "_desc", { multiline: true, placeholder: "Description" })))),
+    h("button.btn", { type: "button", onclick: () => addItem().catch(fail) }, "＋ Item"),
     h("h2", "Mini games"),
+    h("p.hint", "Edited in Unity for now."),
     h("div.grid", p.miniGames.map((m) => h("div.card", h("h3", m.id),
       h("dl.facts", fact("Start signal", m.startSignal), fact("Player control", m.playerControl), fact("Played at", m.playedAt)),
       m.followUps?.length ? h("ul.rules", m.followUps.map((f) => h("li", f.storyScene ? `in ${f.storyScene}: ` : "", f.conversation ? convLink(ctx, f.conversation) : "—", f.location ? ` → ${f.location}` : ""))) : null))),
   );
 }
 
-function lifetime(name) {
-  if (name.startsWith("Temp_")) return "story scene";
-  if (name.startsWith("Route_")) return "route";
-  if (name.startsWith("Persistent_")) return "all play-throughs";
-  return "play-through";
-}
+// ---- Flags & states ---------------------------------------------------------------------------------
+
+const LIFETIMES = [
+  ["", "play-through", "Until a new game"],
+  ["Temp_", "story scene", "Until the story scene ends"],
+  ["Route_", "route", "Until the route ends"],
+  ["Persistent_", "all play-throughs", "Kept across new games"],
+];
+const prefixOf = (name) => LIFETIMES.find(([pre]) => pre && name.startsWith(pre))?.[0] ?? "";
 
 function flags(root, ctx) {
   const u = usage(ctx);
   const p = ctx.data.project;
+  const allNames = () => [...p.flags.map((f) => f.name), ...p.states.map((s) => s.category)];
+  const flagOk = (current) => (v) => (!FLAG.test(v) ? "Letters, digits and _, starting with a letter." : v === current ? "" : unique(allNames(), v, "a flag or state"));
+
+  const changed = () => {
+    projectChanged(ctx);
+    ctx.redraw();
+  };
+
+  function renameEverywhere(map, what) {
+    const { conversations, rules } = renameNames(ctx.data, ctx.session, map);
+    if (conversations || rules) toast(`${what}: updated ${conversations} conversation(s)${rules ? ` and ${rules} arrival rule(s)` : ""}.`);
+  }
+
+  async function renameFlag(f, name) {
+    if (name === undefined) {
+      name = await ask({ title: "Rename flag", label: "Name (every conversation that uses it is updated)", value: f.name, validate: flagOk(f.name) });
+      if (!name || name === f.name) return;
+    } else if (flagOk(f.name)(name)) {
+      toast(flagOk(f.name)(name), "bad");
+      return ctx.redraw();
+    }
+    const old = f.name;
+    f.name = name;
+    renameEverywhere((v) => (v === old ? name : null), `${old} → ${name}`);
+    changed();
+  }
+
+  async function addFlag() {
+    const name = await ask({ title: "New flag", label: "Name", hint: "Start it with Temp_ (story scene), Route_ (route) or Persistent_ (all play-throughs) to set how long it lasts; no prefix lasts the play-through.", validate: flagOk(null) });
+    if (!name) return;
+    p.flags.push({ name, note: "", builtInCode: false });
+    changed();
+  }
+
+  async function addState() {
+    const category = await ask({ title: "New state", label: "Category, e.g. FindSister", hint: "A state has one value at a time, written Category.Value.", validate: (v) => (!ID.test(v) ? "Letters and digits only, starting with a letter." : unique(allNames(), v, "a flag or state")) });
+    if (!category) return;
+    p.states.push({ category, values: [], note: "" });
+    changed();
+  }
+
+  const valueOk = (s, current) => (v) => (!FLAG.test(v) ? "Letters, digits and _, starting with a letter." : v === current ? "" : unique(s.values, v, "a value"));
+
+  const valueMenu = (s, v, anchor) => menu(anchor, [
+    { icon: "✎", label: "Rename", run: async () => {
+      const name = await ask({ title: `Rename ${s.category}.${v}`, label: "Value (every conversation that uses it is updated)", value: v, validate: valueOk(s, v) });
+      if (!name || name === v) return;
+      s.values[s.values.indexOf(v)] = name;
+      renameEverywhere((x) => (x === `${s.category}.${v}` ? `${s.category}.${name}` : null), `${s.category}.${v} → ${name}`);
+      changed();
+    } },
+    { icon: "🗑", label: "Remove", danger: true, run: async () => {
+      const uses = usesOf(u, `${s.category}.${v}`);
+      if (uses.size && !(await confirm("Remove value", `${s.category}.${v} is used in ${[...uses].join(", ")}. Remove it anyway?`, "Remove", true))) return;
+      s.values.splice(s.values.indexOf(v), 1);
+      changed();
+    } },
+  ], `${s.category}.${v}`).catch(fail);
+
+  const stateMenu = (s, anchor) => menu(anchor, [
+    { icon: "✎", label: "Rename category", run: async () => {
+      const name = await ask({ title: "Rename state", label: "Category (every conversation that uses it is updated)", value: s.category, validate: (v) => (!ID.test(v) ? "Letters and digits only." : v === s.category ? "" : unique(allNames(), v, "a flag or state")) });
+      if (!name || name === s.category) return;
+      const old = s.category;
+      s.category = name;
+      renameEverywhere((x) => (x.startsWith(old + ".") ? name + x.slice(old.length) : null), `${old} → ${name}`);
+      changed();
+    } },
+    { icon: "🗑", label: "Delete state", danger: true, run: async () => {
+      const uses = new Set(s.values.flatMap((v) => [...usesOf(u, `${s.category}.${v}`)]));
+      if (!(await confirm("Delete state", uses.size ? `${s.category} is used in ${[...uses].join(", ")}. Delete it anyway?` : `Delete ${s.category}?`, "Delete", true))) return;
+      p.states.splice(p.states.indexOf(s), 1);
+      changed();
+    } },
+  ], s.category).catch(fail);
+
   root.append(
-    h("h2", "Flags"),
-    h("table.table", h("thead", h("tr", h("th", "Flag"), h("th", "Lasts"), h("th", "Set"), h("th", "Checked"), h("th", "Note"))),
-      h("tbody", p.flags.map((f) => h("tr",
-        h("td", h("code", f.name), f.builtInCode ? h("span.badge", "code") : null),
-        h("td.muted", lifetime(f.name)),
-        h("td", used(u.flagsSet.get(f.name))),
-        h("td", used(u.flagsRead.get(f.name))),
-        h("td.muted", f.note ?? ""))))),
-    h("h2", "States"),
-    h("table.table", h("thead", h("tr", h("th", "State"), h("th", "Values"), h("th", "Note"))),
+    h("div.section-head", h("h2", "Flags"), h("button.btn.small-btn", { type: "button", onclick: () => addFlag().catch(fail) }, "＋ Flag")),
+    h("table.table.edit-table", h("thead", h("tr", h("th", "Flag"), h("th", "Lasts"), h("th", "Set"), h("th", "Checked"), h("th", "Note"), h("th", ""))),
+      h("tbody", p.flags.map((f) => {
+        const lifetime = h("select.input.small", {
+          title: "How long it lasts (changes its name's prefix)",
+          onchange: () => renameFlag(f, lifetime.value + f.name.slice(prefixOf(f.name).length)).catch(fail),
+        }, LIFETIMES.map(([pre, label, hint]) => h("option", { value: pre, selected: pre === prefixOf(f.name), title: hint }, label)));
+        return h("tr",
+          h("td", h("button.link-btn", { type: "button", title: "Rename (updates every conversation)", onclick: () => renameFlag(f).catch(fail) }, h("code", f.name)), f.builtInCode ? h("span.badge", { title: "Its name is built in code" }, "code") : null),
+          h("td", lifetime),
+          h("td", used(u.flagsSet.get(f.name))),
+          h("td", used(u.flagsRead.get(f.name))),
+          h("td", plainField(f.note, (v) => { f.note = v; projectChanged(ctx); }, "what sets it, what it's for")),
+          h("td", h("button.mini", { type: "button", title: "Delete", onclick: async () => {
+            const uses = usesOf(u, f.name);
+            if (!(await confirm("Delete flag", uses.size ? `${f.name} is used in ${[...uses].join(", ")}. Those will show an error. Delete it anyway?` : `Delete ${f.name}?`, "Delete", true))) return;
+            p.flags.splice(p.flags.indexOf(f), 1);
+            changed();
+          } }, "✕")));
+      }))),
+    h("div.section-head", h("h2", "States"), h("button.btn.small-btn", { type: "button", onclick: () => addState().catch(fail) }, "＋ State")),
+    h("table.table.edit-table", h("thead", h("tr", h("th", "State"), h("th", "Values"), h("th", "Note"))),
       h("tbody", p.states.map((s) => h("tr",
-        h("td", h("code", s.category)),
-        h("td", h("div.chips", s.values.map((v) => h("span.chip", v, " ", used(u.flagsSet.get(`${s.category}.${v}`)))))),
-        h("td.muted", s.note ?? ""))))),
+        h("td", h("button.link-btn", { type: "button", title: "Rename or delete", onclick: (e) => stateMenu(s, e.currentTarget) }, h("code", s.category))),
+        h("td", h("div.chips",
+          s.values.map((v) => {
+            const uses = usesOf(u, `${s.category}.${v}`);
+            return h("button.chip", { type: "button", title: uses.size ? "Used in " + [...uses].join(", ") : "Unused", onclick: (e) => valueMenu(s, v, e.currentTarget) }, v, uses.size ? null : h("span.dim", " unused"));
+          }),
+          h("button.chip.add", { type: "button", title: "Add a value", onclick: async () => {
+            const v = await ask({ title: `New value for ${s.category}`, label: "Value", validate: valueOk(s, null) });
+            if (!v) return;
+            s.values.push(v);
+            changed();
+          } }, "＋"))),
+        h("td", plainField(s.note, (v) => { s.note = v; projectChanged(ctx); }, "what it tracks")))))),
   );
 }
 
+// ---- Signals ----------------------------------------------------------------------------------------
+
+const TOOL = "StoryWriter";
+
 function signals(root, ctx) {
   const u = usage(ctx);
-  root.append(h("table.table", h("thead", h("tr", h("th", "Signal"), h("th", "Arguments"), h("th", "What it does"), h("th", "Uses"))),
-    h("tbody", ctx.data.project.signals.map((s) => h("tr",
-      h("td", h("code", s.name), h("div.dim.small", s.source)),
-      h("td", h("div.chips", (s.args ?? []).map((a) => h("span.chip", { title: a.values?.length ? a.values.join(", ") : "" }, a.name, h("span.dim", " " + a.kind))))),
-      h("td.muted", s.description ?? ""),
-      h("td", used(u.signals.get(s.name))))))));
+  const p = ctx.data.project;
+  const changed = () => {
+    projectChanged(ctx);
+    ctx.redraw();
+  };
+  const taken = () => [...p.signals.map((s) => s.name), ...p.inlineCommands.map((s) => s.name)];
+
+  async function addSignal() {
+    const name = await ask({ title: "New signal", label: "Name, e.g. ShakeScreen", hint: "Unity adds it to StoryWriterSignalHandlers in the game's code, where its code goes. Until then it does nothing (and says so in Debug Mode).", validate: validId(taken(), "a signal") });
+    if (!name) return;
+    p.signals.push({ name, description: "", args: [], source: TOOL });
+    p.signals.sort((a, b) => a.name.localeCompare(b.name));
+    changed();
+  }
+
+  async function addArg(s, anchor) {
+    const kind = await pick(anchor, { title: "What kind of argument?", items: ARG_KINDS.map(([value, hint]) => ({ value, label: value, hint })), search: false });
+    if (!kind) return;
+    const name = await ask({ title: "Argument name", label: "Name, e.g. seconds", validate: (v) => (!v ? "Give it a name." : !ID.test(v) ? "Letters and digits only." : unique(s.args.map((a) => a.name), v, "an argument")) });
+    if (!name) return;
+    const arg = { name, kind, values: [] };
+    if (kind === "Conversation") {
+      const prefix = await ask({ title: "Conversation prefix", label: "Written before the argument (optional)", hint: "e.g. ChatMontage: then 3 means ChatMontage3. Leave empty for the full name." });
+      if (prefix) arg.prefix = prefix;
+    }
+    s.args.push(arg);
+    changed();
+  }
+
+  const argMenu = (s, a, anchor) => menu(anchor, [
+    { icon: "←", label: "Move earlier", disabled: s.args[0] === a, run: () => { const i = s.args.indexOf(a); [s.args[i - 1], s.args[i]] = [s.args[i], s.args[i - 1]]; changed(); } },
+    { icon: "🗑", label: "Remove", danger: true, run: () => { s.args.splice(s.args.indexOf(a), 1); changed(); } },
+  ], `${a.name} (${a.kind})`).catch(fail);
+
+  const mine = p.signals.filter((s) => s.source === TOOL);
+  const theirs = p.signals.filter((s) => s.source !== TOOL);
+
+  root.append(
+    h("div.section-head", h("h2", "Signals made here"), h("button.btn.small-btn", { type: "button", onclick: () => addSignal().catch(fail) }, "＋ Signal")),
+    mine.length ? h("table.table.edit-table", h("thead", h("tr", h("th", "Signal"), h("th", "Arguments"), h("th", "What it should do"), h("th", "Uses"), h("th", ""))),
+      h("tbody", mine.map((s) => h("tr",
+        h("td", h("code", s.name)),
+        h("td", h("div.chips", s.args.map((a) => h("button.chip", { type: "button", onclick: (e) => argMenu(s, a, e.currentTarget) }, a.name, h("span.dim", " " + a.kind + (a.prefix ? ` ${a.prefix}…` : "")))),
+          h("button.chip.add", { type: "button", title: "Add an argument", onclick: (e) => addArg(s, e.currentTarget).catch(fail) }, "＋"))),
+        h("td", plainField(s.description, (v) => { s.description = v; projectChanged(ctx); }, "for whoever writes its code")),
+        h("td", used(u.signals.get(s.name))),
+        h("td", h("button.mini", { type: "button", title: "Delete", onclick: async () => {
+          const uses = u.signals.get(s.name);
+          if (!(await confirm("Delete signal", uses?.size ? `${s.name} is used in ${[...uses].join(", ")}. Delete it anyway? Its case stays in the game's code.` : `Delete ${s.name}? Its case stays in the game's code.`, "Delete", true))) return;
+          p.signals.splice(p.signals.indexOf(s), 1);
+          changed();
+        } }, "✕")))))) : h("p.hint", "Signals you make here get a stub in the game's code (StoryWriterSignalHandlers) for their code."),
+    h("h2", "Signals from the game's code"),
+    h("table.table", h("thead", h("tr", h("th", "Signal"), h("th", "Arguments"), h("th", "What it does"), h("th", "Uses"))),
+      h("tbody", theirs.map((s) => h("tr",
+        h("td", h("code", s.name), h("div.dim.small", s.source)),
+        h("td", h("div.chips", (s.args ?? []).map((a) => h("span.chip", { title: a.values?.length ? a.values.join(", ") : "" }, a.name, h("span.dim", " " + a.kind))))),
+        h("td.muted", s.description ?? ""),
+        h("td", used(u.signals.get(s.name))))))));
 }
+
+// ---- UI text ------------------------------------------------------------------------------------------
+
+let textQuery = "";
 
 function uiText(root, ctx) {
   const p = ctx.data.project;
-  const strings = Object.entries(ctx.data.uiText.strings ?? {});
-  const search = h("input.input.search", { type: "search", placeholder: `Search ${strings.length} texts…` });
+  const strings = ctx.data.uiText.strings;
+  const search = h("input.input.search", { type: "search", placeholder: `Search ${Object.keys(strings).length} texts…` });
+  search.value = textQuery;
   const body = h("tbody");
+  const LIMIT = 200;
+
   const draw = () => {
-    const q = search.value.trim().toLowerCase();
-    body.replaceChildren(...strings
-      .filter(([key, t]) => !q || key.toLowerCase().includes(q) || Object.values(t).some((v) => v.toLowerCase().includes(q)))
-      .slice(0, 300)
-      .map(([key, t]) => h("tr", h("td", h("code", key)), p.locales.map((l) => h(`td${t[l.code] ? "" : ".missing"}`, t[l.code] ?? "")))));
+    const q = (textQuery = search.value.trim()).toLowerCase();
+    const rows = Object.entries(strings)
+      .filter(([key, t]) => !q || key.toLowerCase().includes(q) || Object.values(t).some((v) => v?.toLowerCase().includes(q)))
+      .sort(([a], [b]) => a.localeCompare(b));
+    body.replaceChildren(...rows.slice(0, LIMIT).map(([key, t]) => h("tr",
+      h("td.key", h("code", key), h("button.mini.row-del", { type: "button", title: "Delete this text", onclick: async () => {
+        if (!(await confirm("Delete UI text", `Delete ${key} in every language? Anything in Unity that shows it will show nothing.`, "Delete", true))) return;
+        delete strings[key];
+        ctx.session.uiTextChanged(key);
+        draw();
+      } }, "✕")),
+      p.locales.map((l) => {
+        const el = h("textarea.input.cell", { rows: 1, spellcheck: false, onchange: () => {
+          setText(ctx, key, l.code, el.value.trim());
+          el.classList.toggle("missing", !el.value.trim());
+        } });
+        el.value = t[l.code] ?? "";
+        if (!el.value) el.classList.add("missing");
+        return h("td", el);
+      }))),
+    rows.length > LIMIT ? h("tr", h("td.dim", { colSpan: p.locales.length + 1 }, `${rows.length - LIMIT} more: search to find them.`)) : null);
   };
+
   search.addEventListener("input", draw);
   draw();
-  root.append(search, h("div.table-wrap", h("table.table", h("thead", h("tr", h("th", "Key"), p.locales.map((l) => h("th", l.name)))), body)));
+  root.append(
+    h("div.section-head", search, h("button.btn.small-btn", { type: "button", onclick: async () => {
+      const key = await ask({ title: "New UI text", label: "Key, e.g. menu_continue", validate: (v) => (!v ? "Give it a key." : !/^[A-Za-z0-9_.-]+$/.test(v) ? "Letters, digits, _ . and - only." : strings[v] ? `${v} already exists.` : "") });
+      if (!key) return;
+      strings[key] = {};
+      ctx.session.uiTextChanged(key);
+      search.value = key;
+      draw();
+      body.querySelector("textarea")?.focus();
+    } }, "＋ Text")),
+    h("div.table-wrap", h("table.table.text-table", h("thead", h("tr", h("th", "Key"), p.locales.map((l) => h("th", l.name)))), body)));
 }

@@ -46,7 +46,9 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
   "signals": [ {                             // declared signals (sheet "Signal" column / action chips)
       "name": "Go", "description": "...",
       "args": [ { "name": "location", "kind": "Location", "prefix": "", "allowList": false, "values": [] } ],
-      "source": "LevelManagerCommands"       // catalog that declares it ("MiniGame" for a mini game's start signal)
+      "source": "LevelManagerCommands"       // catalog that declares it ("MiniGame" for a mini game's start signal;
+                                             // "StoryWriter" for one made in the tool: Unity generates its catalog
+                                             // entry and a handler stub in the game's code)
   } ],
   "inlineCommands": [ ...same shape, one arg... ],
 

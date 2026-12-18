@@ -101,18 +101,27 @@ export async function importExport(exported, onProgress) {
 // ---- Lookups used by the views --------------------------------------------------------------
 
 export function indexProject(loaded) {
-  const { project, uiText } = loaded;
-  const byName = new Map();
-  for (const c of loaded.conversations) byName.set(c.data.name, c);
-  loaded.conversations.sort((a, b) => a.data.scene - b.data.scene || a.data.id - b.data.id);
-  const signals = new Map(project.signals.map((s) => [s.name, s]));
-  const characters = new Map(project.characters.map((c) => [c.id, c]));
-  const sceneNames = new Map(project.scenes.map((s) => [s.value, s.name]));
-  const text = (key, locale) => {
-    const t = uiText.strings?.[key];
-    return t?.[locale] || t?.[project.sourceLocale] || t?.en || null;
+  const data = { ...loaded };
+  data.uiText ??= { format: FORMAT, strings: {} };
+  data.uiText.strings ??= {};
+  data.text = (key, locale) => {
+    const t = data.uiText.strings?.[key];
+    return t?.[locale] || t?.[data.project.sourceLocale] || t?.en || null;
   };
-  return { ...loaded, byName, signals, characters, sceneNames, text };
+  refreshIndex(data);
+  return data;
+}
+
+// Rebuilds the lookups after the project or the conversation list changed.
+export function refreshIndex(data) {
+  const { project } = data;
+  data.byName = new Map();
+  for (const c of data.conversations) data.byName.set(c.data.name, c);
+  data.conversations.sort((a, b) => a.data.scene - b.data.scene || a.data.id - b.data.id);
+  data.signals = new Map(project.signals.map((s) => [s.name, s]));
+  data.characters = new Map(project.characters.map((c) => [c.id, c]));
+  data.sceneNames = new Map(project.scenes.map((s) => [s.value, s.name]));
+  data.usage = null;
 }
 
 // "Go_Hall%Wait_1" → [{ name: "Go", args: ["Hall"], spec }, ...]

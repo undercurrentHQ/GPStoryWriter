@@ -4,7 +4,7 @@ A web app for writing the stories of games built on the GP frameworks (Unity vis
 branching choices, characters, locations, story scenes and their translations. It runs in the browser on any device
 (installable as an app) and keeps each game in a folder of your Google Drive. Unity reads that folder by itself.
 
-Status: phase 2 (write and edit conversations, translate lines; content editors come next).
+Status: phase 4, part 1 (write conversations; edit characters, flags, items, story scenes, signals and UI text).
 
 ## One-time setup
 
