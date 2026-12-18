@@ -17,9 +17,17 @@ owner. Data lives in Google Drive (one folder per game, format in `FORMAT.md`); 
   phone (single column under 760 px) and with a keyboard.
 - No frameworks or bundlers unless a phase really needs one; if so, load ES modules from a CDN with pinned versions.
 
+## Editing
+- `session.js` owns saving: a changed conversation is kept as a draft in IndexedDB at once and written to Drive ~1.5 s
+  later with a version check (a conflict asks which version to keep; project.json conflicts merge the id counters).
+- New LineIds and conversation ids come only from `session.newLineId` / `newConversationId` (never reused).
+- `views/conversation.js` edits the tree in place; every structural change goes through `edit()` (undo + save + redraw).
+  Text is a `richtext.js` field (atoms model; markup in, markup out). `lint.js` mirrors the Content Check's checks.
+- Nested choices are refused by the lint until the Unity runtime supports them (phase 3).
+
 ## Phases (plan)
 1. Import from Unity, browse read-only, Unity auto-sync (done).
-2. Conversation editor (cards, pickers, action chips, save with history).
+2. Conversation editor (cards, pickers, action chips, save with history) (done).
 3. Nested choices (Unity runtime + tree canvas, condition builder).
 4. Content editors (characters with portrait layers, flags/states, items, sounds, signals with stub generation, story scenes).
 5. World editors (location map, room editor with hotspots and rules, mini games; Unity generates prefabs).

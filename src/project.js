@@ -33,7 +33,8 @@ export async function loadProject(folderId, onProgress) {
   const uiText = index.uiText ? await read(index.uiText) : { strings: {} };
   const conversations = await drive.pool(index.conversations, 6, async (file) => ({ file, data: await read(file) }), onProgress);
 
-  return { folder: index.folder, project, uiText, conversations, offline };
+  const files = { project: index.project, uiText: index.uiText, conversationsFolder: index.conversationsFolder };
+  return { folder: index.folder, files, project, uiText, conversations, offline };
 }
 
 // A made-up game shipped with the app (sample/), to try the Story Writer without signing in.
@@ -48,7 +49,7 @@ async function loadSample() {
   const index = await get("index.json");
   const project = await get("project.json");
   const conversations = await Promise.all(index.conversations.map(async (name) => ({ file: { id: name, name }, data: await get("conversations/" + name) })));
-  return { folder: { id: SAMPLE, name: project.game + " (sample)" }, project, uiText: await get("ui-text.json"), conversations, offline: false, sample: true };
+  return { folder: { id: SAMPLE, name: project.game + " (sample)" }, files: {}, project, uiText: await get("ui-text.json"), conversations, offline: false, sample: true };
 }
 
 async function listProjectFiles(folderId) {
@@ -103,6 +104,7 @@ export function indexProject(loaded) {
   const { project, uiText } = loaded;
   const byName = new Map();
   for (const c of loaded.conversations) byName.set(c.data.name, c);
+  loaded.conversations.sort((a, b) => a.data.scene - b.data.scene || a.data.id - b.data.id);
   const signals = new Map(project.signals.map((s) => [s.name, s]));
   const characters = new Map(project.characters.map((c) => [c.id, c]));
   const sceneNames = new Map(project.scenes.map((s) => [s.value, s.name]));

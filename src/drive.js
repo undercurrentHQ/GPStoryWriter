@@ -118,3 +118,20 @@ export async function pool(items, n, fn, onProgress) {
   }));
   return results;
 }
+
+// Moves a file to Drive's trash (it can be restored there for 30 days).
+export async function trash(fileId) {
+  return (await call(`${API}/files/${fileId}?fields=${FIELDS}`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ trashed: true }),
+  })).json();
+}
+
+// Earlier versions of a file, oldest first. Drive keeps them for 30 days (up to 100 per file).
+export async function revisions(fileId) {
+  const data = await (await call(`${API}/files/${fileId}/revisions?pageSize=200&fields=revisions(id,modifiedTime,size)`)).json();
+  return data.revisions ?? [];
+}
+
+export async function readRevision(fileId, revisionId) {
+  return (await call(`${API}/files/${fileId}/revisions/${revisionId}?alt=media`)).json();
+}

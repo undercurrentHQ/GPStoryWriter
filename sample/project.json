@@ -17,7 +17,7 @@
     { "name": "Go", "description": "Moves to a location.", "args": [ { "name": "location", "kind": "Location", "allowList": false, "values": [] } ], "source": "LevelManagerCommands" },
     { "name": "FreeMove", "description": "Gives the player free move when the conversation ends.", "args": [], "source": "CoreDialogueCommands" }
   ],
-  "inlineCommands": [],
+  "inlineCommands": [{"name": "play", "description": "Play a sound.", "args": [{"name": "clip", "kind": "Sound", "allowList": false, "values": []}], "source": "CoreDialogueCommands"}, {"name": "show", "description": "Show a cut-in image.", "args": [{"name": "sprite", "kind": "Sprite", "allowList": false, "values": []}], "source": "CoreDialogueCommands"}, {"name": "showf", "description": "Show a fullscreen image.", "args": [{"name": "sprite", "kind": "Sprite", "allowList": false, "values": []}], "source": "CoreDialogueCommands"}, {"name": "showi", "description": "Show a cut-in icon.", "args": [{"name": "sprite", "kind": "Sprite", "allowList": false, "values": []}], "source": "CoreDialogueCommands"}, {"name": "wait", "description": "Pause the typewriter.", "args": [{"name": "seconds", "kind": "Number", "allowList": false, "values": []}], "source": "CoreDialogueCommands"}],
   "storyScenes": [ { "id": "Morning", "nameKey": { "table": "UI_Text", "key": "scene_Morning" }, "firstLocation": "Kitchen", "opening": "Breakfast", "freeMoveAfterStart": true } ],
   "locations": [
     { "id": "Kitchen", "is2D": true, "neighbors": { "right": "Hall" }, "arrivalRules": [] },

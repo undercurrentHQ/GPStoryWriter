@@ -1,8 +1,35 @@
-// One conversation, drawn as cards: lines, actions, and choices / conditions as side-by-side branch columns.
-import { h, hue, branchHue } from "../dom.js";
+// The conversation editor. Every line is a card you write in directly; who speaks, portraits, signals, flags and
+// sounds are picked from the game's own lists; choices and conditions are branch columns. Changes save themselves.
+//
+// Writing: Enter starts the next line (the other speaker), Shift+Enter breaks the line, Backspace in an empty line
+// removes it, Alt+↑/↓ moves it, Ctrl+1/2/3 colors the selection red/green/blue, Ctrl+0 makes it plain,
+// Ctrl+Z / Ctrl+Y undo outside a text field.
+import { h, hue, branchHue, toast } from "../dom.js";
 import { renderText, describeCondition } from "../markup.js";
 import { parseSignals } from "../project.js";
+import { richField } from "../richtext.js";
+import { pick, menu, ask, confirm, closePopover } from "../pickers.js";
+import { lintIndex, lintConversation, walk } from "../lint.js";
+import { sourceHash } from "../hash.js";
+import { replaceInPlace } from "../session.js";
 import { localePicker } from "./project.js";
+import { renameConversation, deleteConversation, showHistory } from "../conversations.js";
+
+// DialogueManager.DialoguePortraitMode (GP VN): how a portrait appears.
+export const PORTRAIT_MODES = [
+  ["SlideFromLeft", "Slides in from the left"],
+  ["SlideFromRight", "Slides in from the right"],
+  ["FadeCenterSlideToLeft", "Fades in at the center, then slides left"],
+  ["FadeCenterSlideToRight", "Fades in at the center, then slides right"],
+  ["CenterOne", "Fades in at the center"],
+  ["CenterThree", "Three portraits: center, then left, then right"],
+  ["SideOneLeft", "One portrait on the left"],
+  ["SideOneRight", "One portrait on the right"],
+  ["SideTwoLeft", "Two portraits; a new speaker replaces the right one"],
+  ["SideTwoRight", "Two portraits; a new speaker replaces the left one"],
+];
+
+const COLOR_KEYS = { 1: "c1", 2: "c2", 3: "c3", 0: null };
 
 export function conversationView(root, ctx, fileName) {
   const entry = ctx.data.conversations.find((c) => c.file.name === fileName);
@@ -10,125 +37,849 @@ export function conversationView(root, ctx, fileName) {
     root.append(h("p.bad", "No such conversation."));
     return;
   }
-  const c = entry.data;
-  const scene = ctx.data.sceneNames.get(c.scene) ?? c.scene;
+  const conv = entry.data;
+  const { data, session } = ctx;
+  const src = data.project.sourceLocale;
+  const loc = ctx.locale;
+  const translating = loc !== src;
+  const localeName = (code) => data.project.locales.find((l) => l.code === code)?.name ?? code;
 
-  root.append(
-    h("div.page-head",
+  const undoStack = [];
+  const redoStack = [];
+  const fields = new Map();          // key → rich field (key: the lineId of the line or option)
+  const markEls = new Map();         // lineId → element that shows its problems
+  let problems = [];
+  let focusAfter = null;             // { key, at, then }
+  let activeField = null;
+  let typingBase = null;             // the conversation before the current typing run (for undo)
+  let lintTimer = null;
+  let ix = null;
+
+  // ---- Changes and undo -------------------------------------------------------------------
+
+  const snapshot = () => JSON.stringify(conv);
+  function pushUndo(state) {
+    undoStack.push(state);
+    if (undoStack.length > 200) undoStack.shift();
+    redoStack.length = 0;
+  }
+
+  // A change to the structure (or a pick): remembered for undo, saved, drawn again.
+  function edit(fn, focus) {
+    pushUndo(snapshot());
+    fn();
+    session.changed(entry);
+    if (focus) focusAfter = focus;
+    render();
+  }
+
+  // Typing: one undo step per run of typing in a field.
+  function typed() {
+    if (typingBase) {
+      pushUndo(typingBase);
+      typingBase = null;
+      root.querySelector(".undo-btn")?.removeAttribute("disabled");
+    }
+    session.changed(entry);
+    clearTimeout(lintTimer);
+    lintTimer = setTimeout(refreshLint, 500);
+  }
+
+  function undo() {
+    if (!undoStack.length) return;
+    redoStack.push(snapshot());
+    replaceInPlace(conv, JSON.parse(undoStack.pop()));
+    session.changed(entry);
+    render();
+  }
+
+  function redo() {
+    if (!redoStack.length) return;
+    undoStack.push(snapshot());
+    replaceInPlace(conv, JSON.parse(redoStack.pop()));
+    session.changed(entry);
+    render();
+  }
+
+  const onKey = (e) => {
+    if (!root.isConnected) return document.removeEventListener("keydown", onKey);
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    if (e.target.closest?.(".rich, input, textarea, dialog")) return;
+    const k = e.key.toLowerCase();
+    if (k === "z" && !e.shiftKey) undo();
+    else if (k === "y" || (k === "z" && e.shiftKey)) redo();
+    else return;
+    e.preventDefault();
+  };
+  document.addEventListener("keydown", onKey);
+  const onReloaded = (e) => {
+    if (!root.isConnected) return removeEventListener("gpsw:reloaded", onReloaded);
+    if (e.detail === entry) render();
+  };
+  addEventListener("gpsw:reloaded", onReloaded);
+
+  // ---- Page -------------------------------------------------------------------------------
+
+  function render() {
+    closePopover();
+    const y = scrollY;
+    fields.clear();
+    markEls.clear();
+    activeField = null;
+    ix = lintIndex(data);
+    problems = lintConversation(conv, ix);
+    root.replaceChildren(...[
+      head(),
+      translating ? h("p.translate-note", `Translating into ${localeName(loc)}. The ${localeName(src)} text is shown above each line; only the text can change here.`) : null,
+      lintPanel(),
+      formatBar(),
+      h(`div.script.editing${translating ? ".translating" : ""}`, list(conv.body, 0)),
+      translating ? null : h("p.hint.keys", "Enter: next line · Shift+Enter: new row in the text · Backspace in an empty line: remove it · Alt+↑/↓: move · Ctrl+1/2/3: red/green/blue · Ctrl+0: plain · Ctrl+Z: undo"),
+    ].filter(Boolean));
+    applyMarks();
+    scrollTo(0, y);
+    if (focusAfter) {
+      const { key, at, then } = focusAfter;
+      focusAfter = null;
+      const f = fields.get(key);
+      if (f) {
+        f.focus(at ?? "end");
+        f.el.scrollIntoView({ block: "nearest" });
+      }
+      if (then) requestAnimationFrame(() => then(root.querySelector(`[data-line="${key}"]`)));
+    }
+  }
+
+  function head() {
+    const scene = data.sceneNames.get(conv.scene) ?? conv.scene;
+    const button = (cls, label, title, onclick, disabled) => h(`button.btn.small-btn${cls}`, { type: "button", title, onclick, disabled }, label);
+    return h("div.page-head",
       h("div",
-        h("h1", c.name),
-        h("p.muted", `${scene} · conversation ${c.id}`,
-          c.phone ? h("span.badge", "📱 phone chat") : null,
-          c.startsMiniGame ? h("span.badge", "🎮 starts a mini game") : null)),
-      localePicker(ctx)),
-    h("div.script", nodes(c.body, ctx)),
-  );
-}
-
-function nodes(list, ctx) {
-  return (list ?? []).map((n) => node(n, ctx));
-}
-
-function node(n, ctx) {
-  switch (n.kind) {
-    case "line": return line(n, ctx);
-    case "action": return action(n, ctx);
-    case "choice": return group(n, ctx, true);
-    case "condition": return group(n, ctx, false);
-    case "branchOn": return branchOn(n, ctx);
-    default: return h("div.card.bad", `Unknown node "${n.kind}"`);
+        h("h1", translating ? conv.name : h("button.title-edit", { type: "button", title: "Rename", onclick: () => renameConversation(ctx, entry) }, conv.name, h("span.edit-icon", "✎"))),
+        h("p.muted", `${scene} · conversation ${conv.id}`,
+          conv.phone ? h("span.badge", "📱 phone chat") : null,
+          conv.startsMiniGame ? h("span.badge", "🎮 starts a mini game") : null)),
+      h("div.head-actions",
+        button(".undo-btn", "↶", "Undo (Ctrl+Z)", undo, !undoStack.length),
+        button("", "↷", "Redo (Ctrl+Y)", redo, !redoStack.length),
+        button("", "History", "Earlier versions", () => showHistory(ctx, entry, (old) => edit(() => replaceInPlace(conv, old)))),
+        translating ? null : button("", "⋯", "More", (e) => menu(e.currentTarget, [
+          { icon: "✎", label: "Rename…", run: () => renameConversation(ctx, entry) },
+          { icon: "🗑", label: "Delete conversation…", danger: true, run: () => deleteConversation(ctx, entry) },
+        ])),
+        localePicker(ctx)));
   }
-}
 
-function localized(text, ctx) {
-  const value = text?.[ctx.locale];
-  if (value) return { value, missing: false };
-  return { value: text?.[ctx.data.project.sourceLocale] ?? "", missing: ctx.locale !== ctx.data.project.sourceLocale };
-}
+  // ---- Problems ---------------------------------------------------------------------------
 
-function speakerName(id, ctx) {
-  return ctx.data.text(id, ctx.locale) ?? id;
-}
+  function lintPanel() {
+    const errors = problems.filter((p) => p.level === "error").length;
+    const warnings = problems.length - errors;
+    if (!problems.length) return h("div.lint.ok", "✓ No problems");
+    const summary = [errors && `${errors} problem${errors === 1 ? "" : "s"}`, warnings && `${warnings} warning${warnings === 1 ? "" : "s"}`].filter(Boolean).join(", ");
+    return h(`details.lint${errors ? ".bad" : ".warn"}`, { open: errors > 0 && problems.length <= 6 },
+      h("summary", summary),
+      h("ul", problems.map((p) => h("li", h("button.link", { type: "button", onclick: () => reveal(p.lineId) },
+        h(`span.${p.level === "error" ? "bad" : "warn"}`, p.level === "error" ? "●" : "○"), " ", p.message)))));
+  }
 
-function avatar(id) {
-  return h("span.avatar", { style: { "--h": hue(id) }, title: id }, (id || "?").slice(0, 1).toUpperCase());
-}
+  function reveal(lineId) {
+    const el = markEls.get(lineId) ?? root.querySelector(`[data-line="${lineId}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.classList.remove("flash");
+    void el.offsetWidth;
+    el.classList.add("flash");
+  }
 
-function expression(n) {
-  if (!n.portrait) return null;
-  const shown = n.portrait.startsWith(n.speaker + ".") ? n.portrait.slice(n.speaker.length + 1) : n.portrait;
-  return h("span.expr", { title: "Portrait" }, "🙂 ", shown);
-}
+  function mark(el, lineId) {
+    if (lineId != null) markEls.set(lineId, el);
+    return el;
+  }
 
-function line(n, ctx) {
-  const narration = !n.speaker;
-  const text = n.variable != null
-    ? h("span.variable", "⟨", n.variable, "⟩ (filled in by the game)")
-    : (() => {
-        const t = localized(n.text, ctx);
-        return h("span", t.missing ? { class: "missing", title: "Not translated yet: showing the source text" } : {}, renderText(t.value));
-      })();
+  function applyMarks() {
+    const byLine = new Map();
+    for (const p of problems) if (p.lineId != null) (byLine.get(p.lineId) ?? byLine.set(p.lineId, []).get(p.lineId)).push(p);
+    for (const [lineId, el] of markEls) {
+      const found = byLine.get(lineId) ?? [];
+      el.classList.toggle("has-error", found.some((p) => p.level === "error"));
+      el.classList.toggle("has-warn", found.length > 0 && !found.some((p) => p.level === "error"));
+      el.querySelector(":scope > .problem-note")?.remove();
+      if (found.length) el.append(h("div.problem-note", found.map((p) => h("div", p.message))));
+    }
+  }
 
-  return h(`div.card.line${narration ? ".narration" : ""}`, { dataset: { line: n.lineId } },
-    narration ? h("span.avatar.none", "—") : avatar(n.speaker),
-    h("div.line-body",
+  function refreshLint() {
+    if (!root.isConnected) return;
+    problems = lintConversation(conv, ix);
+    root.querySelector(".lint")?.replaceWith(lintPanel());
+    applyMarks();
+  }
+
+  // ---- Formatting bar ---------------------------------------------------------------------
+
+  function formatBar() {
+    const keep = { onmousedown: (e) => e.preventDefault() };   // keep the text selection
+    const colorButton = (color, label, cls) => h(`button.fmt${cls}`, { ...keep, type: "button", title: `${label} (Ctrl+${color ? color.slice(1) : 0})`, onclick: () => applyColor(color) }, label);
+    const others = (data.project.inlineCommands ?? []).filter((c) => c.name !== "wait");
+    return h("div.format-bar",
+      h("span.fmt-label", "Selected text:"),
+      colorButton("c1", "Red", ".red"), colorButton("c2", "Green", ".green"), colorButton("c3", "Blue", ".blue"), colorButton(null, "Plain", ""),
+      h("span.fmt-sep"),
+      h("span.fmt-label", "At the cursor:"),
+      h("button.fmt", { ...keep, type: "button", title: "A pause while the text types", onclick: (e) => insertCommand(e.currentTarget, "wait") }, "⏸ Pause"),
+      others.length ? h("button.fmt", { ...keep, type: "button", title: "Show a picture or play a sound at this point in the text", onclick: (e) => insertMenu(e.currentTarget) }, "🖼 Picture / ♪ sound") : null);
+  }
+
+  function applyColor(color) {
+    if (!activeField) return toast("Click in a line first.", "bad");
+    if (!activeField.color(color)) toast("Select some text first.", "bad");
+  }
+
+  async function insertMenu(anchor) {
+    const f = activeField;
+    if (!f) return toast("Click in a line first.", "bad");
+    const cmds = (data.project.inlineCommands ?? []).filter((c) => c.name !== "wait");
+    const name = await pick(anchor, { title: "Insert", items: cmds.map((c) => ({ value: c.name, label: c.name, hint: c.description, icon: c.args?.[0]?.kind === "Sound" ? "♪" : "🖼" })) });
+    if (name) insertCommand(anchor, name, f);
+  }
+
+  async function insertCommand(anchor, name, f = activeField) {
+    if (!f) return toast("Click in a line first.", "bad");
+    const at = f.selection()?.start ?? f.atoms.length;
+    const spec = (data.project.inlineCommands ?? []).find((c) => c.name === name);
+    let param;
+    if (name === "wait") {
+      param = await ask({ title: "Pause", label: "Seconds", value: "0.5", validate: (v) => (/^\d+(\.\d+)?$/.test(v) ? "" : "Type a number of seconds, like 0.5.") });
+      if (param == null) return;
+    } else if (spec?.args?.[0]) {
+      param = await chooseArg(anchor, spec.args[0]);
+      if (param == null) return;
+    }
+    f.insertChip(name, param, at);
+  }
+
+  function chipLabel(cmd, param) {
+    if (cmd === "wait") return `⏸ ${param ?? "?"}s`;
+    if (cmd.startsWith("show")) return `🖼 ${param ?? ""}`;
+    if (cmd === "play") return `♪ ${param ?? ""}`;
+    return `${cmd}${param ? ": " + param : ""}`;
+  }
+
+  async function chipClick(chipEl, index, f) {
+    const atom = f.atoms[index];
+    if (!atom?.cmd) return;
+    const spec = (data.project.inlineCommands ?? []).find((c) => c.name === atom.cmd);
+    await menu(chipEl, [
+      { icon: "✎", label: "Change…", run: async () => {
+        let v;
+        if (atom.cmd === "wait") v = await ask({ title: "Pause", label: "Seconds", value: atom.param ?? "0.5", validate: (x) => (/^\d+(\.\d+)?$/.test(x) ? "" : "Type a number of seconds.") });
+        else if (spec?.args?.[0]) v = await chooseArg(chipEl, spec.args[0], atom.param);
+        if (v != null) f.setChip(index, v);
+      } },
+      { icon: "🗑", label: "Remove", danger: true, run: () => f.setChip(index, null) },
+    ], spec?.description);
+  }
+
+  // ---- Lists of nodes ---------------------------------------------------------------------
+
+  function list(nodes, depth) {
+    const out = [];
+    nodes.forEach((n, i) => {
+      if (!translating) out.push(insertBar(nodes, i, depth));
+      out.push(node(n, nodes, i));
+    });
+    if (!translating) out.push(insertBar(nodes, nodes.length, depth));
+    return out;
+  }
+
+  function node(n, nodes, i) {
+    switch (n.kind) {
+      case "line": return lineCard(n, { nodes, i });
+      case "action": return actionCard(n, nodes, i);
+      case "choice":
+      case "condition": return groupEl(n, nodes, i);
+      case "branchOn": return branchOnEl(n, nodes, i);
+      default: return h("div.card.bad", `Unknown node “${n.kind}”`);
+    }
+  }
+
+  function insertBar(nodes, i, depth) {
+    const empty = !nodes.length;
+    return h(`div.insert${empty ? ".empty" : ""}`,
+      h("button.insert-btn", { type: "button", title: "Add here", onclick: (e) => insertHere(e.currentTarget, nodes, i, depth) }, empty ? "＋ Add a line" : "＋"));
+  }
+
+  async function insertHere(anchor, nodes, i, depth) {
+    const speaker = speakerBefore(nodes, i);
+    await menu(anchor, [
+      { icon: avatar(speaker), label: speaker ? `Line by ${displayName(speaker)}` : "Line", run: () => addLine(nodes, i, speaker) },
+      speaker ? { icon: avatar(""), label: "Narration", run: () => addLine(nodes, i, "") } : null,
+      { icon: "⚙", label: "Action", hint: "A signal, flag or sound, with no text box", run: () => addAction(nodes, i) },
+      depth === 0 ? { icon: "⑂", label: "Choice", hint: "The player picks an option", run: () => addGroup(nodes, i, "choice") } : null,
+      depth === 0 ? { icon: "?", label: "Condition", hint: "The game checks flags or states and plays one branch", run: () => addGroup(nodes, i, "condition") } : null,
+    ]);
+  }
+
+  const speakerBefore = (nodes, i) => {
+    for (let k = i - 1; k >= 0; k--) if (nodes[k].kind === "line") return nodes[k].speaker ?? "";
+    return "";
+  };
+
+  // The line after line i goes to the last other character before it, so a two-person exchange alternates
+  // (narration in between doesn't count). With nobody else yet, the same speaker goes on.
+  function nextSpeaker(nodes, i) {
+    const current = nodes[i]?.speaker ?? "";
+    for (let k = i - 1; k >= 0; k--) {
+      const n = nodes[k];
+      if (n.kind === "line" && n.speaker && n.speaker !== current) return n.speaker;
+    }
+    return current;
+  }
+
+  function addLine(nodes, i, speaker) {
+    const n = { kind: "line", lineId: session.newLineId(conv.scene), speaker, text: { [src]: "" } };
+    edit(() => nodes.splice(i, 0, n), { key: n.lineId, at: "start" });
+  }
+
+  function addAction(nodes, i) {
+    const n = { kind: "action", lineId: session.newLineId(conv.scene) };
+    edit(() => nodes.splice(i, 0, n), { key: n.lineId, then: (el) => el?.querySelector(".chip-add")?.click() });
+  }
+
+  function addGroup(nodes, i, kind) {
+    const id = () => session.newLineId(conv.scene);
+    const n = kind === "choice"
+      ? { kind, lineId: id(), header: {}, options: [1, 2].map((v) => ({ lineId: id(), value: String(v), text: { [src]: "" }, body: [] })) }
+      : { kind, lineId: id(), header: {}, options: [{ lineId: id(), value: "1", when: "", body: [] }, { lineId: id(), value: "2", when: "else", body: [] }] };
+    const first = n.options[0].lineId;
+    edit(() => nodes.splice(i, 0, n), kind === "choice"
+      ? { key: first, at: "start" }
+      : { key: first, then: (el) => el?.querySelector(".condition-btn")?.click() });
+  }
+
+  function move(nodes, i, d, key) {
+    const j = i + d;
+    if (j < 0 || j >= nodes.length) return;
+    edit(() => nodes.splice(j, 0, ...nodes.splice(i, 1)), key != null ? { key } : null);
+  }
+
+  async function remove(nodes, i) {
+    const n = nodes[i];
+    let inside = 0;
+    walk([n], (x) => { if (x !== n && (x.kind === "line" || x.kind === "action")) inside++; });
+    if (inside && !(await confirm("Delete", `This also deletes the ${inside} line${inside === 1 ? "" : "s"} inside its branches. (You can undo it.)`, "Delete", true))) return;
+    edit(() => nodes.splice(i, 1));
+  }
+
+  function nodeMenu(anchor, n, nodes, i) {
+    const isRow = n.kind === "line" || n.kind === "action";
+    return menu(anchor, [
+      { icon: "↑", label: "Move up", hint: "Alt+↑", disabled: i === 0, run: () => move(nodes, i, -1) },
+      { icon: "↓", label: "Move down", hint: "Alt+↓", disabled: i === nodes.length - 1, run: () => move(nodes, i, 1) },
+      n.kind === "line" ? { icon: "⧉", label: "Duplicate", run: () => {
+        const copy = structuredClone(n);
+        copy.lineId = session.newLineId(conv.scene);
+        edit(() => nodes.splice(i + 1, 0, copy), { key: copy.lineId });
+      } } : null,
+      n.kind === "line" && n.variable == null ? { icon: "⟨⟩", label: "Show a game value instead of text…", hint: "A dialogue variable such as BookTitle", run: async () => {
+        const v = await ask({ title: "Game value", label: "Dialogue variable name", validate: (x) => (/^\w+$/.test(x) ? "" : "Letters, digits and _ only.") });
+        if (v) edit(() => { n.variable = v; });
+      } } : null,
+      n.kind === "line" && n.variable != null ? { icon: "✎", label: "Write text instead of the game value", run: () => edit(() => { delete n.variable; n.text ??= { [src]: "" }; }, { key: n.lineId }) } : null,
+      isRow ? { icon: "■", label: n.end ? "Don't end the conversation here" : "End the conversation here", hint: "For the last line of a branch that should finish the conversation", run: () => edit(() => { if (n.end) delete n.end; else n.end = true; }) } : null,
+      { icon: "🗑", label: "Delete", danger: true, run: () => remove(nodes, i) },
+    ]);
+  }
+
+  const moreButton = (onclick) => h("button.mini.more", { type: "button", title: "More", onclick }, "⋯");
+
+  // ---- Lines ------------------------------------------------------------------------------
+
+  const displayName = (id) => data.text(id, loc) ?? id;
+
+  function avatar(id) {
+    return id ? h("span.avatar", { style: { "--h": hue(id) } }, (displayName(id) || "?").slice(0, 1).toUpperCase()) : h("span.avatar.none", "—");
+  }
+
+  const characterItems = () => [...data.characters.values()].map((c) => ({ value: c.id, label: displayName(c.id), hint: displayName(c.id) !== c.id ? c.id : "", icon: avatar(c.id) }));
+
+  // holder: the node (or a condition's header) with speaker / text / portrait. opts: { nodes, i, key, header }
+  function lineCard(holder, opts) {
+    const key = opts.key ?? holder.lineId;
+    const narration = !holder.speaker;
+    const card = h(`div.card.line.edit${narration ? ".narration" : ""}`, { dataset: { line: key } });
+    const speakerButton = translating
+      ? avatar(holder.speaker)
+      : h("button.avatar-btn", { type: "button", title: "Who says it", onclick: (e) => pickSpeaker(e.currentTarget, holder, key) }, avatar(holder.speaker));
+    card.append(speakerButton, h("div.line-body",
       h("div.line-head",
-        narration ? h("span.speaker.dim", "Narration") : h("span.speaker", speakerName(n.speaker, ctx)),
-        expression(n),
-        n.portraitMode ? h("span.mode", n.portraitMode) : null),
-      h("div.line-text", text),
-      chips(n, ctx)),
-  );
-}
-
-function action(n, ctx) {
-  return h("div.action", { dataset: { line: n.lineId } }, chips(n, ctx, true) ?? h("span.dim", "(empty action)"));
-}
-
-function chips(n, ctx, always = false) {
-  const list = [];
-  for (const s of parseSignals(n.signal, ctx.data.signals)) {
-    list.push(h(`span.chip.signal${s.spec ? "" : ".unknown"}`, { title: s.spec?.description ?? "Not a declared signal" },
-      "⚡ ", s.name, s.args.map((a, i) => h("span.arg", { title: s.spec?.args?.[i]?.name ?? "" }, a))));
+        translating
+          ? h("span.speaker", narration ? "Narration" : displayName(holder.speaker))
+          : h("button.speaker-btn", { type: "button", onclick: (e) => pickSpeaker(e.currentTarget, holder, key) }, narration ? "Narration" : displayName(holder.speaker)),
+        portraitButton(holder, holder.speaker),
+        modeButton(holder),
+        holder.end ? h("span.end-badge", { title: "The conversation ends after this line" }, "■ ends here") : null,
+        translating || opts.header ? null : moreButton((e) => nodeMenu(e.currentTarget, holder, opts.nodes, opts.i))),
+      sourceRef(holder),
+      holder.variable != null
+        ? h("div.line-text", h("span.variable", "⟨", holder.variable, "⟩ filled in by the game"))
+        : h("div.line-text", textField(key, holder, narration ? "Narration…" : "What they say…", opts.header ? null : lineKeys(holder, opts.nodes, opts.i))),
+      chips(holder)));
+    return mark(card, key);
   }
-  if (n.flag) list.push(h("span.chip.flag", { title: "Sets this flag or state" }, "⚑ ", n.flag));
-  if (n.sfx) list.push(h("span.chip.sfx", { title: "Plays a sound" }, "♪ ", n.sfx));
-  if (n.portrait && n.kind === "action") list.push(h("span.chip", "🙂 ", n.portrait));
-  if (!list.length) return always ? null : null;
-  return h("div.chips", list);
-}
 
-const branchColor = (value) => ({ "--h": branchHue(value) });
+  function textField(key, holder, placeholder, keys) {
+    holder.text ??= {};
+    const f = richField({
+      value: holder.text[loc] ?? "",
+      placeholder: translating ? `${localeName(loc)}…` : placeholder,
+      chipLabel,
+      onChipClick: chipClick,
+      onInput: (v) => {
+        setText(holder, v);
+        typed();
+      },
+      onKey: (e, field) => {
+        const k = e.key;
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && k in COLOR_KEYS) {
+          if (!field.color(COLOR_KEYS[k])) toast("Select some text first.", "bad");
+          return true;
+        }
+        if (keys?.(e, field)) return true;
+        if (k === "Enter" && !e.shiftKey) {     // go on to the next field
+          focusSibling(field, 1);
+          return true;
+        }
+        return false;
+      },
+    });
+    f.el.dataset.key = key;
+    f.el.addEventListener("focus", () => {
+      activeField = f;
+      typingBase = snapshot();
+    });
+    fields.set(key, f);
+    return f.el;
+  }
 
-function group(n, ctx, isChoice) {
-  const header = n.header ?? {};
-  const headLine = header.text
-    ? line({ kind: "line", speaker: header.speaker ?? "", text: header.text, portrait: header.portrait, lineId: n.lineId }, ctx)
-    : null;
+  const keyOf = (el) => (/^\d+$/.test(el.dataset.key) ? Number(el.dataset.key) : el.dataset.key);
 
-  return h(`div.group.${isChoice ? "choice" : "condition"}`,
-    headLine,
-    h("div.group-head",
+  function focusSibling(field, d) {
+    const all = [...root.querySelectorAll(".rich")];
+    const next = all[all.indexOf(field.el) + d];
+    if (next) {
+      fields.get(keyOf(next))?.focus(d > 0 ? "start" : "end");
+      next.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  function setText(holder, value) {
+    holder.text ??= {};
+    if (value || !translating) holder.text[loc] = value;
+    else delete holder.text[loc];
+    if (!translating) return;
+    holder.translatedFrom ??= {};
+    if (value) holder.translatedFrom[loc] = sourceHash(holder.text[src] ?? "");
+    else delete holder.translatedFrom[loc];
+    if (!Object.keys(holder.translatedFrom).length) delete holder.translatedFrom;
+  }
+
+  // Keys that change the structure, in a line's text.
+  function lineKeys(n, nodes, i) {
+    if (translating) return null;
+    return (e, f) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+        addLine(nodes, i + 1, nextSpeaker(nodes, i));
+        return true;
+      }
+      if (e.key === "Backspace" && f.isEmpty() && !n.signal && !n.flag && !n.sfx && nodes.length > 1) {
+        const all = [...root.querySelectorAll(".rich")];
+        const prev = all[all.indexOf(f.el) - 1];
+        edit(() => nodes.splice(i, 1), prev ? { key: keyOf(prev), at: "end" } : null);
+        return true;
+      }
+      if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+        move(nodes, i, e.key === "ArrowUp" ? -1 : 1, n.lineId);
+        return true;
+      }
+      return false;
+    };
+  }
+
+  function sourceRef(holder) {
+    if (!translating) return null;
+    const source = holder.text?.[src] ?? "";
+    const done = holder.text?.[loc];
+    const outdated = done && holder.translatedFrom?.[loc] && holder.translatedFrom[loc] !== sourceHash(source);
+    return h("div.source-ref",
+      renderText(source),
+      outdated ? h("span.outdated", { title: "The source text changed after this was translated" }, "⚠ source changed") : null);
+  }
+
+  async function pickSpeaker(anchor, holder, key) {
+    const v = await pick(anchor, { title: "Who says it", items: [{ value: "", label: "Narration", icon: avatar("") }, ...characterItems()], current: holder.speaker ?? "" });
+    if (v === undefined || v === (holder.speaker ?? "")) return;
+    edit(() => {
+      holder.speaker = v;
+      if (holder.portrait && !holder.portrait.startsWith(v + ".")) {
+        delete holder.portrait;
+        delete holder.portraitMode;
+      }
+    }, { key });
+  }
+
+  function expressionOf(cue) {
+    const dot = cue.indexOf(".");
+    return dot > 0 ? cue.slice(dot + 1) : cue;
+  }
+
+  // The portrait of a line: its speaker's expressions.
+  function portraitButton(holder, speaker) {
+    const c = data.characters.get(speaker);
+    if (!holder.portrait && !c?.hasPortrait) return null;
+    if (translating) return holder.portrait ? h("span.expr", "🙂 ", expressionOf(holder.portrait)) : null;
+    return h(`button.mini${holder.portrait ? "" : ".faint"}`, { type: "button", title: "Portrait", onclick: (e) => pickPortrait(e.currentTarget, holder, speaker) },
+      "🙂 ", holder.portrait ? (holder.portrait.startsWith(speaker + ".") ? expressionOf(holder.portrait) : holder.portrait) : "portrait");
+  }
+
+  function modeButton(holder) {
+    if (!holder.portrait && !holder.portraitMode) return null;
+    const mode = holder.portraitMode && holder.portraitMode !== "None" ? holder.portraitMode : null;
+    if (translating) return mode ? h("span.mode", mode) : null;
+    return h(`button.mini${mode ? "" : ".faint"}`, { type: "button", title: "How the portrait appears", onclick: (e) => pickMode(e.currentTarget, holder) }, "↔ ", mode ?? "appears");
+  }
+
+  async function pickPortrait(anchor, holder, speaker) {
+    let who = speaker && data.characters.get(speaker)?.hasPortrait ? speaker : null;
+    if (!who) {
+      who = await pick(anchor, { title: "Whose portrait", items: characterItems().filter((it) => data.characters.get(it.value).hasPortrait) });
+      if (!who) return;
+    }
+    const c = data.characters.get(who);
+    const expressions = [...new Set([c.defaultExpression, ...(c.expressions ?? []).map((e) => e.id)].filter(Boolean))];
+    const v = await pick(anchor, {
+      title: `${displayName(who)}: expression`,
+      items: [...expressions.map((e) => ({ value: `${who}.${e}`, label: e, icon: "🙂", hint: e === c.defaultExpression ? "default" : "" })), { value: "", label: "No portrait", icon: "✕" }],
+      current: holder.portrait ?? "",
+    });
+    if (v === undefined) return;
+    edit(() => {
+      if (v) holder.portrait = v;
+      else {
+        delete holder.portrait;
+        delete holder.portraitMode;
+      }
+    });
+  }
+
+  async function pickMode(anchor, holder) {
+    const v = await pick(anchor, {
+      title: "How the portrait appears",
+      items: [{ value: "None", label: "As it is", hint: "No animation", icon: "·" }, ...PORTRAIT_MODES.map(([value, hint]) => ({ value, label: value, hint, icon: "↔" }))],
+      current: holder.portraitMode ?? "None",
+    });
+    if (v === undefined) return;
+    edit(() => {
+      if (v === "None") delete holder.portraitMode;
+      else holder.portraitMode = v;
+    });
+  }
+
+  // ---- Signals, flags, sounds -------------------------------------------------------------
+
+  const formatSignal = (s) => [s.name, ...s.args].join("_");
+  function setSignals(holder, signals) {
+    const v = signals.map(formatSignal).join("%");
+    if (v) holder.signal = v;
+    else delete holder.signal;
+  }
+
+  function flagLabel(flag) {
+    const dot = flag.indexOf(".");
+    return dot > 0 ? h("span", flag.slice(0, dot), " ", h("span.arg", flag.slice(dot + 1))) : flag;
+  }
+
+  // The chips under a line, option or header. withPortrait: actions and headers pick a portrait here too.
+  function chips(holder, withPortrait = false) {
+    const out = [];
+    const signals = parseSignals(holder.signal, data.signals);
+    signals.forEach((s, k) => out.push(h(`button.chip.signal${s.spec ? "" : ".unknown"}`, {
+      type: "button", title: s.spec?.description ?? "Not a declared signal", disabled: translating,
+      onclick: (e) => {
+        const anchor = e.currentTarget;
+        menu(anchor, [
+          { icon: "✎", label: "Change…", run: async () => {
+            const changed = await chooseSignal(anchor, s);
+            if (changed) edit(() => setSignals(holder, signals.map((x, j) => (j === k ? changed : x))));
+          } },
+          k > 0 ? { icon: "←", label: "Run earlier", run: () => edit(() => setSignals(holder, signals.map((x, j) => (j === k - 1 ? signals[k] : j === k ? signals[k - 1] : x)))) } : null,
+          { icon: "🗑", label: "Remove", danger: true, run: () => edit(() => setSignals(holder, signals.filter((_, j) => j !== k))) },
+        ], s.spec?.description);
+      },
+    }, "⚡ ", s.name, s.args.map((a, j) => h("span.arg", { title: s.spec?.args?.[j]?.name ?? "" }, a)))));
+
+    if (holder.flag) out.push(h("button.chip.flag", {
+      type: "button", title: "Sets this flag or state", disabled: translating,
+      onclick: (e) => {
+        const anchor = e.currentTarget;
+        menu(anchor, [
+          { icon: "✎", label: "Change…", run: async () => { const v = await pickFlag(anchor, holder.flag); if (v) edit(() => { holder.flag = v; }); } },
+          { icon: "🗑", label: "Remove", danger: true, run: () => edit(() => { delete holder.flag; }) },
+        ]);
+      },
+    }, "⚑ ", flagLabel(holder.flag)));
+
+    if (holder.sfx) out.push(h("button.chip.sfx", {
+      type: "button", title: "Plays a sound", disabled: translating,
+      onclick: (e) => {
+        const anchor = e.currentTarget;
+        menu(anchor, [
+          { icon: "✎", label: "Change…", run: async () => { const v = await pickSound(anchor, holder.sfx); if (v) edit(() => { holder.sfx = v; }); } },
+          { icon: "🗑", label: "Remove", danger: true, run: () => edit(() => { delete holder.sfx; }) },
+        ]);
+      },
+    }, "♪ ", holder.sfx));
+
+    if (withPortrait && holder.portrait) {
+      out.push(h("button.chip", { type: "button", disabled: translating, title: "Portrait", onclick: (e) => pickPortrait(e.currentTarget, holder, holder.portrait.split(".")[0]) }, "🙂 ", holder.portrait));
+      out.push(modeButton(holder));
+    }
+
+    if (!translating) {
+      out.push(h("button.chip.chip-add", { type: "button", title: "Add a signal, flag or sound", onclick: (e) => {
+        const anchor = e.currentTarget;
+        menu(anchor, [
+          { icon: "⚡", label: "Signal…", hint: "Tells the game to do something", run: async () => {
+            const s = await chooseSignal(anchor);
+            if (s) edit(() => setSignals(holder, [...signals, s]));
+          } },
+          { icon: "⚑", label: "Set a flag or state…", hint: holder.flag ? "Already sets one (one per line)" : "", disabled: !!holder.flag, run: async () => {
+            const v = await pickFlag(anchor);
+            if (v) edit(() => { holder.flag = v; });
+          } },
+          { icon: "♪", label: "Play a sound…", hint: holder.sfx ? "Already plays one" : "", disabled: !!holder.sfx, run: async () => {
+            const v = await pickSound(anchor);
+            if (v) edit(() => { holder.sfx = v; });
+          } },
+          withPortrait && !holder.portrait ? { icon: "🙂", label: "Show a portrait…", run: () => pickPortrait(anchor, holder, null) } : null,
+        ]);
+      } }, "＋"));
+    }
+    return out.length ? h("div.chips", out) : null;
+  }
+
+  const sourceGroup = (source) => (source === "MiniGame" ? "Mini games" : (source ?? "Other").replace(/(Dialogue)?Commands$/, "") || "Other");
+
+  async function chooseSignal(anchor, current) {
+    const items = [...data.signals.values()]
+      .map((s) => ({ value: s.name, label: s.name, hint: (s.description ?? "") + (s.args?.length ? `  (${s.args.map((a) => a.name).join(", ")})` : ""), group: sourceGroup(s.source), icon: "⚡" }))
+      .sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label));
+    const name = await pick(anchor, { title: "Signal", items, current: current?.name, search: true });
+    if (!name) return null;
+    const spec = data.signals.get(name);
+    const args = [];
+    for (const [i, arg] of (spec.args ?? []).entries()) {
+      const v = await chooseArg(anchor, arg, current?.name === name ? current.args[i] : undefined, `${name}: ${arg.name}`);
+      if (v == null) return null;
+      args.push(v);
+    }
+    return { name, args, spec };
+  }
+
+  async function chooseArg(anchor, arg, current, title = arg.name) {
+    const fromList = (values, icon) => pick(anchor, { title, items: values.map((v) => ({ value: v, label: v, icon })), current, search: true });
+    if (arg.values?.length) return fromList(arg.values, "•");
+    switch (arg.kind) {
+      case "Location": return fromList((data.project.locations ?? []).map((l) => l.id), "📍");
+      case "Sound": return fromList(data.project.sounds ?? [], "♪");
+      case "Sprite": return fromList(data.project.sprites ?? [], "🖼");
+      case "Conversation": {
+        const prefix = arg.prefix ?? "";
+        const names = data.conversations.map((c) => c.data.name).filter((n) => n.startsWith(prefix)).sort();
+        return pick(anchor, { title, items: names.map((n) => ({ value: n.slice(prefix.length), label: n, icon: "💬" })), current, search: true });
+      }
+      case "Number":
+      case "WholeNumber": {
+        const re = arg.kind === "Number" ? /^-?\d+(\.\d+)?$/ : /^-?\d+$/;
+        return pick(anchor, { title: `${title} (${arg.kind === "Number" ? "a number" : "a whole number"})`, items: [], current, custom: (t) => (re.test(t) ? t : undefined), placeholder: "Type a number, then Enter", emptyText: "Type a number, then Enter." });
+      }
+      default:
+        return pick(anchor, { title, items: [], current, custom: (t) => (/[_%]/.test(t) ? undefined : t), placeholder: "Type, then Enter", emptyText: "Type, then Enter." });
+    }
+  }
+
+  function flagItems() {
+    const items = data.project.flags.map((f) => ({ value: f.name, label: f.name, hint: f.note || "", group: "Flags", icon: "⚑" }));
+    for (const s of data.project.states) for (const v of s.values) items.push({ value: `${s.category}.${v}`, label: `${s.category} → ${v}`, hint: s.note || "", group: "States", icon: "◆" });
+    return items;
+  }
+
+  const pickFlag = (anchor, current) => pick(anchor, { title: "Flag or state", items: flagItems(), current, search: true });
+  const pickSound = (anchor, current) => pick(anchor, { title: "Sound", items: (data.project.sounds ?? []).map((s) => ({ value: s, label: s, icon: "♪" })), current, search: true });
+
+  // ---- Actions ----------------------------------------------------------------------------
+
+  function actionCard(n, nodes, i) {
+    const el = h(`div.action.edit${translating ? ".faint" : ""}`, { dataset: { line: n.lineId } },
+      h("span.action-icon", { title: "An action: no text box" }, "⚙"),
+      chips(n, true) ?? h("span.dim", "(nothing)"),
+      n.end ? h("span.end-badge", "■ ends here") : null,
+      translating ? null : moreButton((e) => nodeMenu(e.currentTarget, n, nodes, i)));
+    return mark(el, n.lineId);
+  }
+
+  // ---- Choices and conditions -------------------------------------------------------------
+
+  const branchColor = (value) => ({ "--h": branchHue(value) });
+
+  function groupEl(n, nodes, i) {
+    const isChoice = n.kind === "choice";
+    n.header ??= {};
+    n.options ??= [];
+    const headRow = h("div.group-head",
       h("span.group-icon", isChoice ? "⑂" : "?"),
-      isChoice ? "The player chooses" : "The game checks",
-      chips(header, ctx)),
-    h("div.branches", (n.options ?? []).map((o) => h("div.branch", { style: branchColor(o.value) },
-      h("div.branch-head",
-        isChoice
-          ? h("span.option", renderText(localized(o.text, ctx).value))
-          : h("span.condition", { title: o.when }, describeCondition(o.when)),
-        chips(o, ctx)),
-      h("div.branch-body", o.body?.length ? nodes(o.body, ctx) : h("p.dim.empty", "Nothing more on this branch"))))),
-    h("div.join", "↓ continues"),
-  );
-}
+      h("span", isChoice ? "The player chooses" : "The game checks these in order and plays the first that's true"),
+      chips(n.header, true),
+      translating ? null : moreButton((e) => nodeMenu(e.currentTarget, n, nodes, i)));
+    mark(headRow, n.lineId);
+    return h(`div.group.${isChoice ? "choice" : "condition"}`, { dataset: { line: n.lineId } },
+      n.header.text ? lineCard(n.header, { key: `h${n.lineId}`, header: true }) : null,
+      headRow,
+      h("div.branches",
+        n.options.map((o, k) => optionColumn(n, o, k, isChoice)),
+        translating ? null : h("button.branch-add", { type: "button", onclick: () => addOption(n) }, isChoice ? "＋ Option" : "＋ Branch")),
+      h("div.join", "↓ then the conversation continues here"));
+  }
 
-function branchOn(n, ctx) {
-  return h("div.group.branch-on",
-    h("div.group-head", h("span.group-icon", "↳"), "Depends on the branch chosen earlier"),
-    h("div.branches", (n.cases ?? []).map((c) => h("div.branch", { style: branchColor(c.value) },
-      h("div.branch-head", h("span.condition", `Branch ${c.value}`)),
-      h("div.branch-body", nodes(c.body, ctx))))),
-    h("div.join", "↓ continues"),
-  );
+  function optionColumn(n, o, k, isChoice) {
+    const headBits = isChoice
+      ? h("div.option-edit",
+          h("span.option-num", k + 1),
+          h("div.option-field", sourceRef(o), textField(o.lineId, o, "What the player picks…", null)),
+          o.speaker ? h("span.said-by", { title: "Shown in the log as said by" }, displayName(o.speaker)) : null)
+      : h("button.condition-btn", { type: "button", disabled: translating, title: o.when ?? "", onclick: () => editCondition(n, o, k) },
+          o.when?.trim() ? (o.when.trim() === "else" ? "Otherwise" : "If " + describeCondition(o.when)) : "Pick a condition…");
+    const head = h("div.branch-head",
+      h("div.branch-head-row", headBits, translating ? null : moreButton((e) => optionMenu(e.currentTarget, n, o, k, isChoice))),
+      chips(o));
+    return mark(h("div.branch", { style: branchColor(o.value), dataset: { line: o.lineId } },
+      head,
+      h("div.branch-body", list(o.body ??= [], 1))), o.lineId);
+  }
+
+  function addOption(n) {
+    const isChoice = n.kind === "choice";
+    const value = String(Math.max(0, ...n.options.map((o) => parseInt(o.value, 10) || 0)) + 1);
+    const o = isChoice
+      ? { lineId: session.newLineId(conv.scene), value, text: { [src]: "" }, body: [] }
+      : { lineId: session.newLineId(conv.scene), value, when: "", body: [] };
+    const at = !isChoice && n.options.at(-1)?.when?.trim() === "else" ? n.options.length - 1 : n.options.length;
+    edit(() => n.options.splice(at, 0, o), isChoice
+      ? { key: o.lineId, at: "start" }
+      : { key: o.lineId, then: (el) => el?.querySelector(".condition-btn")?.click() });
+  }
+
+  function optionMenu(anchor, n, o, k, isChoice) {
+    const swap = (d) => edit(() => n.options.splice(k + d, 0, ...n.options.splice(k, 1)));
+    return menu(anchor, [
+      { icon: "←", label: "Move left", disabled: k === 0, run: () => swap(-1) },
+      { icon: "→", label: "Move right", disabled: k === n.options.length - 1, run: () => swap(1) },
+      isChoice ? { icon: "👤", label: o.speaker ? `Said by ${displayName(o.speaker)}…` : "Who says it…", hint: "Shown in the log", run: async () => {
+        const v = await pick(anchor, { title: "In the log, the option is said by", items: [{ value: "", label: "Nobody", icon: avatar("") }, ...characterItems()], current: o.speaker ?? "" });
+        if (v !== undefined) edit(() => { if (v) o.speaker = v; else delete o.speaker; });
+      } } : null,
+      { icon: "🗑", label: isChoice ? "Delete option" : "Delete branch", danger: true, disabled: n.options.length <= 1, run: async () => {
+        const inside = o.body?.length ?? 0;
+        if (inside && !(await confirm("Delete", `This also deletes the ${inside} line${inside === 1 ? "" : "s"} in it. (You can undo it.)`, "Delete", true))) return;
+        edit(() => n.options.splice(k, 1));
+      } },
+    ]);
+  }
+
+  async function editCondition(n, o, k) {
+    const v = await conditionDialog(o.when, k === n.options.length - 1);
+    if (v != null && v !== o.when) edit(() => { o.when = v; });
+  }
+
+  // A condition built from rows: [is / is not] [flag or state], all or any of them; or "Otherwise".
+  function conditionDialog(when, isLast) {
+    return new Promise((resolve) => {
+      const c = (when ?? "").trim();
+      const mixed = c.includes("|") && c.includes("%");
+      let otherwise = c === "else";
+      let any = c.includes("|");
+      const rows = !c || otherwise || mixed ? [] : c.split(any ? "|" : "%").map((p) => {
+        const t = p.trim();
+        return t.startsWith("!") ? { not: true, value: t.slice(1).trim() } : { not: false, value: t };
+      });
+      if (!rows.length) rows.push({ not: false, value: "" });
+      let raw = mixed ? c : null;
+
+      const error = h("p.bad.small");
+      const body = h("div.cond");
+      const draw = () => {
+        body.replaceChildren(
+          h("label.radio", h("input", { type: "radio", name: "cmode", checked: !otherwise, onchange: () => { otherwise = false; draw(); } }), " When…"),
+          otherwise ? null : raw != null
+            ? h("div.cond-raw", h("p.hint", "This condition mixes “all” and “any”; edit it as text: ! = not, % = and, | = or."),
+                h("input.input", { value: raw, oninput: (e) => (raw = e.target.value) }))
+            : h("div.cond-rows",
+                rows.length > 1 ? h("div.cond-match", "Play this branch when ",
+                  h("select.input", { onchange: (e) => (any = e.target.value === "any") },
+                    h("option", { value: "all", selected: !any }, "all of these are true"),
+                    h("option", { value: "any", selected: any }, "any of these is true"))) : null,
+                rows.map((r, i) => h("div.cond-row",
+                  h("select.input", { onchange: (e) => (r.not = e.target.value === "not") },
+                    h("option", { value: "is", selected: !r.not }, "is"), h("option", { value: "not", selected: r.not }, "is not")),
+                  h(`button.btn.cond-value${r.value ? "" : ".faint"}`, { type: "button", onclick: async (e) => {
+                    const v = await pickFlag(e.currentTarget, r.value);
+                    if (v) { r.value = v; draw(); }
+                  } }, r.value ? flagLabel(r.value) : "Pick a flag or state…"),
+                  rows.length > 1 ? h("button.mini", { type: "button", title: "Remove", onclick: () => { rows.splice(i, 1); draw(); } }, "✕") : null)),
+                h("button.btn.small-btn", { type: "button", onclick: () => { rows.push({ not: false, value: "" }); draw(); } }, "＋ Another")),
+          h("label.radio", h("input", { type: "radio", name: "cmode", checked: otherwise, onchange: () => { otherwise = true; draw(); } }),
+            " Otherwise", h("span.hint", isLast ? " (when no branch before this one played)" : " (should be the last branch)")),
+          error);
+      };
+      const finish = (v) => {
+        d.close();
+        d.remove();
+        resolve(v);
+      };
+      const save = () => {
+        if (otherwise) return finish("else");
+        if (raw != null) return finish(raw.trim());
+        const filled = rows.filter((r) => r.value);
+        if (!filled.length) {
+          error.textContent = "Pick a flag or state, or choose Otherwise.";
+          return;
+        }
+        finish(filled.map((r) => (r.not ? "!" : "") + r.value).join(any ? "|" : "%"));
+      };
+      const d = h("dialog.modal", h("h2", "Condition"), body,
+        h("div.modal-actions", h("button.btn", { type: "button", onclick: () => finish(null) }, "Cancel"), h("button.btn.primary", { type: "button", onclick: save }, "OK")));
+      d.addEventListener("cancel", (e) => { e.preventDefault(); finish(null); });
+      draw();
+      document.body.append(d);
+      d.showModal();
+    });
+  }
+
+  // ---- Lines that depend on an earlier branch ---------------------------------------------
+
+  function branchOnEl(n, nodes, i) {
+    return h("div.group.branch-on",
+      h("div.group-head", h("span.group-icon", "↳"), h("span", "Depends on the option or branch picked earlier"),
+        translating ? null : moreButton((e) => nodeMenu(e.currentTarget, n, nodes, i))),
+      h("div.branches", (n.cases ?? []).map((c) => h("div.branch", { style: branchColor(c.value) },
+        h("div.branch-head", h("span.condition", `If ${c.value} was picked`)),
+        h("div.branch-body", list(c.body ??= [], 1))))),
+      h("div.join", "↓ then the conversation continues here"));
+  }
+
+  // a new conversation: start writing straight away
+  const first = conv.body[0];
+  if (!translating && conv.body.length === 1 && first?.kind === "line" && !first.text?.[src]) focusAfter = { key: first.lineId };
+  render();
 }

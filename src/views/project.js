@@ -2,11 +2,30 @@
 import { h, $, fail, setCrumbs } from "../dom.js";
 import * as google from "../google.js";
 import { loadProject, indexProject, SAMPLE } from "../project.js";
+import { createSession } from "../session.js";
+import { newConversation } from "../conversations.js";
 import { conversationView } from "./conversation.js";
 import { contentView } from "./content.js";
 
 const LOCALE_KEY = "gpsw.locale";
-let current = null; // { folderId, data }
+let current = null; // { folderId, data, session }
+
+const SYNC_LABELS = {
+  saved: "Saved", pending: "Unsaved changes", saving: "Saving…", offline: "Offline: saves when back online",
+  error: "Not saved", sample: "Sample: changes aren't saved",
+};
+
+function showSync(session) {
+  const pill = $("#sync");
+  pill.hidden = false;
+  const draw = (state, error) => {
+    pill.dataset.state = state;
+    pill.querySelector(".label").textContent = SYNC_LABELS[state] ?? state;
+    pill.title = error || "";
+  };
+  draw(session.state, session.error);
+  return draw;
+}
 
 export const SECTIONS = [
   ["conversations", "Conversations"],
@@ -34,8 +53,15 @@ export function projectView(root, { folderId, section = "conversations", item })
   const progress = h("p.muted", "Opening…");
   root.append(h("section.card.narrow", progress));
   loadProject(folderId, (done, total) => (progress.textContent = `Opening… ${done} / ${total} conversations`))
-    .then((loaded) => {
-      current = { folderId, data: indexProject(loaded) };
+    .then(async (loaded) => {
+      if (current?.session && current.session.pending) await current.session.flush().catch(() => {});
+      const data = indexProject(loaded);
+      const session = createSession(data);
+      current = { folderId, data, session };
+      session.onState((state, error) => {
+        if (current?.session === session && !$("#sync").hidden) showSync(session);
+      });
+      await session.restoreDrafts();
       root.replaceChildren();
       render(root, current.data, section, item);
     }, (e) => {
@@ -49,8 +75,9 @@ function render(root, data, section, item) {
   setCrumbs(h("a", { href: base }, data.folder.name), data.offline ? h("span.warn", " offline copy") : null);
 
   const locale = localStorage.getItem(LOCALE_KEY) || data.project.sourceLocale;
+  showSync(current.session);
   const ctx = {
-    data, base, section, item,
+    data, base, section, item, session: current.session,
     locale: data.project.locales.some((l) => l.code === locale) ? locale : data.project.sourceLocale,
     setLocale(code) {
       localStorage.setItem(LOCALE_KEY, code);
@@ -101,7 +128,9 @@ function navigator(ctx) {
     }
   });
 
-  nav.append(h("div.side-head", "Conversations"), filter, tree);
+  const openScene = data.conversations.find((c) => c.file.name === item)?.data.scene;
+  nav.append(h("div.side-head", "Conversations",
+    h("button.mini.new-conv", { type: "button", title: "New conversation", onclick: () => newConversation(ctx, openScene) }, "＋ New")), filter, tree);
   // show the open conversation in the list without scrolling the page
   requestAnimationFrame(() => {
     const active = $(".conv-link.active");

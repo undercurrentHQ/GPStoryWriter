@@ -1,0 +1,197 @@
+// Checks a conversation while you write: names that don't exist in the game, signals with the wrong arguments,
+// empty lines and choices, conditions that can't be met. Unity's Content Check still runs after every sync; this
+// catches the same mistakes before they leave the browser.
+import { parseSignals } from "./project.js";
+import { toAtoms } from "./richtext.js";
+
+export function lintIndex(data) {
+  const p = data.project;
+  const states = new Map(p.states.map((s) => [s.category, new Set(s.values)]));
+  const lineIds = new Map();   // scene → lineId → [conversation names]
+  for (const c of data.conversations) {
+    const ids = lineIds.get(c.data.scene) ?? lineIds.set(c.data.scene, new Map()).get(c.data.scene);
+    walk(c.data.body, (n) => {
+      if (n.lineId == null) return;
+      (ids.get(n.lineId) ?? ids.set(n.lineId, []).get(n.lineId)).push(c.data.name);
+    });
+  }
+  return {
+    p,
+    characters: data.characters,
+    signals: data.signals,
+    inline: new Map((p.inlineCommands ?? []).map((c) => [c.name, c])),
+    flags: new Set(p.flags.map((f) => f.name)),
+    items: new Set((p.items ?? []).map((i) => i.id)),
+    states,
+    sounds: new Set(p.sounds ?? []),
+    sprites: new Set(p.sprites ?? []),
+    locations: new Set((p.locations ?? []).map((l) => l.id)),
+    conversations: new Set(data.conversations.map((c) => c.data.name)),
+    lineIds,
+  };
+}
+
+// Every node, option and case, depth first. fn(node, parentOption|null).
+export function walk(list, fn, parent = null) {
+  for (const n of list ?? []) {
+    fn(n, parent);
+    for (const o of n.options ?? []) {
+      fn(o, n);
+      walk(o.body, fn, o);
+    }
+    for (const c of n.cases ?? []) walk(c.body, fn, c);
+  }
+}
+
+// → [{ lineId, level: "error" | "warn", message }]
+export function lintConversation(conv, ix) {
+  const out = [];
+  const src = ix.p.sourceLocale;
+  const add = (node, level, message) => out.push({ lineId: node?.lineId ?? null, level, message });
+  const ids = ix.lineIds.get(conv.scene);
+
+  const nodes = (list, depth) => {
+    for (const n of list ?? []) {
+      if (n.lineId != null && (ids?.get(n.lineId)?.length ?? 0) > 1) add(n, "error", `LineId ${n.lineId} is used twice in this scene (${ids.get(n.lineId).join(", ")}).`);
+      switch (n.kind) {
+        case "line":
+          speaker(n, n.speaker);
+          portrait(n, n);
+          if (n.variable == null) text(n, n.text, "This line has no text.");
+          extras(n, n);
+          break;
+        case "action":
+          portrait(n, n);
+          extras(n, n);
+          if (!n.signal && !n.flag && !n.sfx && !n.portrait && n !== conv.body.at(-1)) add(n, "warn", "This action does nothing: give it a signal, a flag or a sound.");
+          break;
+        case "choice":
+        case "condition": {
+          const isChoice = n.kind === "choice";
+          if (depth > 0) add(n, "error", `A ${isChoice ? "choice" : "condition"} inside a branch can't play yet (nested choices come in a later version).`);
+          const header = n.header ?? {};
+          if (header.text) {
+            speaker(n, header.speaker ?? "");
+            text(n, header.text, "");
+          }
+          portrait(n, header);
+          extras(n, header);
+          const options = n.options ?? [];
+          if (options.length < (isChoice ? 2 : 1)) add(n, "warn", isChoice ? "A choice needs at least two options." : "A condition needs at least one branch.");
+          const values = new Set();
+          options.forEach((o, i) => {
+            if (values.has(o.value)) add(o, "error", `Two branches have the value ${o.value}.`);
+            values.add(o.value);
+            if (isChoice) {
+              text(o, o.text, `Option ${i + 1} has no label.`);
+              if (o.speaker) speaker(o, o.speaker);
+            } else {
+              condition(o, o.when, i === options.length - 1);
+            }
+            extras(o, o);
+            nodes(o.body, depth + 1);
+          });
+          break;
+        }
+        case "branchOn":
+          if (depth > 0) add(n, "error", "Lines that depend on an earlier branch can't sit inside another branch.");
+          for (const c of n.cases ?? []) nodes(c.body, depth + 1);
+          break;
+        default:
+          add(n, "error", `Unknown kind of node: ${n.kind}`);
+      }
+    }
+  };
+
+  function speaker(node, id) {
+    if (id && !ix.characters.has(id)) add(node, "error", `No character called ${id}.`);
+  }
+
+  function portrait(node, holder) {
+    const cue = holder.portrait;
+    if (!cue) return;
+    const dot = cue.indexOf(".");
+    const who = dot > 0 ? cue.slice(0, dot) : cue;
+    const expr = dot > 0 ? cue.slice(dot + 1) : "";
+    const c = ix.characters.get(who);
+    if (!c) return add(node, "error", `Portrait: no character called ${who}.`);
+    if (!c.hasPortrait) return add(node, "warn", `${who} has no portrait.`);
+    const known = new Set([c.defaultExpression, ...(c.expressions ?? []).map((e) => e.id)]);
+    if (expr && !known.has(expr)) add(node, "error", `${who} has no expression called ${expr}.`);
+  }
+
+  function text(node, value, emptyMessage) {
+    const source = value?.[src] ?? "";
+    if (!source.trim() && emptyMessage) add(node, "warn", emptyMessage);
+    for (const a of toAtoms(source)) {
+      if (!a.cmd) continue;
+      const spec = ix.inline.get(a.cmd);
+      if (!spec) add(node, "error", `Unknown text command “${a.cmd}”.`);
+      else if (spec.args?.[0]) {
+        const problem = argProblem(spec.args[0], a.param ?? "");
+        if (problem) add(node, "error", `${a.cmd}: ${problem}`);
+      }
+    }
+  }
+
+  function extras(node, holder) {
+    for (const s of parseSignals(holder.signal, ix.signals)) {
+      if (!s.spec) {
+        add(node, "error", `No signal called ${s.name}.`);
+        continue;
+      }
+      const want = s.spec.args?.length ?? 0;
+      if (s.args.length !== want) {
+        add(node, "error", `${s.name} takes ${want} argument${want === 1 ? "" : "s"}, not ${s.args.length}.`);
+        continue;
+      }
+      s.spec.args?.forEach((arg, i) => {
+        const problem = argProblem(arg, s.args[i]);
+        if (problem) add(node, "error", `${s.name}: ${problem}`);
+      });
+    }
+    if (holder.flag && !knownFlag(holder.flag)) add(node, "error", `No flag or state called ${holder.flag}.`);
+    if (holder.sfx && !ix.sounds.has(holder.sfx)) add(node, "warn", `No sound called ${holder.sfx} in the Sound Library.`);
+  }
+
+  function condition(node, when, last) {
+    const c = (when ?? "").trim();
+    if (!c) return add(node, "error", "This branch has no condition yet.");
+    if (c === "else") {
+      if (!last) add(node, "warn", "“Otherwise” is not the last branch: the branches after it never play.");
+      return;
+    }
+    for (const part of c.split(/[|%]/)) {
+      const name = part.trim().replace(/^!/, "").trim();
+      if (name && !knownFlag(name)) add(node, "error", `The condition uses ${name}, which is not a flag or state.`);
+    }
+  }
+
+  function knownFlag(name) {
+    if (ix.flags.has(name)) return true;
+    const dot = name.indexOf(".");
+    if (dot > 0) return ix.states.get(name.slice(0, dot))?.has(name.slice(dot + 1)) ?? false;
+    if (name.endsWith("_Got")) return ix.items.has(name.slice(0, -4));
+    return false;
+  }
+
+  function argProblem(arg, value) {
+    const v = value ?? "";
+    if (arg.values?.length && !arg.allowList && !arg.values.includes(v)) return `“${v}” is not one of ${arg.values.join(", ")}.`;
+    switch (arg.kind) {
+      case "Number": return /^-?\d+(\.\d+)?$/.test(v) ? "" : `${arg.name} should be a number, not “${v}”.`;
+      case "WholeNumber": return /^-?\d+$/.test(v) ? "" : `${arg.name} should be a whole number, not “${v}”.`;
+      case "Location": return ix.locations.has(v) ? "" : `no location called ${v}.`;
+      case "Conversation": return ix.conversations.has((arg.prefix ?? "") + v) ? "" : `no conversation called ${(arg.prefix ?? "") + v}.`;
+      case "Sound": return ix.sounds.has(v) ? "" : `no sound called ${v}.`;
+      case "Sprite": {
+        const missing = (arg.allowList ? v.split("&") : [v]).filter((s) => !ix.sprites.has(s));
+        return missing.length ? `no picture called ${missing.join(", ")}.` : "";
+      }
+      default: return "";
+    }
+  }
+
+  nodes(conv.body, 0);
+  return out;
+}

@@ -82,7 +82,7 @@ function overview(root, ctx) {
         h("span.bar", h("span", { style: { width: pct + "%" } })),
         h("span.dim", `${done} / ${u.lines}`));
     })),
-    h("p.hint", "Pick a conversation on the left to read it."),
+    h("p.hint", "Pick a conversation on the left to write in it, or make one with ＋ New."),
   );
 }
 

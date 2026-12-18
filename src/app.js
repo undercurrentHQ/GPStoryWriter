@@ -11,6 +11,8 @@ function route() {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
   view.replaceChildren();
   $("#crumbs").replaceChildren();
+  $("#sync").hidden = true;
+  document.querySelector(".popover")?.remove();
   try {
     if (parts[0] === "p" && parts[1]) projectView(view, { folderId: parts[1], section: parts[2], item: parts[3] });
     else homeView(view);
