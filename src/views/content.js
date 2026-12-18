@@ -7,6 +7,8 @@ import { parseSignals } from "../project.js";
 import { pick, menu, ask, confirm } from "../pickers.js";
 import { renameNames, portraitUses } from "../rename.js";
 import { localePicker, SECTIONS } from "./project.js";
+import { imageSlot, portraitDialog, portraitPreview, layersOf, soundButton, chooseFile } from "./media-ui.js";
+import { importMedia, uploadMedia } from "../media.js";
 
 const ID = /^[A-Za-z][A-Za-z0-9]*$/;
 const FLAG = /^[A-Za-z][A-Za-z0-9_]*$/;
@@ -16,7 +18,7 @@ const ARG_KINDS = [
 ];
 
 export function contentView(root, ctx) {
-  const pages = { conversations: overview, story, characters, locations, items, flags, signals, text: uiText };
+  const pages = { conversations: overview, story, characters, locations, items, flags, signals, sounds, text: uiText };
   const title = SECTIONS.find(([id]) => id === ctx.section)?.[1] ?? "Overview";
   const draw = () => {
     const scroll = document.scrollingElement.scrollTop;
@@ -152,7 +154,33 @@ function overview(root, ctx) {
         h("span.dim", `${done} / ${u.lines}`));
     })),
     h("p.hint", "Pick a conversation on the left to write in it, or make one with ＋ New."),
+    mediaImport(ctx),
   );
+}
+
+// Pictures and sounds that are still only in Unity: Unity's Export Project copies them into StoryWriterExport/media.
+function mediaImport(ctx) {
+  const p = ctx.data.project;
+  const status = h("p.muted");
+  const input = h("input", { type: "file", webkitdirectory: true, style: { display: "none" }, onchange: async () => {
+    status.textContent = "Reading…";
+    try {
+      const n = await importMedia(ctx.data, input.files, (done, total) => (status.textContent = `Uploading ${done} / ${total}…`));
+      projectChanged(ctx);
+      toast(`Added ${n} picture and sound file(s) from Unity.`);
+      ctx.redraw();
+    } catch (e) {
+      status.textContent = "";
+      fail(e);
+    }
+  } });
+  return h("section.card.media-import",
+    h("h2", p.media ? "Pictures and sounds" : "Bring in the pictures and sounds"),
+    h("p", p.media
+      ? "Pictures and sounds live in this game's Drive folder. To add ones made in Unity since, export again and choose the folder: only what's missing is added."
+      : "Portraits, icons, cover pictures and sounds are still only in Unity. In Unity choose Tools › GP Tools › Story Writer › Export Project, then choose its StoryWriterExport folder here. Until then Unity keeps its own pictures."),
+    h("button.btn" + (p.media ? "" : ".primary"), { type: "button", disabled: ctx.data.sample, onclick: () => input.click() }, "Choose the StoryWriterExport folder…"),
+    input, status);
 }
 
 // ---- Story scenes -----------------------------------------------------------------------------
@@ -218,6 +246,7 @@ function story(root, ctx) {
           ]).catch(fail),
         }, "⋯")),
       h("dl.facts.edit",
+        h("dt", "Picture"), h("dd", imageSlot(ctx, { path: s.cover, folder: "media/covers", size: "cover", onChange: (v) => set(s, "cover", v ?? null) })),
         h("dt", "First location"), h("dd", pickerButton(s.firstLocation, "choose…", (a) => pick(a, {
           title: "First location", items: p.locations.map((l) => ({ value: l.id, label: l.id })), current: s.firstLocation,
         }).then((v) => set(s, "firstLocation", v)))),
@@ -284,12 +313,18 @@ function characters(root, ctx) {
   ], `${c.id}.${e.id}`).catch(fail);
 
   root.append(
-    h("p.hint", "Names are written in the language picked above. Portrait pictures are added in Unity for now."),
+    h("p.hint", "Names are written in the language picked above. Click a portrait to set its pictures and watch it blink and talk."),
     h("div.grid", p.characters.map((c) => h("div.card.character",
-      h("span.avatar.big", { style: { "--h": hue(c.id) } }, c.id.slice(0, 1).toUpperCase()),
+      (() => {
+        const e = c.expressions.find((x) => x.id === c.defaultExpression) ?? c.expressions[0];
+        const open = () => portraitDialog(ctx, c, () => projectChanged(ctx)).then(ctx.redraw);
+        if (c.hasPortrait && e?.portrait) return h("button.portrait-btn", { type: "button", title: "Pictures", onclick: open }, portraitPreview(ctx, layersOf(c, e), { size: "thumb" }));
+        return h("button.avatar.big.avatar-btn", { type: "button", title: c.hasPortrait || c.hasChatIcon ? "Pictures" : "", style: { "--h": hue(c.id) }, onclick: () => (c.hasPortrait || c.hasChatIcon ? open() : null) }, c.id.slice(0, 1).toUpperCase());
+      })(),
       h("div.grow",
         h("div.card-head", textField(ctx, c.id, { placeholder: "Name" }), h("span.dim", c.id), h("span.spacer"),
           h("button.mini", { type: "button", title: "More", onclick: (e) => menu(e.currentTarget, [
+            c.hasPortrait || c.hasChatIcon ? { icon: "🖼", label: "Pictures…", run: () => portraitDialog(ctx, c, () => projectChanged(ctx)).then(ctx.redraw) } : null,
             { icon: "🗑", label: "Delete character", danger: true, run: async () => {
               const lines = u.speakers.get(c.id);
               if (lines?.size) return toast(`${c.id} speaks in ${lines.size} conversation(s); change those lines first.`, "bad");
@@ -350,9 +385,10 @@ function items(root, ctx) {
 
   root.append(
     h("h2", "Items"),
-    h("p.hint", "Name and description in the language picked above. Icons are added in Unity for now."),
+    h("p.hint", "Name and description in the language picked above. Click the square to set the icon."),
     h("div.grid", p.items.map((i) => h("div.card.item",
-      h("div.card-head", textField(ctx, i.id, { placeholder: "Name" }), h("span.dim", i.id), h("span.spacer"),
+      h("div.card-head", imageSlot(ctx, { path: i.icon, folder: "media/item-icons", size: "small", onChange: (v) => { if (v) i.icon = v; else delete i.icon; projectChanged(ctx); ctx.redraw(); } }),
+        textField(ctx, i.id, { placeholder: "Name" }), h("span.dim", i.id), h("span.spacer"),
         h("button.mini", { type: "button", title: "More", onclick: (e) => menu(e.currentTarget, [
           { icon: "🗑", label: "Delete item", danger: true, run: async () => {
             const uses = usesOf(u, i.id + "_Got");
@@ -566,6 +602,28 @@ function signals(root, ctx) {
         h("td", h("div.chips", (s.args ?? []).map((a) => h("span.chip", { title: a.values?.length ? a.values.join(", ") : "" }, a.name, h("span.dim", " " + a.kind))))),
         h("td.muted", s.description ?? ""),
         h("td", used(u.signals.get(s.name))))))));
+}
+
+// ---- Sounds ----------------------------------------------------------------------------------------
+
+function sounds(root, ctx) {
+  const p = ctx.data.project;
+  const add = async () => {
+    const file = await chooseFile("audio/wav,audio/x-wav,audio/ogg,audio/mpeg,.wav,.ogg,.mp3");
+    if (!file) return;
+    const stem = file.name.replace(/\.[^.]+$/, "").replace(/[^\w\-.]+/g, "_");
+    if (p.sounds.includes(stem)) throw new Error(`There is already a sound called ${stem}: rename the file first.`);
+    const path = await uploadMedia(ctx.data, "media/sounds", file, stem + file.name.slice(file.name.lastIndexOf(".")));
+    p.sounds.push(path.split("/").pop().replace(/\.[^.]+$/, ""));
+    p.sounds.sort((a, b) => a.localeCompare(b));
+    projectChanged(ctx);
+    ctx.redraw();
+  };
+  root.append(
+    h("div.section-head", h("p.hint", "Sounds for lines (♪) and signals. New ones go to Assets/Sounds/Story Writer in Unity."),
+      h("button.btn.small-btn", { type: "button", onclick: () => add().catch(fail) }, "＋ Sound")),
+    p.media || ctx.data.sample ? null : h("p.hint", "Bring in Unity's sounds from the overview page to play them here."),
+    h("div.sound-list", p.sounds.map((name) => h("div.sound-row", soundButton(ctx, name), h("code", name)))));
 }
 
 // ---- UI text ------------------------------------------------------------------------------------------

@@ -13,6 +13,8 @@ shared with the Unity project's service account as Editor.
   project.json                  content: locales, characters, flags, states, signals, story scenes, locations, items, mini games
   ui-text.json                  UI_Text strings, every locale
   conversations/<scene>_<id>.json   one file per conversation (scene number, conversation id)
+  media/                        pictures and sounds (see Media)
+    portraits/<Character>/  chat-icons/  item-icons/  covers/  sounds/
 ```
 
 A local export from Unity (`Tools > GP Tools > Story Writer > Export Project`) has the same layout, in
@@ -37,7 +39,14 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
       "hasPortrait": true,
       "defaultExpression": "Normal",
       "hasChatIcon": false,
-      "expressions": [ { "id": "Smile", "disableBlinking": false, "disableMouthAnimation": false } ]
+      "expressions": [ {
+          "id": "Smile", "disableBlinking": false, "disableMouthAnimation": false,
+          "portrait": "media/portraits/Coworker/Coworker_Smile.png",
+          "eyesOpen": null, "eyesClosed": null,  // set: this expression's own eyes instead of the character's
+          "mouth": null                          // not empty: its own talking frames
+      } ],
+      "eyesOpen": "media/...", "eyesClosed": "media/...", "mouth": [ "media/...", ... ],   // every expression's
+      "chatIcon": "media/chat-icons/..."
   } ],                                       // display names: ui-text key = character id
 
   "flags":  [ { "name": "Temp_SawNote", "note": "", "builtInCode": false } ],
@@ -62,7 +71,8 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
       "opening": "ConversationName" | null,
       "freeMoveAfterStart": true,
       "openingMiniGame": "MiniGameId" | null,
-      "coverArt": "spriteName" | null          // chapter select picture
+      "coverArt": "spriteName" | null,         // export only: the cover sprite's name
+      "cover": "media/covers/..." | null        // chapter select picture
   } ],
   "demoEndsBefore": "StorySceneId" | null,
 
@@ -73,7 +83,7 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
       "arrivalRules": [ Rule ]
   } ],
 
-  "items": [ { "id": "Phone" } ],            // name / description: ui-text keys "<id>" and "<id>_desc"
+  "items": [ { "id": "Phone", "icon": "media/item-icons/..." } ],            // name / description: ui-text keys "<id>" and "<id>_desc"
 
   "miniGames": [ {
       "id": "Dial", "startSignal": "StartDial", "playerControl": "FreeMove" | "UI" | "Custom",
@@ -81,10 +91,20 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
       "followUps": [ { "storyScene": "Id" | null, "conversation": "Name", "location": "Id" | null } ]
   } ],
 
-  "sounds":  [ "clipName", ... ],            // Sound Library names (Sfx, ambience)
+  "sounds":  [ "clipName", ... ],            // Sound Library names (Sfx, ambience); files: media/sounds/<name>.<ext>
+  "media": true,                             // pictures are in media/ (until then Unity keeps its own sprites)
   "sprites": [ "spriteName", ... ]           // dialogue sprites ([$show:name])
 }
 ```
+
+### Media
+
+A picture is named by its path in the folder. A Unity asset's path is `media/<kind>/<file name>` (kinds: `portraits/<Character>`,
+`chat-icons`, `item-icons`, `covers`, `sounds`), or, for a file the sync imported, its place under `Assets/Story Writer Media/`
+(sounds: `Assets/Sounds/Story Writer/`). Export Project copies Unity's files to those paths; the tool uploads them
+("Bring in the pictures and sounds") and fills in the paths project.json doesn't have yet. A path that names an asset
+Unity has is assigned as it is; any other is imported from the downloaded file. A sound whose name Unity doesn't have
+is imported. Layers (eyes, talking frames) are drawn over the expression picture at the same canvas size.
 
 ### Rule (ConversationRule)
 

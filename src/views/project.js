@@ -35,6 +35,7 @@ export const SECTIONS = [
   ["items", "Items & mini games"],
   ["flags", "Flags & states"],
   ["signals", "Signals"],
+  ["sounds", "Sounds"],
   ["text", "UI text"],
 ];
 

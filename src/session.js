@@ -275,7 +275,7 @@ export function createSession(data) {
   // Drafts saved with version null overwrite; restore the check once written.
   addEventListener("online", () => (state === "offline" ? flush().catch(() => {}) : null));
   addEventListener("beforeunload", (e) => {
-    if (dirty.size || projectDirty || uiTextKeys.size || saving) {
+    if (!sample && (dirty.size || projectDirty || uiTextKeys.size || saving)) {
       flush().catch(() => {});
       e.preventDefault();
     }

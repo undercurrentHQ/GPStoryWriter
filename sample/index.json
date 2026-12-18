@@ -1,1 +1,17 @@
-{ "conversations": [ "1_1.json", "1_2.json" ] }
+{
+ "conversations": [
+  "1_1.json",
+  "1_2.json"
+ ],
+ "media": [
+  "media/covers/Morning.png",
+  "media/item-icons/Key.png",
+  "media/portraits/Mia/Mia_Normal.png",
+  "media/portraits/Mia/Mia_Smile.png",
+  "media/portraits/Mia/Mia_eyes_closed.png",
+  "media/portraits/Mia/Mia_eyes_open.png",
+  "media/portraits/Mia/Mia_mouth1.png",
+  "media/portraits/Mia/Mia_mouth2.png",
+  "media/sounds/DoorOpen.wav"
+ ]
+}

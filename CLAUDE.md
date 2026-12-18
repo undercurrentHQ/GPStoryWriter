@@ -31,7 +31,7 @@ owner. Data lives in Google Drive (one folder per game, format in `FORMAT.md`); 
 3. Nested choices (Unity runtime + map view, condition builder) (done).
 4. Content editors (characters with portrait layers, flags/states, items, sounds, signals with stub generation, story scenes).
    Part 1 done: characters, flags/states (rename updates every use), items, story scenes, signals, UI text.
-   Part 2: uploads (portrait layers with blink/talk preview, item icons, cover art, sounds).
+   Part 2 done: pictures and sounds in media/ (portrait layers with blink/talk preview, item icons, covers, sounds page).
 5. World editors (location map, room editor with hotspots and rules, mini games; Unity generates prefabs).
 6. Localization workspace (grid, outdated tracking, glossary, zh-Hans → zh-Hant, optional AI drafts, UI text).
 7. Preview player, then a playable story in the browser.

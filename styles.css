@@ -453,3 +453,40 @@ button.chip:hover { border-color: var(--accent); }
 .row-del { opacity: 0; margin-left: 4px; }
 tr:hover .row-del { opacity: 1; }
 .item .text-field { margin-top: 4px; }
+
+/* ---- Pictures and sounds ---- */
+.slot-wrap { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; }
+.slot {
+  position: relative; width: 84px; height: 84px; padding: 0; border-radius: 8px; cursor: pointer; overflow: hidden;
+  border: 1px solid var(--line); background: repeating-conic-gradient(#2b2623 0 25%, #332d2a 0 50%) 0 0 / 16px 16px;
+  display: grid; place-items: center; flex: none;
+}
+.slot img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.slot.empty { border-style: dashed; background: var(--panel2); }
+.slot.small { width: 40px; height: 40px; }
+.slot.big { width: 150px; height: 150px; }
+.slot.cover { width: 160px; height: 90px; }
+.slot.drop, .slot:hover { border-color: var(--accent); }
+.slot.busy { opacity: 0.5; }
+.slot-plus { color: var(--accent); font-size: 20px; }
+.slot-label { font-size: 12px; color: var(--muted); }
+.slots { display: flex; flex-wrap: wrap; gap: 10px; }
+.portrait { position: relative; width: 120px; height: 120px; flex: none; background: radial-gradient(circle at 50% 40%, #3a3330, #221e1c); border-radius: 10px; overflow: hidden; }
+.portrait.thumb { width: 64px; height: 64px; }
+.portrait.large { width: 280px; height: 280px; }
+.portrait .layer { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.portrait-btn, .avatar-btn { padding: 0; border: 0; background: none; cursor: pointer; align-self: flex-start; }
+.avatar-btn { border-radius: 50%; color: #fff; font: inherit; font-weight: 700; }
+.portrait-btn:hover .portrait { outline: 2px solid var(--accent); }
+.portrait-editor h3 { font-size: 14px; margin: 14px 0 6px; color: var(--muted); font-weight: 600; }
+.portrait-columns { display: flex; gap: 24px; flex-wrap: wrap; margin-top: 10px; }
+.preview-col { display: flex; flex-direction: column; gap: 8px; }
+.layers-col { flex: 1; min-width: 260px; }
+.expr-tabs .chip.on { border-color: var(--accent); color: var(--accent); }
+.link-btn.small { font-size: 13px; color: var(--accent); margin-top: 6px; }
+.dialog-wide, dialog.modal.wide { width: min(900px, 94vw); }
+.media-import { margin-top: 22px; }
+.media-import h2 { margin-top: 0; }
+.sound-list { display: flex; flex-direction: column; gap: 4px; }
+.sound-row { display: flex; align-items: center; gap: 10px; }
+.mini.play { width: 28px; }
