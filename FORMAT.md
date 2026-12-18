@@ -106,9 +106,9 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
   } ],
 
   "sounds":  [ "clipName", ... ],            // Sound Library names (Sfx, ambience); files: media/sounds/<name>.<ext>
-  "media": true,
+  "media": true,                             // pictures are in media/ (until then Unity keeps its own sprites)
   "glossary": [ { "term": "术语", "text": { "en": "term" }, "note": "" } ],   // translation page: words always translated the same way
-  "translationNotes": { "ja": "..." },      // translation page: style notes per language, sent to Claude with drafts                             // pictures are in media/ (until then Unity keeps its own sprites)
+  "translationNotes": { "ja": "..." },      // translation page: style notes per language, sent to Claude with drafts
   "sprites": [ "spriteName", ... ]           // dialogue sprites ([$show:name])
 }
 ```

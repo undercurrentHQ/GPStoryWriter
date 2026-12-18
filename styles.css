@@ -574,3 +574,44 @@ tr:hover .row-del { opacity: 1; }
 .tr-notes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
 .tr-notes-grid label { display: flex; flex-direction: column; gap: 4px; }
 .tr-notes-grid textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; }
+
+/* Preview player */
+dialog.player { width: min(1280px, 96vw); max-width: none; height: min(820px, 94vh); padding: 0; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); }
+dialog.player::backdrop { background: rgb(0 0 0 / 0.75); }
+.pl-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.pl-head .grow { flex: 1; }
+.pl-field { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 13px; }
+.pl-body { display: grid; grid-template-columns: 1fr 280px; height: calc(100% - 50px); }
+.pl-left { padding: 12px; overflow: auto; }
+.pl-stage { position: relative; aspect-ratio: 16 / 9; width: 100%; background: #111; overflow: hidden; border-radius: 6px; user-select: none; cursor: pointer; container-type: inline-size; }
+.pl-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; }
+.pl-portraits { position: absolute; left: 0; right: 0; bottom: 0; height: 100%; display: flex; justify-content: center; align-items: flex-end; gap: 2%; pointer-events: none; }
+.pl-portraits .portrait { width: 40cqw; height: 40cqw; background: none; border-radius: 0; transition: filter 0.2s; }
+.pl-portraits .portrait .layer { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.pl-portraits .portrait.dim { filter: brightness(0.55); }
+.pl-box { position: absolute; left: 4%; right: 4%; bottom: 4%; min-height: 24%; padding: 1.6cqw 2.2cqw; background: rgb(12 14 20 / 0.86); border: 1px solid rgb(255 255 255 / 0.15); border-radius: 1cqw; font-size: 2.1cqw; line-height: 1.5; }
+.pl-speaker { position: absolute; top: -1.6em; left: 1.5cqw; padding: 0.1em 0.8em; background: var(--accent); color: #0b1220; font-weight: 700; border-radius: 0.4em; font-size: 0.9em; }
+.pl-text { white-space: pre-wrap; }
+.pl-text.untranslated, .pl-choice.untranslated { opacity: 0.6; font-style: italic; }
+.pl-text .color.red { color: #ff7a7a; } .pl-text .color.green { color: #7ddc8f; } .pl-text .color.blue { color: #7ab8ff; }
+.pl-next { position: absolute; right: 1.5cqw; bottom: 0.8cqw; font-size: 0.8em; animation: pl-bob 0.8s infinite alternate; }
+@keyframes pl-bob { to { transform: translateY(0.3em); } }
+.pl-choices { position: absolute; inset: 0 0 34% 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 1.2cqw; pointer-events: none; }
+.pl-choice { pointer-events: auto; min-width: 40%; padding: 0.8cqw 2cqw; font: inherit; font-size: 2cqw; color: var(--text); background: rgb(20 24 34 / 0.92); border: 1px solid rgb(255 255 255 / 0.25); border-radius: 0.8cqw; cursor: pointer; }
+.pl-choice:hover, .pl-choice:focus { border-color: var(--accent); outline: none; }
+.pl-fade { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.4s; }
+.pl-fade.on { opacity: 1; }
+.pl-banner { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center; background: rgb(0 0 0 / 0.55); cursor: default; }
+.pl-banner[hidden] { display: none; }
+.pl-side { border-left: 1px solid var(--line); padding: 10px 12px; overflow: auto; font-size: 13px; }
+.pl-side h3 { margin: 8px 0 6px; font-size: 13px; color: var(--muted); }
+.pl-state details { margin-bottom: 6px; }
+.pl-state summary { cursor: pointer; }
+.pl-flag { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+.pl-log { margin: 0; padding-left: 18px; }
+.pl-log li { margin: 2px 0; }
+.pl-log li.head { list-style: none; margin-left: -18px; color: var(--muted); }
+.pl-log li.pick { color: var(--accent); }
+.pl-log li.signal { color: #d6a43c; }
+.pl-log li.dim { color: var(--muted); }
+.pl-log li.bad { color: var(--bad); }

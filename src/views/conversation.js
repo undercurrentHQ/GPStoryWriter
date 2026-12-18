@@ -4,6 +4,7 @@
 // Writing: Enter starts the next line (the other speaker), Shift+Enter breaks the line, Backspace in an empty line
 // removes it, Alt+↑/↓ moves it, Ctrl+1/2/3 colors the selection red/green/blue, Ctrl+0 makes it plain,
 // Ctrl+Z / Ctrl+Y undo outside a text field.
+import { playConversation } from "./player.js";
 import { h, hue, branchHue, toast } from "../dom.js";
 import { renderText, describeCondition } from "../markup.js";
 import { parseSignals } from "../project.js";
@@ -162,6 +163,7 @@ export function conversationView(root, ctx, fileName) {
           conv.phone ? h("span.badge", "📱 phone chat") : null,
           conv.startsMiniGame ? h("span.badge", "🎮 starts a mini game") : null)),
       h("div.head-actions",
+        button(".primary", "▶ Play", "Play the conversation as the game shows it", () => playConversation(ctx, entry)),
         button(".undo-btn", "↶", "Undo (Ctrl+Z)", undo, !undoStack.length),
         button("", "↷", "Redo (Ctrl+Y)", redo, !redoStack.length),
         button(showMap ? ".on" : "", "Map", "The shape of the conversation: its choices and branches", () => {
@@ -429,6 +431,7 @@ export function conversationView(root, ctx, fileName) {
   function nodeMenu(anchor, n, nodes, i) {
     const isRow = n.kind === "line" || n.kind === "action";
     return menu(anchor, [
+      { icon: "▶", label: "Play from here", run: () => playConversation(ctx, entry, { from: n }) },
       { icon: "↑", label: "Move up", hint: "Alt+↑", disabled: i === 0, run: () => move(nodes, i, -1) },
       { icon: "↓", label: "Move down", hint: "Alt+↓", disabled: i === nodes.length - 1, run: () => move(nodes, i, 1) },
       n.kind === "line" ? { icon: "⧉", label: "Duplicate", run: () => {

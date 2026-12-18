@@ -43,6 +43,10 @@ owner. Data lives in Google Drive (one folder per game, format in `FORMAT.md`); 
    Drive or the repo), 25 rows a request with speaker, two lines before, glossary and per-language style notes; saved with
    a `draft:<hash>` stamp until accepted or edited.
 7. Preview player, then a playable story in the browser.
+   Part 1 done (views/player.js): ▶ Play on a conversation and "Play from here" on a line. Typewriter with markup,
+   portraits (blink/talk), choices, conditions, branchOn, flags/states, Sfx, Go_/GoBlack_/BlackOut_/BlackIn_/Next_ signals
+   (Next_ offers to continue), pretend state panel (kept while the page is open), language and room pickers.
+   Part 2: the whole story (story scenes, rooms with hotspots, arrival rules, mini games skipped).
 8. Retire ContentToolbox, DialogueSheetSync, the Google Sheets and NotionToGoogleSheets.
 
 ## Testing
