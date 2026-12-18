@@ -49,10 +49,12 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
       "chatIcon": "media/chat-icons/..."
   } ],                                       // display names: ui-text key = character id
 
-  "flags":  [ { "name": "Temp_SawNote", "note": "", "builtInCode": false } ],
+  "flags":  [ { "name": "Temp_SawNote", "note": "", "builtInCode": false, "code": true } ],
+  // "code": true on a flag, state, character, story scene, location or mini game ("Used in code"): Unity adds a name
+  // constant for it to the game's [FlagNames] / [StateNames] / [IdNames] class (never removes one).
   "states": [ { "category": "FindSister", "values": ["Yes", "No"], "note": "" } ],
 
-  "signals": [ {                             // declared signals (sheet "Signal" column / action chips)
+  "signals": [ {                             // declared signals (action chips)
       "name": "Go", "description": "...",
       "args": [ { "name": "location", "kind": "Location", "prefix": "", "allowList": false, "values": [] } ],
       "source": "LevelManagerCommands"       // catalog that declares it ("MiniGame" for a mini game's start signal;
@@ -78,6 +80,7 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
 
   "locations": [ {
       "id": "Bedroom", "is2D": true, "prefab": "Assets/.../Bedroom.prefab",
+      "script": true,                          // "Own script": Unity creates <id>Location.cs and adds it to the prefab
       "background": "spriteName" | null,        // export only
       "picture": "media/backgrounds/..." | null, "ambience": "clipName" | null,
       "neighbors": { "left": "Hall", "right": null, "up": null, "down": null },

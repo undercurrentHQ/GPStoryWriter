@@ -6,7 +6,7 @@ import { token, dropToken } from "./google.js";
 const API = "https://www.googleapis.com/drive/v3";
 const UPLOAD = "https://www.googleapis.com/upload/drive/v3";
 export const FOLDER = "application/vnd.google-apps.folder";
-const FIELDS = "id,name,mimeType,md5Checksum,modifiedTime,version,appProperties";
+const FIELDS = "id,name,mimeType,md5Checksum,createdTime,modifiedTime,version,appProperties";
 
 async function call(url, init = {}, retry = true) {
   const r = await fetch(url, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${await token()}` } });
@@ -117,6 +117,13 @@ export async function pool(items, n, fn, onProgress) {
     }
   }));
   return results;
+}
+
+// Moves a file or folder from one folder to another.
+export async function move(fileId, fromId, toId) {
+  return (await call(`${API}/files/${fileId}?addParents=${toId}&removeParents=${fromId}&fields=${FIELDS}`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: "{}",
+  })).json();
 }
 
 // Moves a file to Drive's trash (it can be restored there for 30 days).

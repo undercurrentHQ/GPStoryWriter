@@ -5,6 +5,7 @@
 // removes it, Alt+↑/↓ moves it, Ctrl+1/2/3 colors the selection red/green/blue, Ctrl+0 makes it plain,
 // Ctrl+Z / Ctrl+Y undo outside a text field.
 import { playConversation } from "./player.js";
+import { layersOf, portraitPreview } from "./media-ui.js";
 import { h, hue, branchHue, toast } from "../dom.js";
 import { renderText, describeCondition } from "../markup.js";
 import { parseSignals } from "../project.js";
@@ -32,7 +33,7 @@ export const PORTRAIT_MODES = [
 
 const COLOR_KEYS = { 1: "c1", 2: "c2", 3: "c3", 0: null };
 
-export function conversationView(root, ctx, fileName) {
+export function conversationView(root, ctx, fileName, startLine = null) {
   const entry = ctx.data.conversations.find((c) => c.file.name === fileName);
   if (!entry) {
     root.append(h("p.bad", "No such conversation."));
@@ -130,6 +131,7 @@ export function conversationView(root, ctx, fileName) {
     activeField = null;
     ix = lintIndex(data);
     problems = lintConversation(conv, ix);
+    carried = carriedPortraits(conv.body);
     root.replaceChildren(...[
       head(),
       translating ? h("p.translate-note", `Translating into ${localeName(loc)}. The ${localeName(src)} text is shown above each line; only the text can change here.`) : null,
@@ -599,6 +601,30 @@ export function conversationView(root, ctx, fileName) {
     }, { key });
   }
 
+  // Lines with no cue of their own show what the game carries over: the speaker's last expression in an earlier row
+  // (in the order of the script; branches are not followed, as in the game when it plays straight through).
+  let carried = new Map();
+  function carriedPortraits(body) {
+    const last = new Map();
+    const out = new Map();
+    const cues = (cue, speaker) => (cue ? cue.split("+").filter(Boolean).map((seg) => {
+      const dot = seg.indexOf(".");
+      return dot > 0 ? [seg.slice(0, dot), seg.slice(dot + 1)] : [speaker, seg];
+    }) : []);
+    const visit = (nodes) => {
+      for (const n of nodes ?? []) {
+        const holder = n.kind === "choice" || n.kind === "condition" ? n.header ?? {} : n;
+        const own = cues(holder.portrait, holder.speaker);
+        if (n.kind === "line" && n.speaker && !own.some(([c]) => c === n.speaker) && last.has(n.speaker)) out.set(n, last.get(n.speaker));
+        for (const [c, e] of own) if (c) last.set(c, e);
+        for (const o of n.options ?? []) visit(o.body);
+        for (const c of n.cases ?? []) visit(c.body);
+      }
+    };
+    visit(body);
+    return out;
+  }
+
   function expressionOf(cue) {
     const dot = cue.indexOf(".");
     return dot > 0 ? cue.slice(dot + 1) : cue;
@@ -609,8 +635,11 @@ export function conversationView(root, ctx, fileName) {
     const c = data.characters.get(speaker);
     if (!holder.portrait && !c?.hasPortrait) return null;
     if (translating) return holder.portrait ? h("span.expr", "🙂 ", expressionOf(holder.portrait)) : null;
-    return h(`button.mini${holder.portrait ? "" : ".faint"}`, { type: "button", title: "Portrait", onclick: (e) => pickPortrait(e.currentTarget, holder, speaker) },
-      "🙂 ", holder.portrait ? (holder.portrait.startsWith(speaker + ".") ? expressionOf(holder.portrait) : holder.portrait) : "portrait");
+    const inherited = !holder.portrait ? carried.get(holder) : null;
+    return h(`button.mini${holder.portrait ? "" : ".faint"}`, {
+      type: "button", title: inherited ? `Portrait: ${inherited}, carried over from an earlier line (click to set this line's own)` : "Portrait",
+      onclick: (e) => pickPortrait(e.currentTarget, holder, speaker),
+    }, "🙂 ", holder.portrait ? (holder.portrait.startsWith(speaker + ".") ? expressionOf(holder.portrait) : holder.portrait) : inherited ? `(${inherited})` : "portrait");
   }
 
   function modeButton(holder) {
@@ -630,7 +659,11 @@ export function conversationView(root, ctx, fileName) {
     const expressions = [...new Set([c.defaultExpression, ...(c.expressions ?? []).map((e) => e.id)].filter(Boolean))];
     const v = await pick(anchor, {
       title: `${displayName(who)}: expression`,
-      items: [...expressions.map((e) => ({ value: `${who}.${e}`, label: e, icon: "🙂", hint: e === c.defaultExpression ? "default" : "" })), { value: "", label: "No portrait", icon: "✕" }],
+      items: [...expressions.map((e) => {
+        const x = (c.expressions ?? []).find((y) => y.id === e);
+        const icon = x?.portrait ? portraitPreview(ctx, layersOf(c, x), { size: "pick", blink: false }) : "🙂";
+        return { value: `${who}.${e}`, label: e, icon, hint: e === c.defaultExpression ? "default" : "" };
+      }), { value: "", label: carried.get(holder) ? `No cue (keeps ${carried.get(holder)})` : "No portrait", icon: "✕" }],
       current: holder.portrait ?? "",
     });
     if (v === undefined) return;
@@ -952,4 +985,5 @@ export function conversationView(root, ctx, fileName) {
   const first = conv.body[0];
   if (!translating && conv.body.length === 1 && first?.kind === "line" && !first.text?.[src]) focusAfter = { key: first.lineId };
   render();
+  if (startLine) setTimeout(() => reveal(startLine), 50);
 }

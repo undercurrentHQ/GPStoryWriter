@@ -41,7 +41,7 @@ export const SECTIONS = [
   ["translate", "Translation"],
 ];
 
-export function projectView(root, { folderId, section = "conversations", item }) {
+export function projectView(root, { folderId, section = "conversations", item, line }) {
   if (folderId !== SAMPLE && !google.isSignedIn() && !(current?.folderId === folderId)) {
     root.append(h("section.card.narrow", h("p", "Sign in to open this game."),
       h("button.btn.primary", { type: "button", onclick: () => google.signIn("consent").then(() => dispatchEvent(new HashChangeEvent("hashchange")), fail) }, "Sign in with Google")));
@@ -49,7 +49,7 @@ export function projectView(root, { folderId, section = "conversations", item })
   }
 
   if (current?.folderId === folderId) {
-    render(root, current.data, section, item);
+    render(root, current.data, section, item, line);
     return;
   }
 
@@ -66,14 +66,14 @@ export function projectView(root, { folderId, section = "conversations", item })
       });
       await session.restoreDrafts();
       root.replaceChildren();
-      render(root, current.data, section, item);
+      render(root, current.data, section, item, line);
     }, (e) => {
       progress.replaceChildren(h("span.bad", e.message));
       fail(e);
     });
 }
 
-function render(root, data, section, item) {
+function render(root, data, section, item, line) {
   const base = `#/p/${data.folder.id}`;
   setCrumbs(h("a", { href: base }, data.folder.name), data.offline ? h("span.warn", " offline copy") : null);
 
@@ -91,7 +91,7 @@ function render(root, data, section, item) {
   const main = h("div.main");
   root.append(h("div.layout", navigator(ctx), main));
 
-  if (section === "conversations" && item) conversationView(main, ctx, item);
+  if (section === "conversations" && item) conversationView(main, ctx, item, line);
   else contentView(main, ctx);
 }
 

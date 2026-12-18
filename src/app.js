@@ -6,7 +6,8 @@ import { projectView } from "./views/project.js";
 
 const view = $("#view");
 
-// Routes: #/  ·  #/p/<folderId>  ·  #/p/<folderId>/<section>/<item>
+// Routes: #/  ·  #/p/<folderId>  ·  #/p/<folderId>/<section>/<item>  ·  #/p/<folderId>/conversations/<file>/<lineId>
+// (the last one opens the conversation at that line: Unity's Content Check links to it)
 function route() {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
   view.replaceChildren();
@@ -14,7 +15,7 @@ function route() {
   $("#sync").hidden = true;
   document.querySelector(".popover")?.remove();
   try {
-    if (parts[0] === "p" && parts[1]) projectView(view, { folderId: parts[1], section: parts[2], item: parts[3] });
+    if (parts[0] === "p" && parts[1]) projectView(view, { folderId: parts[1], section: parts[2], item: parts[3], line: Number(parts[4]) || null });
     else homeView(view);
   } catch (e) {
     fail(e);

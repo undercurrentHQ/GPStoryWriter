@@ -6,7 +6,7 @@ import { describeCondition } from "../markup.js";
 import { parseSignals } from "../project.js";
 import { mediaUrl } from "../media.js";
 import { imageSlot, soundButton } from "./media-ui.js";
-import { textField, setText, toggle, pickerButton, convLink, validId } from "./content.js";
+import { textField, setText, toggle, codeToggle, pickerButton, convLink, validId } from "./content.js";
 import { roomSection } from "./room.js";
 
 const projectChanged = (ctx) => ctx.session.projectChanged();
@@ -373,6 +373,8 @@ function roomEditor(ctx, l, remove) {
       startsHere.length || gamesHere.length ? [h("dt", "Used by"), h("dd.muted", [
         startsHere.length ? `story scene ${startsHere.join(", ")} starts here` : null,
         gamesHere.length ? `mini game ${gamesHere.join(", ")} is played here` : null].filter(Boolean).join(" · "))] : null,
+      h("dt", "Code"), h("dd.toggles", codeToggle(l, () => set("code", l.code)),
+        toggle("Own script", !!l.script, (v) => set("script", v || null), "Unity creates a script for this location (named after it, e.g. " + l.id + "Location) and adds it to the location's prefab. Its code is written in Unity.")),
       l.prefab ? [h("dt", "Prefab"), h("dd.dim", l.prefab)] : null),
     h("h3", "On arrival"),
     h("p.hint", "Checked top to bottom each time the player arrives; the first that applies starts its conversation."),
@@ -415,7 +417,7 @@ export function miniGames(root, ctx) {
     if (!id) return;
     const signal = `Start${id}Game`;
     if (ctx.data.signals.has(signal)) return toast(`There is already a signal ${signal}.`, "bad");
-    p.miniGames.push({ id, startSignal: signal, playerControl: "FreeMove", followUps: [] });
+    p.miniGames.push({ id, startSignal: signal, playerControl: "FreeMove", followUps: [], code: true });
     p.signals.push({ name: signal, description: `Start mini game ${id}.`, source: "MiniGame" });
     change();
   }
@@ -465,6 +467,7 @@ export function miniGames(root, ctx) {
         el.value = m.startSignal ?? "";
         return el;
       })()),
+      h("dt", "Code"), h("dd.toggles", codeToggle(m, change)),
       h("dt", "Played with"), h("dd", h("select.input", { onchange: (e) => { m.playerControl = e.target.value; change(); } },
         CONTROLS.map(([v, label]) => h("option", { value: v, selected: (m.playerControl ?? "FreeMove") === v }, label)))),
       h("dt", "Instruction"), h("dd", m.instructionKey

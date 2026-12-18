@@ -636,3 +636,5 @@ dialog.player::backdrop { background: rgb(0 0 0 / 0.75); }
 .draft-note::before { content: "✎"; opacity: 0.7; }
 .import-list { max-height: 220px; overflow: auto; margin: 4px 0 12px; padding-left: 20px; font-size: 14px; }
 .import-list li { margin: 2px 0; }
+.portrait.pick { width: 44px; height: 44px; border-radius: 6px; }
+.pick-icon:has(.portrait.pick) { width: 44px; min-width: 44px; margin-right: 6px; }

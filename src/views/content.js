@@ -68,6 +68,16 @@ export function toggle(label, checked, onChange, title = "") {
   return h("label.toggle", { title }, box, " ", label);
 }
 
+// Unity adds a name constant (public const string X = "X") to the game's constants class for content code refers to;
+// constants already there are kept either way.
+export function codeToggle(item, onChange, label = "Used in code") {
+  return toggle(label, !!item.code, (v) => {
+    if (v) item.code = true;
+    else delete item.code;
+    onChange();
+  }, "Unity adds a name constant for it to the game's code (existing constants are never removed)");
+}
+
 const unique = (list, value, what) => (list.some((x) => x.toLowerCase() === value.toLowerCase()) ? `There is already ${what} called ${value}.` : "");
 
 export const validId = (list, what) => (v) => (!v ? "Give it a name." : !ID.test(v) ? "Letters and digits only, starting with a letter." : unique(list, v, what));
@@ -268,7 +278,8 @@ function story(root, ctx) {
         }).then((v) => set(s, "openingMiniGame", v)))),
         h("dt", "Start"), h("dd.toggles",
           toggle("Free move after the start", !!s.freeMoveAfterStart, (v) => set(s, "freeMoveAfterStart", v), "Off: the opening (or code) hands control to the player."),
-          toggle("Transition bridge", !!s.transitionBridge, (v) => set(s, "transitionBridge", v), "Show the transition screen between the previous scene and this one."))));
+          toggle("Transition bridge", !!s.transitionBridge, (v) => set(s, "transitionBridge", v), "Show the transition screen between the previous scene and this one.")),
+        h("dt", "Code"), h("dd.toggles", codeToggle(s, () => { projectChanged(ctx); ctx.redraw(); }))));
   };
 
   root.append(
@@ -339,7 +350,8 @@ function characters(root, ctx) {
         h("p.muted", used(u.speakers.get(c.id))),
         h("div.toggles",
           toggle("Portrait", c.hasPortrait, (v) => { c.hasPortrait = v; changed(); }, "Off for a speaker shown only by name"),
-          toggle("Chat icon", c.hasChatIcon, (v) => { c.hasChatIcon = v; changed(); }, "An icon in phone conversations")),
+          toggle("Chat icon", c.hasChatIcon, (v) => { c.hasChatIcon = v; changed(); }, "An icon in phone conversations"),
+          codeToggle(c, changed)),
         c.hasPortrait ? h("div.chips",
           c.expressions.map((e) => h("button.chip.expr", {
             type: "button", title: [e.id === c.defaultExpression ? "Default" : "", e.disableBlinking ? "doesn't blink" : "", e.disableMouthAnimation ? "mouth still" : ""].filter(Boolean).join(", "),
@@ -479,7 +491,7 @@ function flags(root, ctx) {
 
   root.append(
     h("div.section-head", h("h2", "Flags"), h("button.btn.small-btn", { type: "button", onclick: () => addFlag().catch(fail) }, "＋ Flag")),
-    h("table.table.edit-table", h("thead", h("tr", h("th", "Flag"), h("th", "Lasts"), h("th", "Set"), h("th", "Checked"), h("th", "Note"), h("th", ""))),
+    h("table.table.edit-table", h("thead", h("tr", h("th", "Flag"), h("th", "Lasts"), h("th", "Set"), h("th", "Checked"), h("th", "Note"), h("th", { title: "Used in code: Unity adds a name constant" }, "Code"), h("th", ""))),
       h("tbody", p.flags.map((f) => {
         const lifetime = h("select.input.small", {
           title: "How long it lasts (changes its name's prefix)",
@@ -491,6 +503,7 @@ function flags(root, ctx) {
           h("td", used(u.flagsSet.get(f.name))),
           h("td", used(u.flagsRead.get(f.name))),
           h("td", plainField(f.note, (v) => { f.note = v; projectChanged(ctx); }, "what sets it, what it's for")),
+          h("td", codeToggle(f, () => projectChanged(ctx), "")),
           h("td", h("button.mini", { type: "button", title: "Delete", onclick: async () => {
             const uses = usesOf(u, f.name);
             if (!(await confirm("Delete flag", uses.size ? `${f.name} is used in ${[...uses].join(", ")}. Those will show an error. Delete it anyway?` : `Delete ${f.name}?`, "Delete", true))) return;
@@ -499,7 +512,7 @@ function flags(root, ctx) {
           } }, "✕")));
       }))),
     h("div.section-head", h("h2", "States"), h("button.btn.small-btn", { type: "button", onclick: () => addState().catch(fail) }, "＋ State")),
-    h("table.table.edit-table", h("thead", h("tr", h("th", "State"), h("th", "Values"), h("th", "Note"))),
+    h("table.table.edit-table", h("thead", h("tr", h("th", "State"), h("th", "Values"), h("th", "Note"), h("th", { title: "Used in code: Unity adds name constants for it and its values" }, "Code"))),
       h("tbody", p.states.map((s) => h("tr",
         h("td", h("button.link-btn", { type: "button", title: "Rename or delete", onclick: (e) => stateMenu(s, e.currentTarget) }, h("code", s.category))),
         h("td", h("div.chips",
@@ -513,7 +526,8 @@ function flags(root, ctx) {
             s.values.push(v);
             changed();
           } }, "＋"))),
-        h("td", plainField(s.note, (v) => { s.note = v; projectChanged(ctx); }, "what it tracks")))))),
+        h("td", plainField(s.note, (v) => { s.note = v; projectChanged(ctx); }, "what it tracks")),
+        h("td", codeToggle(s, () => projectChanged(ctx), "")))))),
   );
 }
 

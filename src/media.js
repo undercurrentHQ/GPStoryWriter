@@ -17,16 +17,29 @@ export async function mediaIndex(data) {
   }
   const map = new Map();
   const folders = new Map();
-  const walk = async (folderId, path) => {
-    folders.set(path, folderId);
-    for (const f of await drive.children(folderId)) {
-      if (f.mimeType === drive.FOLDER) await walk(f.id, `${path}/${f.name}`);
-      else map.set(`${path}/${f.name}`, f);
+  // ids: every folder found at this path. Drive allows several folders of one name, and an earlier upload made some
+  // (folders created at once by parallel uploads): they are merged into the oldest, and copies of a file are trashed.
+  const walk = async (ids, path) => {
+    const [keep, ...extra] = ids;
+    for (const dup of extra) {
+      for (const f of await drive.children(dup.id)) await drive.move(f.id, dup.id, keep.id);
+      await drive.trash(dup.id);
     }
+    folders.set(path, keep.id);
+    const subfolders = new Map();
+    for (const f of await drive.children(keep.id)) {
+      const p = `${path}/${f.name}`;
+      if (f.mimeType === drive.FOLDER) {
+        if (!subfolders.has(p)) subfolders.set(p, []);
+        subfolders.get(p).push(f);
+      } else if (map.has(p) && map.get(p).md5Checksum === f.md5Checksum) await drive.trash(f.id);
+      else if (!map.has(p)) map.set(p, f);
+    }
+    for (const [p, list] of subfolders) await walk(oldestFirst(list), p);
   };
   const top = await drive.children(data.folder.id);
-  const media = top.find((f) => f.name === "media" && f.mimeType === drive.FOLDER);
-  if (media) await walk(media.id, "media");
+  const media = top.filter((f) => f.name === "media" && f.mimeType === drive.FOLDER);
+  if (media.length) await walk(oldestFirst(media), "media");
   data.media = map;
   data.mediaFolders = folders;
   return map;
@@ -56,14 +69,24 @@ export async function mediaUrl(data, path) {
 const MIME = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", wav: "audio/wav", ogg: "audio/ogg", mp3: "audio/mpeg" };
 export const mimeOf = (name) => MIME[name.split(".").pop().toLowerCase()] ?? "application/octet-stream";
 
+const oldestFirst = (list) => [...list].sort((a, b) => (a.createdTime ?? "").localeCompare(b.createdTime ?? ""));
+
+// The Drive folder for a media path, made when missing. Uploads run in parallel, so a folder being made is shared
+// (as a promise) by every upload that needs it; otherwise each would make its own.
 async function folderFor(data, path) {
   await mediaIndex(data);
   if (data.mediaFolders.has(path)) return data.mediaFolders.get(path);
-  const slash = path.lastIndexOf("/");
-  const parent = slash < 0 ? data.folder.id : await folderFor(data, path.slice(0, slash));
-  const created = await drive.createFolder(path.slice(slash + 1), parent);
-  data.mediaFolders.set(path, created.id);
-  return created.id;
+  const pending = (data.mediaFoldersPending ??= new Map());
+  if (!pending.has(path)) {
+    pending.set(path, (async () => {
+      const slash = path.lastIndexOf("/");
+      const parent = slash < 0 ? data.folder.id : await folderFor(data, path.slice(0, slash));
+      const created = await drive.createFolder(path.slice(slash + 1), parent);
+      data.mediaFolders.set(path, created.id);
+      return created.id;
+    })().finally(() => pending.delete(path)));
+  }
+  return pending.get(path);
 }
 
 // Uploads a file into a media folder ("media/portraits/Mia"); a name already taken gets a number. Returns its path.

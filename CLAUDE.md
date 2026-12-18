@@ -51,7 +51,9 @@ owner. Data lives in Google Drive (one folder per game, format in `FORMAT.md`); 
    rooms with hotspots (visible/clickable/position rules, pick-ups, click rules/default, moves), arrows, arrival rules,
    Next_ chains, mini games finished with a button then their follow-up, NextStoryScene; "no control" offers a way on.
    Each conversation starts on no branch. Game-code signals and code on click are only logged.
-8. Retire ContentToolbox, DialogueSheetSync, the Google Sheets and NotionToGoogleSheets.
+8. Done 2026-12-19: ContentToolbox, DialogueSheetSync, the Google Sheets and NotionToGoogleSheets are retired; the tool is the
+   only writer. Its "Used in code" / "Own script" ticks make Unity add name constants and location scripts; the Content
+   Check's Open button links to `#/p/<folderId>/conversations/<file>/<lineId>`.
 
 ## Testing
 Serve the folder (`npx http-server -p 8000 -c-1`) and open http://localhost:8000 (an allowed OAuth origin).
