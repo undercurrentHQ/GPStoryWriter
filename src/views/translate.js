@@ -153,6 +153,31 @@ export async function addLanguage(ctx, anchor) {
   ctx.redraw();
 }
 
+// Moves a language up or down the options list (Unity follows the order on its next sync).
+export function moveLanguage(ctx, code, by) {
+  const list = ctx.data.project.locales;
+  const i = list.findIndex((l) => l.code === code);
+  const j = i + by;
+  if (i < 0 || j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j], list[i]];
+  ctx.session.projectChanged();
+  ctx.redraw();
+}
+
+// Takes a language out of the game. Its translations stay in the files, so adding it again brings them back.
+export async function removeLanguage(ctx, code) {
+  const p = ctx.data.project;
+  const l = p.locales.find((x) => x.code === code);
+  if (!l || code === p.sourceLocale) return;
+  if (!(await confirm("Remove language", `Take ${l.name} out of the game? Its translations stay in the files (adding ${l.name} again brings them back). ` +
+    "Unity keeps its Locale until you remove it there (the sync reports it).", "Remove", true))) return;
+  p.locales = p.locales.filter((x) => x.code !== code);
+  if (state.locale === code) state.locale = null;
+  ctx.session.projectChanged();
+  toast(`${l.name} removed`);
+  ctx.redraw();
+}
+
 // ---- Page -------------------------------------------------------------------------------------------
 
 export function translateView(root, ctx) {

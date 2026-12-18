@@ -3,7 +3,7 @@
 import { parseSignals } from "./project.js";
 
 // Every signal in a conversation, with the node that holds it.
-function signalsIn(body, signals) {
+export function signalsIn(body, signals) {
   const out = [];
   const visit = (nodes) => {
     for (const n of nodes ?? []) {

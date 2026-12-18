@@ -34,7 +34,7 @@ export async function loadProject(folderId, onProgress) {
   const uiText = index.uiText ? await read(index.uiText) : { strings: {} };
   const conversations = await drive.pool(index.conversations, 6, async (file) => ({ file, data: await read(file) }), onProgress);
 
-  const files = { project: index.project, uiText: index.uiText, conversationsFolder: index.conversationsFolder };
+  const files = { project: index.project, uiText: index.uiText, unityReport: index.unityReport ?? null, conversationsFolder: index.conversationsFolder };
   return { folder: index.folder, files, project, uiText, conversations, offline };
 }
 
@@ -62,7 +62,7 @@ async function listProjectFiles(folderId) {
   const convFolder = top.find((f) => f.name === "conversations" && f.mimeType === drive.FOLDER);
   const conversations = convFolder ? (await drive.children(convFolder.id)).filter((f) => f.name.endsWith(".json")) : [];
   conversations.sort((a, b) => fileOrder(a.name) - fileOrder(b.name));
-  return { folder, project, uiText: find("ui-text.json") ?? null, conversations, conversationsFolder: convFolder ?? null };
+  return { folder, project, uiText: find("ui-text.json") ?? null, unityReport: find("unity-report.json") ?? null, conversations, conversationsFolder: convFolder ?? null };
 }
 
 const fileOrder = (name) => {

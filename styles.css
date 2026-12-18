@@ -82,6 +82,7 @@ section.card + section.card, .page > .card { margin-top: 18px; }
 .form-grid .input { max-width: 420px; }
 .checks { display: flex; flex-wrap: wrap; gap: 6px 14px; padding-top: 7px; }
 .check { white-space: nowrap; }
+.checks.column { flex-direction: column; gap: 6px; }
 .projects { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
 .project-tile {
   display: flex; flex-direction: column; gap: 4px; padding: 16px; border-radius: var(--radius);
@@ -111,6 +112,8 @@ section.card + section.card, .page > .card { margin-top: 18px; }
   main { padding: 12px; }
   .layout { grid-template-columns: 1fr; }
   .side { position: static; max-height: 40vh; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+  .progress-row { grid-template-columns: 1fr 1fr; }
+  .progress-row .mini.faint { opacity: 1; }
 }
 
 /* ---- The script ---- */
@@ -187,7 +190,64 @@ td.missing { background: rgb(251 191 36 / 0.06); }
 .stat { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 16px; display: flex; flex-direction: column; min-width: 120px; }
 .stat b { font-size: 24px; }
 .progress-list { display: flex; flex-direction: column; gap: 8px; max-width: 620px; }
-.progress-row { display: grid; grid-template-columns: 150px 1fr 110px 220px; gap: 12px; align-items: center; }
+.progress-row { display: grid; grid-template-columns: 150px 1fr 110px 220px 84px; gap: 12px; align-items: center; }
+.lang-tools { display: flex; gap: 2px; }
+
+/* ---- Unity report ---- */
+.unity-card { margin: 14px 0; }
+.unity-card h2 { margin-top: 0; }
+.unity-issues summary { cursor: pointer; padding: 3px 0; }
+.unity-issues ul { margin: 4px 0 8px; padding-left: 20px; font-size: 14px; }
+.unity-issues li { margin: 3px 0; }
+.unity-issues li.bad::marker { color: var(--bad, #f87171); }
+.unity-issues .issue-text { color: var(--text); }
+
+/* ---- Story map ---- */
+.map-scene { margin-bottom: 12px; }
+.map-start { margin: 6px 0 4px; }
+.map-how { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--dim); margin: 8px 0 2px; }
+.map-tree, .map-tree ul { list-style: none; margin: 0; padding-left: 18px; }
+.map-tree { padding-left: 0; }
+.map-tree li { position: relative; padding: 1px 0; }
+.map-tree ul li::before { content: "↳"; position: absolute; left: -16px; color: var(--dim); }
+.map-tag { font-size: 12px; margin-left: 8px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.map-game > .map-tag { margin-left: 0; }
+.map-tag.next { border-color: hsl(140 50% 45%); color: hsl(140 60% 75%); }
+.map-loose { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+
+/* ---- Character stats ---- */
+.char-stats { margin-bottom: 14px; }
+.char-stats summary { cursor: pointer; }
+.char-stats .table { margin-top: 8px; }
+.table .num { text-align: right; white-space: nowrap; position: relative; }
+.share { position: absolute; inset: 4px auto 4px 0; width: var(--w); background: hsl(210 60% 50% / .18); border-radius: 3px; pointer-events: none; }
+
+/* ---- Search ---- */
+.search-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.search-bar .search-query { flex: 1 1 260px; }
+.search-bar .input:not(.search-query) { width: auto; }
+.search-bar .hint { flex-basis: 100%; margin: 0; }
+.search-opts { display: flex; gap: 14px; flex-wrap: wrap; }
+.replace-bar .input { flex: 1 1 220px; }
+.search-results { display: flex; flex-direction: column; gap: 10px; }
+.search-group { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; background: var(--panel); }
+.search-conv { font-weight: 600; display: inline-block; margin-bottom: 4px; }
+.search-row { display: flex; gap: 8px; align-items: flex-start; padding: 3px 0; }
+.search-row input { margin-top: 4px; }
+.search-hit { display: flex; gap: 8px; color: var(--text); text-decoration: none; min-width: 0; flex: 1; }
+.search-hit:hover .search-text { text-decoration: underline; }
+.search-who { color: var(--muted); white-space: nowrap; }
+.search-text { overflow-wrap: anywhere; }
+.marks-list { display: flex; flex-direction: column; gap: 8px; }
+.marks-row { display: grid; grid-template-columns: 170px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.marks-where { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.marks-line { color: var(--text); text-decoration: none; min-width: 0; }
+.marks-line:hover .marks-text { text-decoration: underline; }
+.marks-comment { color: hsl(200 80% 85%); margin-bottom: 2px; white-space: pre-wrap; }
+@media (max-width: 760px) { .marks-row { grid-template-columns: 1fr auto; } .marks-where { grid-column: 1 / -1; } }
+.search-text mark, .marks-text mark { background: hsl(45 90% 50% / .35); color: inherit; border-radius: 2px; }
+.progress-row:hover .mini.faint, .progress-row:focus-within .mini.faint { opacity: 1; }
 .bar { height: 8px; background: var(--panel2); border-radius: 999px; overflow: hidden; }
 .bar > span { display: block; height: 100%; background: var(--ok); }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
@@ -643,6 +703,11 @@ dialog.player::backdrop { background: rgb(0 0 0 / 0.75); }
   background: rgb(251 191 36 / 0.07); border-radius: 0 6px 6px 0; color: #fde68a; font-size: 13px; white-space: pre-wrap; }
 .draft-note-text { flex: 1; }
 .draft-note::before { content: "✎"; opacity: 0.7; }
+.bookmark-note { display: flex; align-items: center; gap: 6px; margin: 2px 0 2px 40px; padding: 3px 6px 3px 10px; border-left: 3px solid hsl(200 80% 60%);
+  background: hsl(200 80% 60% / 0.08); border-radius: 0 6px 6px 0; color: hsl(200 80% 85%); font-size: 13px; white-space: pre-wrap; }
+.bookmark-text { flex: 1; }
+.bookmark-note::before { content: "🔖"; }
+.card.bookmarked { box-shadow: inset 3px 0 0 hsl(200 80% 60%); }
 .import-list { max-height: 220px; overflow: auto; margin: 4px 0 12px; padding-left: 20px; font-size: 14px; }
 .import-list li { margin: 2px 0; }
 .portrait.pick { width: 44px; height: 44px; border-radius: 6px; }

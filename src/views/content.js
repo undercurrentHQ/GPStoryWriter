@@ -11,7 +11,14 @@ import { imageSlot, portraitDialog, portraitPreview, layersOf, soundButton, choo
 import { importMedia, uploadMedia } from "../media.js";
 import * as drive from "../drive.js";
 import { locations, miniGames } from "./world.js";
-import { translateView, addLanguage } from "./translate.js";
+import { translateView, addLanguage, moveLanguage, removeLanguage } from "./translate.js";
+import { searchView } from "./search.js";
+import { storyScenesOf } from "../storyflow.js";
+import { walk } from "../lint.js";
+import { marksView } from "./marks.js";
+import { mapView } from "./map.js";
+import { exportScript } from "../export.js";
+import { notInUnityYet, ago } from "../unity.js";
 
 const ID = /^[A-Za-z][A-Za-z0-9]*$/;
 const FLAG = /^[A-Za-z][A-Za-z0-9_]*$/;
@@ -21,7 +28,7 @@ const ARG_KINDS = [
 ];
 
 export function contentView(root, ctx) {
-  const pages = { conversations: overview, story, characters, locations, items, minigames: miniGames, flags, signals, sounds, text: uiText, translate: translateView };
+  const pages = { conversations: overview, story, characters, locations, items, minigames: miniGames, flags, signals, sounds, text: uiText, translate: translateView, search: searchView, marks: marksView, map: mapView };
   const title = SECTIONS.find(([id]) => id === ctx.section)?.[1] ?? "Overview";
   const draw = () => {
     const scroll = document.scrollingElement.scrollTop;
@@ -32,6 +39,8 @@ export function contentView(root, ctx) {
   draw();
   const onReloaded = () => (root.isConnected ? draw() : removeEventListener("gpsw:reloaded", onReloaded));
   addEventListener("gpsw:reloaded", onReloaded);
+  const onUnity = () => (!root.isConnected ? removeEventListener("gpsw:unity", onUnity) : ctx.section === "conversations" ? draw() : null);
+  addEventListener("gpsw:unity", onUnity);
 }
 
 // ---- Shared editing helpers -----------------------------------------------------------------
@@ -194,21 +203,62 @@ function overview(root, ctx) {
       stat(p.characters.length, "characters"),
       stat(p.locations.length, "locations"),
       stat(p.storyScenes.length, "story scenes")),
+    h("div.row-actions", h("span"), h("button.btn", { type: "button", title: "The story as a script to read, print or send", onclick: () => exportScript(ctx).catch(fail) }, "⇩ Export the script")),
     h("h2", "Translation"),
-    h("div.progress-list", p.locales.map((l) => {
+    h("div.progress-list", p.locales.map((l, i) => {
       const done = u.translated.get(l.code) ?? 0;
       const pct = u.lines ? Math.round((done / u.lines) * 100) : 0;
       return h("div.progress-row",
         h("span", l.name, l.code === p.sourceLocale ? h("span.dim", " source") : null),
         h("span.bar", h("span", { style: { width: pct + "%" } })),
         h("span.dim", `${done} / ${u.lines}`),
-        h("span.dim", `${(u.words.get(l.code) ?? 0).toLocaleString()} ${unit(l.code)} · ${readingTime(u.words.get(l.code) ?? 0, l.code)}`));
+        h("span.dim", `${(u.words.get(l.code) ?? 0).toLocaleString()} ${unit(l.code)} · ${readingTime(u.words.get(l.code) ?? 0, l.code)}`),
+        h("span.lang-tools",
+          h("button.mini.faint", { type: "button", title: "Earlier in the game's language list", "aria-label": `Move ${l.name} up`, disabled: i === 0, onclick: () => moveLanguage(ctx, l.code, -1) }, "↑"),
+          h("button.mini.faint", { type: "button", title: "Later in the game's language list", "aria-label": `Move ${l.name} down`, disabled: i === p.locales.length - 1, onclick: () => moveLanguage(ctx, l.code, 1) }, "↓"),
+          l.code === p.sourceLocale ? null : h("button.mini.faint", { type: "button", title: "Remove this language", "aria-label": `Remove ${l.name}`, onclick: () => removeLanguage(ctx, l.code).catch(fail) }, "✕")));
     })),
     h("div.row-actions", h("button.btn", { type: "button", onclick: (e) => addLanguage(ctx, e.currentTarget).catch(fail) }, "＋ Language")),
     h("p.hint", "Pick a conversation on the left to write in it, or make one with ＋ New."),
+    unityCard(ctx),
     ...speakerLabels(ctx),
     mediaImport(ctx),
   );
+}
+
+// What Unity reported: its last sync, what was saved here since, and the Content Check's findings with links to the lines.
+function unityCard(ctx) {
+  const { data } = ctx;
+  if (data.sample && !data.unity) return null;
+  const r = data.unity;
+  if (!r?.unity) {
+    return h("section.card.unity-card", h("h2", "Unity"),
+      h("p.hint", "Unity hasn't reported back yet. After its next Story Writer sync it says here when it synced and what its Content Check found."));
+  }
+  const pending = notInUnityYet(data);
+  const check = r.check;
+  const issues = check?.issues ?? [];
+  const lineHref = (i) => {
+    const c = i.conversation && data.byName.get(i.conversation);
+    return c ? `${ctx.base}/conversations/${encodeURIComponent(c.file.name)}${i.lineId != null ? "/" + i.lineId : ""}` : null;
+  };
+  const byCategory = new Map();
+  for (const i of issues) (byCategory.get(i.category) ?? byCategory.set(i.category, []).get(i.category)).push(i);
+  return h("section.card.unity-card",
+    h("h2", "Unity"),
+    h("p", `${r.unity.project ? r.unity.project + " " : ""}synced ${ago(r.unity.syncedAt)}.`,
+      pending.length ? h("span.warn", ` ${pending.length} file(s) saved here since: `) : h("span.ok", " It has everything saved here."),
+      pending.length ? h("span.dim", pending.slice(0, 8).map((p) => p.name).join(", ") + (pending.length > 8 ? "…" : "")) : null),
+    pending.length ? h("p.hint.small", "Unity picks changes up when its window gets focus and before play mode (with Sync Automatically on).") : null,
+    check ? h("p", `Content Check ${ago(check.ranAt)}: `,
+      h(check.errors ? "b.bad" : "span.ok", `${check.errors} error(s)`), ", ", h(check.warnings ? "span.warn" : "span.ok", `${check.warnings} warning(s)`), ".") : h("p.dim", "No Content Check results yet."),
+    [...byCategory].map(([category, list]) => h("details.unity-issues", { open: list.some((i) => i.severity === "Error") && list.length <= 20 },
+      h("summary", h("b", category), h("span.dim", ` ${list.length}`)),
+      h("ul", list.slice(0, 200).map((i) => {
+        const href = lineHref(i);
+        const where = i.conversation ? `${i.conversation}${i.lineId != null ? " · line " + i.lineId : ""}` : i.where ?? "";
+        return h(`li.${i.severity === "Error" ? "bad" : "warn"}`, href ? h("a", { href }, where) : h("span.dim", where), where ? " — " : "", h("span.issue-text", i.message));
+      }), list.length > 200 ? h("li.dim", `${list.length - 200} more in Unity's Logs/ContentCheck.md`) : null))));
 }
 
 // "A：哥……" — a speaker label typed into the text (left by a script pasted with names). A prefix counts when it starts
@@ -391,6 +441,46 @@ function story(root, ctx) {
 
 // ---- Characters ---------------------------------------------------------------------------------
 
+// Who speaks how much, and where: lines, words (or characters) in the source language, conversations, story scenes.
+function characterStats(ctx) {
+  const p = ctx.data.project;
+  const src = p.sourceLocale;
+  const scenesOf = storyScenesOf(ctx.data);
+  const order = new Map(p.storyScenes.map((s, i) => [s.id, i]));
+  const stats = new Map(p.characters.map((c) => [c.id, { id: c.id, lines: 0, words: 0, convs: new Set(), scenes: new Set() }]));
+  for (const entry of ctx.data.conversations) {
+    const count = (holder) => {
+      if (!holder?.speaker || holder.speaker === "Logic") return;
+      if (!stats.has(holder.speaker)) stats.set(holder.speaker, { id: holder.speaker, lines: 0, words: 0, convs: new Set(), scenes: new Set(), unknown: true });
+      const s = stats.get(holder.speaker);
+      s.lines++;
+      s.words += wordCount(holder.text?.[src], src);
+      s.convs.add(entry.data.name);
+      for (const sc of scenesOf.get(entry.data.name) ?? []) s.scenes.add(sc);
+    };
+    walk(entry.data.body, (n) => { count(n); count(n.header); });
+  }
+  const rows = [...stats.values()].sort((a, b) => b.lines - a.lines || a.id.localeCompare(b.id));
+  const total = rows.reduce((t, s) => t + s.lines, 0) || 1;
+  const unit = CJK.test(src) ? "Characters" : "Words";
+  const sceneList = (s) => [...s.scenes].sort((a, b) => (order.get(a) ?? 1e9) - (order.get(b) ?? 1e9));
+  const silent = rows.filter((s) => !s.lines).length;
+  return h("details.card.char-stats",
+    h("summary", h("b", "Who speaks"), h("span.dim", ` · ${rows.filter((s) => s.lines).length} speak${silent ? `, ${silent} never do` : ""}`)),
+    h("div.table-wrap", h("table.table",
+      h("thead", h("tr", h("th", "Character"), h("th.num", "Lines"), h("th.num", unit), h("th.num", "Conversations"), h("th", "Story scenes (first → last)"))),
+      h("tbody", rows.map((s) => {
+        const scenes = sceneList(s);
+        const name = ctx.data.text(s.id, ctx.locale) ?? s.id;
+        return h(`tr${s.lines ? "" : ".dim"}`,
+          h("td", name, name !== s.id ? h("span.dim", ` ${s.id}`) : null, s.unknown ? h("span.warn", " not a character") : null, !s.lines ? h("span.warn", " never speaks") : null),
+          h("td.num", h("span.share", { style: { "--w": `${(s.lines / total) * 100}%` } }), s.lines.toLocaleString()),
+          h("td.num", s.words.toLocaleString()),
+          h("td.num", { title: [...s.convs].join(", ") }, s.convs.size),
+          h("td", { title: scenes.join(", ") }, scenes.length ? (scenes.length > 2 ? `${scenes[0]} → ${scenes.at(-1)} (${scenes.length})` : scenes.join(", ")) : h("span.dim", "—")));
+      })))));
+}
+
 function characters(root, ctx) {
   const u = usage(ctx);
   const p = ctx.data.project;
@@ -427,6 +517,7 @@ function characters(root, ctx) {
   ], `${c.id}.${e.id}`).catch(fail);
 
   root.append(
+    characterStats(ctx),
     h("p.hint", "Names are written in the language picked above. Click a portrait to set its pictures and watch it blink and talk."),
     h("div.grid", p.characters.map((c) => h("div.card.character",
       (() => {

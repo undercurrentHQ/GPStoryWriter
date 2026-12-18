@@ -16,6 +16,7 @@ import { lintIndex, lintConversation, walk } from "../lint.js";
 import { sourceHash } from "../hash.js";
 import { replaceInPlace } from "../session.js";
 import { localePicker } from "./project.js";
+import { unityProblems } from "../unity.js";
 import { renameConversation, deleteConversation, showHistory } from "../conversations.js";
 
 // DialogueManager.DialoguePortraitMode (GP VN): how a portrait appears.
@@ -121,6 +122,8 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     if (e.detail === entry) render();
   };
   addEventListener("gpsw:reloaded", onReloaded);
+  const onUnity = () => (root.isConnected ? refreshLint() : removeEventListener("gpsw:unity", onUnity));
+  addEventListener("gpsw:unity", onUnity);
   // pictures in the text ([$show:name] chips) preview on hover
   root.addEventListener("pointerover", (e) => {
     const chip = e.target.closest?.(".inline-chip[data-cmd^='show']");
@@ -139,7 +142,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     markEls.clear();
     activeField = null;
     ix = lintIndex(data);
-    problems = lintConversation(conv, ix);
+    problems = [...lintConversation(conv, ix), ...unityProblems(data, entry)];
     carried = carriedPortraits(conv.body);
     root.replaceChildren(...[
       head(),
@@ -302,7 +305,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
 
   function refreshLint() {
     if (!root.isConnected) return;
-    problems = lintConversation(conv, ix);
+    problems = [...lintConversation(conv, ix), ...unityProblems(data, entry)];
     root.querySelector(".lint")?.replaceWith(lintPanel());
     applyMarks();
   }
@@ -381,7 +384,10 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     nodes.forEach((n, i) => {
       if (!translating) out.push(insertBar(nodes, i, depth));
       if (n.note && !translating) out.push(noteEl(n.note, () => edit(() => { delete n.note; })));
-      out.push(node(n, nodes, i));
+      if (n.bookmark) out.push(bookmarkEl(n));
+      const el = node(n, nodes, i);
+      if (n.bookmark) el.classList.add("bookmarked");
+      out.push(el);
     });
     if (!translating) out.push(insertBar(nodes, nodes.length, depth));
     return out;
@@ -486,9 +492,33 @@ export function conversationView(root, ctx, fileName, startLine = null) {
         const v = await ask({ title: "Note", label: "Note (for you only)", value: n.note ?? "" });
         if (v != null) edit(() => { if (v.trim()) n.note = v.trim(); else delete n.note; });
       } },
+      { icon: "🔖", label: n.bookmark ? "Edit the mark…" : "Mark to check later…", hint: "Alt+M · all marks are on the Marks page", run: () => editBookmark(n) },
+      n.bookmark ? { icon: "✓", label: "Remove the mark", run: () => edit(() => { delete n.bookmark; }) } : null,
             isRow ? { icon: "■", label: n.end ? "Don't end the conversation here" : "End the conversation here", hint: "For the last line of a branch that should finish the conversation", run: () => edit(() => { if (n.end) delete n.end; else n.end = true; }) } : null,
       { icon: "🗑", label: "Delete", danger: true, run: () => remove(nodes, i) },
     ]);
+  }
+
+  // ---- Marks: lines to check later (all of them are listed on the Marks page) ----------------
+
+  const today = () => new Date().toLocaleDateString("sv");  // local date, YYYY-MM-DD
+
+  function toggleBookmark(n) {
+    edit(() => { if (n.bookmark) delete n.bookmark; else n.bookmark = { at: today() }; }, { key: n.lineId });
+    toast(n.bookmark ? "Marked to check later" : "Mark removed");
+  }
+
+  async function editBookmark(n) {
+    const v = await ask({ title: n.bookmark ? "Mark" : "Mark to check later", label: "What to check (optional)", value: n.bookmark?.note ?? "", ok: "Mark" });
+    if (v == null) return;
+    edit(() => { n.bookmark = { ...(n.bookmark ?? {}), at: n.bookmark?.at ?? today(), ...(v.trim() ? { note: v.trim() } : {}) }; if (!v.trim()) delete n.bookmark.note; }, { key: n.lineId });
+  }
+
+  function bookmarkEl(n) {
+    return h("div.bookmark-note", { title: "Marked to check later" },
+      h("span.bookmark-text", n.bookmark.note || "Marked to check later", h("span.dim", ` · ${n.bookmark.at ?? ""}`)),
+      h("button.mini", { type: "button", title: "Edit what to check", onclick: () => editBookmark(n).catch(fail) }, "✎"),
+      h("button.mini", { type: "button", title: "Checked: remove the mark", onclick: () => edit(() => { delete n.bookmark; }) }, "✓"));
   }
 
   // A note from the draft (a Notion comment): for the writer only, never shown in the game.
@@ -593,8 +623,14 @@ export function conversationView(root, ctx, fileName, startLine = null) {
 
   // Keys that change the structure, in a line's text.
   function lineKeys(n, nodes, i) {
-    if (translating) return null;
+    const bookmarkKey = (e) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.code !== "KeyM") return false;
+      toggleBookmark(n);
+      return true;
+    };
+    if (translating) return bookmarkKey;
     return (e, f) => {
+      if (bookmarkKey(e)) return true;
       if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
         addLine(nodes, i + 1, nextSpeaker(nodes, i));
         return true;

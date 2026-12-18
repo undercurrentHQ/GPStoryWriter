@@ -7,6 +7,7 @@ import { newConversation } from "../conversations.js";
 import { importFlow } from "../importer.js";
 import { conversationView } from "./conversation.js";
 import { contentView } from "./content.js";
+import { loadUnityReport, watchUnityReport } from "../unity.js";
 
 const LOCALE_KEY = "gpsw.locale";
 let current = null; // { folderId, data, session }
@@ -30,7 +31,10 @@ function showSync(session) {
 
 export const SECTIONS = [
   ["conversations", "Overview"],
+  ["search", "Search"],
+  ["marks", "Marks"],
   ["story", "Story scenes"],
+  ["map", "Story map"],
   ["characters", "Characters"],
   ["locations", "Locations"],
   ["items", "Items"],
@@ -68,6 +72,8 @@ export function projectView(root, { folderId, section = "conversations", item, l
       await session.restoreDrafts();
       root.replaceChildren();
       render(root, current.data, section, item, line);
+      loadUnityReport(data).then(() => dispatchEvent(new Event("gpsw:unity")), () => {});
+      watchUnityReport(data);
     }, (e) => {
       progress.replaceChildren(h("span.bad", e.message));
       fail(e);

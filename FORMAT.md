@@ -12,6 +12,7 @@ shared with the Unity project's service account as Editor.
 <Game>/
   project.json                  content: locales, characters, flags, states, signals, story scenes, locations, items, mini games
   ui-text.json                  UI_Text strings, every locale
+  unity-report.json             written by Unity (see Unity report); the tool only creates it
   conversations/<scene>_<id>.json   one file per conversation (scene number, conversation id)
   media/                        pictures and sounds (see Media)
     portraits/<Character>/  chat-icons/  item-icons/  covers/  sounds/  cut-ins/
@@ -33,8 +34,12 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
   "game": "In Search of the Ice Pop",
   "sourceLocale": "zh-Hans",                 // the language the story is written in
   "locales": [ { "code": "zh-Hans", "name": "简体中文" }, ... ],   // options-list order; "＋ Language" adds one (Unity's
-                                             // sync then adds its Locale and text tables; never removed by the sync)
-  "scenes": [ { "value": 1, "name": "Home" }, ... ],             // conversation groups (DialogueManager.SceneType)
+                                             // sync then adds its Locale and text tables and copies each Locale's
+                                             // name and order from here; a language taken out of the list stays in
+                                             // Unity, reported by the sync, and its translations stay in the files)
+  "scenes": [ { "value": 1, "name": "Home" }, ... ],             // conversation groups; Unity keeps the names in the
+                                             // Dialogue Resources. Saves record read lines as "<name>_<lineId>": keep
+                                             // a group's name once saves exist
   "nextLineId": { "1": 412, ... },           // per scene: the next free LineId (the tool assigns ids)
   "nextConversationId": { "1": 20, ... },    // per scene: the next free conversation id
 
@@ -184,7 +189,9 @@ scene; translation key `{scene}_{id}_{lineId}`). The tool assigns new ids from `
 ```
 
 Any node may carry `"note": "..."`: a note for the writer (the Notion draft's `#` comments), shown above it in the
-editor and never in the game; a conversation may carry `"noteAfter"` for notes after its last row. Unity ignores both.
+editor and never in the game; a conversation may carry `"noteAfter"` for notes after its last row. Any node may also
+carry `"bookmark": { "at": "2026-12-19", "note": "..." }` (note optional): marked to check later (Alt+M), listed on the
+Marks page. Unity ignores all three.
 
 ### Action (a row with no text box: speaker `Logic`)
 
@@ -243,6 +250,25 @@ path (`set=1.2`). At runtime a row plays when its Branch is empty, `all`, the cu
 (`1` plays on `1.2`), so the rest of branch 1 goes on after a nested group. Choice/condition: the header row
 (`Choice` = option count, `Flag` = `StartChoice` / `SetBranch`), then the option rows (`Type` Choice / Branch,
 `Branch` = `set=<value>`), then each option's body. The first row is `Start`, the last `End` unless it is an option row.
+
+## unity-report.json
+
+Created empty (`{}`) by the tool when it opens a game; Unity's sync updates its content (never downloads it) after
+every sync and Content Check:
+
+```jsonc
+{
+  "format": 1,
+  "unity": { "project": "In Search of the Ice Pop", "syncedAt": "2026-12-19T10:00:00Z", "status": "...",
+             "applied": { "project.json": "<md5>", "ui-text.json": "<md5>", "conversations/1_3.json": "<md5>" } },
+  "check": { "ranAt": "...", "errors": 0, "warnings": 2,
+             "issues": [ { "severity": "Error|Warning", "category": "Text overflow", "message": "...",
+                           "conversation": "Intro1", "lineId": 15, "where": null } ] }   // at most 2000
+}
+```
+
+The tool shows it on Overview (files saved since Unity applied them, by md5) and puts the issues the tool can't
+check itself (text overflow, fonts) on their lines.
 
 ## Import file
 
