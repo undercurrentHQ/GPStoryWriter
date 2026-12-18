@@ -795,3 +795,16 @@ img.cut-in.large { max-width: 100%; max-height: 70vh; margin: 0 auto; }
 .day-bar > span { display: block; width: 100%; min-height: 2px; border-radius: 3px; background: var(--accent, #c9a86a); }
 .day-bar > span.met { background: var(--ok, #6cbf7a); }
 .day-bar > span.neg { background: var(--bad, #d06a5a); opacity: 0.7; }
+
+/* One character's lines */
+.voice-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.voice-head h2 { margin: 0; }
+.voice-scene { margin: 22px 0 6px; color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .04em; }
+.voice-conv { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; margin-bottom: 8px; }
+.voice-conv-name { display: inline-block; font-weight: 600; margin-bottom: 4px; }
+.voice-line { padding: 5px 0; border-top: 1px solid color-mix(in srgb, var(--line) 50%, transparent); }
+.voice-line:first-of-type { border-top: 0; }
+.voice-text { color: var(--text); text-decoration: none; display: block; line-height: 1.6; }
+.voice-text:hover { text-decoration: underline; }
+.voice-before { color: var(--dim); font-size: 13px; }
+.voice-source { font-size: 13px; }

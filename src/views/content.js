@@ -21,6 +21,7 @@ import { exportScript } from "../export.js";
 import { downloadBackup } from "../backup.js";
 import { notInUnityYet, ago } from "../unity.js";
 import { recordProgress, progressSummary, setGoal } from "../progress.js";
+import { characterLines } from "./voice.js";
 
 const ID = /^[A-Za-z][A-Za-z0-9]*$/;
 const FLAG = /^[A-Za-z][A-Za-z0-9_]*$/;
@@ -529,7 +530,7 @@ function characterStats(ctx) {
         const scenes = sceneList(s);
         const name = ctx.data.text(s.id, ctx.locale) ?? s.id;
         return h(`tr${s.lines ? "" : ".dim"}`,
-          h("td", name, name !== s.id ? h("span.dim", ` ${s.id}`) : null, s.unknown ? h("span.warn", " not a character") : null, !s.lines ? h("span.warn", " never speaks") : null),
+          h("td", s.lines ? h("a", { href: `${ctx.base}/characters/${encodeURIComponent(s.id)}`, title: "Read all their lines" }, name) : name, name !== s.id ? h("span.dim", ` ${s.id}`) : null, s.unknown ? h("span.warn", " not a character") : null, !s.lines ? h("span.warn", " never speaks") : null),
           h("td.num", h("span.share", { style: { "--w": `${(s.lines / total) * 100}%` } }), s.lines.toLocaleString()),
           h("td.num", s.words.toLocaleString()),
           h("td.num", { title: [...s.convs].join(", ") }, s.convs.size),
@@ -538,6 +539,7 @@ function characterStats(ctx) {
 }
 
 function characters(root, ctx) {
+  if (ctx.item) return characterLines(root, ctx, ctx.item);
   const u = usage(ctx);
   const p = ctx.data.project;
   const changed = () => {
@@ -594,7 +596,7 @@ function characters(root, ctx) {
               changed();
             } },
           ]).catch(fail) }, "⋯")),
-        h("p.muted", used(u.speakers.get(c.id))),
+        h("p.muted", used(u.speakers.get(c.id)), u.speakers.get(c.id)?.size ? [" · ", h("a", { href: `${ctx.base}/characters/${encodeURIComponent(c.id)}` }, "Read their lines")] : null),
         h("div.toggles",
           toggle("Portrait", c.hasPortrait, (v) => { c.hasPortrait = v; changed(); }, "Off for a speaker shown only by name"),
           toggle("Chat icon", c.hasChatIcon, (v) => { c.hasChatIcon = v; changed(); }, "An icon in phone conversations"),

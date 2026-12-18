@@ -58,6 +58,8 @@ owner. Data lives in Google Drive (one folder per game, format in `FORMAT.md`); 
 12. Done 2026-12-19: spell check in each text's language (richField `lang`), Ctrl+Enter (same speaker) and Alt+S (speaker
    picker) while writing, writing progress on Overview (progress.js: daily source-word totals in localStorage per game,
    optional daily goal).
+13. Done 2026-12-19: one character's lines (views/voice.js, #/p/<id>/characters/<characterId>): every line they say in
+   story order, filter, optional line before, links to each line; linked from the character cards and Who speaks.
 10. Done 2026-12-19: Ctrl+K jump (jump.js), "Save a copy" zip (backup.js), style notes per language and glossary
    (lint.js styleProblems, level "style"), history shows what changed since a version (diff.js), text fit from Unity's
    measured boxes (fit.js), play-through coverage on the Story map.
