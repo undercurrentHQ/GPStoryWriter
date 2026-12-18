@@ -515,3 +515,24 @@ tr:hover .row-del { opacity: 1; }
 .rule-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); }
 .rule-row .cond-value { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card.minigame .side-head { margin-top: 10px; }
+
+/* ---- Room editor ---- */
+.room-canvas { max-width: 1024px; margin: 6px 0 12px; }
+.room-stage { position: relative; width: 100%; aspect-ratio: 512 / 288; background: #1b1816; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; user-select: none; }
+.room-bg { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }
+.hotspot { position: absolute; box-sizing: border-box; border: 1.5px solid rgba(120, 200, 255, 0.9); background: rgba(120, 200, 255, 0.08); cursor: move; touch-action: none; }
+.hotspot img { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }
+.hotspot.area { border-style: dashed; }
+.hotspot.area img { opacity: 0.35; }
+.hotspot.faint { opacity: 0.55; }
+.hotspot.locked { cursor: pointer; border-color: rgba(200, 200, 200, 0.7); }
+.hotspot.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); z-index: 2; }
+.hs-name { position: absolute; left: 0; top: -1px; transform: translateY(-100%); font-size: 11px; white-space: nowrap; background: rgba(0, 0, 0, 0.65); color: #fff; padding: 0 4px; border-radius: 3px; pointer-events: none; }
+.hotspot:not(.on):not(:hover) .hs-name { opacity: 0.75; }
+.hs-resize { position: absolute; right: -5px; bottom: -5px; width: 10px; height: 10px; background: var(--accent); border-radius: 2px; cursor: nwse-resize; }
+.hotspot-editor h4 { margin: 14px 0 2px; }
+.nums { display: flex; gap: 10px; flex-wrap: wrap; }
+.num-field { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 13px; }
+.input.num { width: 72px; }
+.picture-row { display: flex; align-items: center; gap: 14px; }
+.chip.unity-only { color: var(--muted); }

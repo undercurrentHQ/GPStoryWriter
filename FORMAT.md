@@ -81,6 +81,19 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
       "background": "spriteName" | null,        // export only
       "picture": "media/backgrounds/..." | null, "ambience": "clipName" | null,
       "neighbors": { "left": "Hall", "right": null, "up": null, "down": null },
+      "hotspots": [ {                      // the room's clickable things (absent: not brought in yet; 2D rooms: none)
+          "id": "Desk",                    // its path in the prefab ("Panel/Desk"); new ones: a plain name
+          "x": 60, "y": 90, "w": 54, "h": 88,  // canvas units from the background's top left (512 × 288)
+          "locked": false,                 // rotated or scaled in Unity: placed there only
+          "picture": "media/rooms/Bedroom/Desk.png", "invisible": false,   // invisible: a click area
+          "hidden": false, "visibleWhen": <condition> | null,       // start state, or a rule
+          "notClickable": false, "clickableWhen": <condition> | null,
+          "rules": [ <rule> ], "default": "ConversationName",       // click: first rule met, else default
+          "location": "Hall", "pickUp": { "item": "Tape", "amount": 1, "inventory": true, "tempFlag": false, "persistentFlag": false },
+          "sound": "clipName", "tooltip": { "table": "UI_Text", "key": "..." },
+          "positions": [ { "when": <condition>, "x": 70, "y": 90 } ],   // first met moves its top-left corner there
+          "unity": [ "runs code when clicked", ... ]   // export only: what only Unity changes (kept as it is)
+      } ],
       "arrivalRules": [ Rule ]
   } ],
 
@@ -101,7 +114,7 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
 ### Media
 
 A picture is named by its path in the folder. A Unity asset's path is `media/<kind>/<file name>` (kinds: `portraits/<Character>`,
-`chat-icons`, `item-icons`, `covers`, `backgrounds`, `sounds`), or, for a file the sync imported, its place under `Assets/Story Writer Media/`
+`chat-icons`, `item-icons`, `covers`, `backgrounds`, `rooms/<Location>`, `sounds`), or, for a file the sync imported, its place under `Assets/Story Writer Media/`
 (sounds: `Assets/Sounds/Story Writer/`). Export Project copies Unity's files to those paths; the tool uploads them
 ("Bring in the pictures and sounds") and fills in the paths project.json doesn't have yet. A path that names an asset
 Unity has is assigned as it is; any other is imported from the downloaded file. A sound whose name Unity doesn't have

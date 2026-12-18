@@ -134,6 +134,8 @@ export async function importMedia(data, fileList, onProgress) {
   for (const l of p.locations ?? []) {
     const e = exported.locations?.find((x) => x.id === l.id);
     if (e) fill(l, e, ["picture"]);
+    // the room's clickable things come over once, as Unity has them
+    if (e?.hotspots && l.hotspots == null) l.hotspots = e.hotspots;
   }
   p.media = true;
   return uploads.length;

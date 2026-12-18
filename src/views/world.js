@@ -7,6 +7,7 @@ import { parseSignals } from "../project.js";
 import { mediaUrl } from "../media.js";
 import { imageSlot, soundButton } from "./media-ui.js";
 import { textField, setText, toggle, pickerButton, convLink, validId } from "./content.js";
+import { roomSection } from "./room.js";
 
 const projectChanged = (ctx) => ctx.session.projectChanged();
 
@@ -180,7 +181,7 @@ function valueItems(ctx, kind) {
 }
 
 // When a rule applies: rows of [is / is not] [kind] [value], all or any of them. Resolves with the condition or null.
-function whenDialog(ctx, when) {
+export function whenDialog(ctx, when) {
   return new Promise((resolve) => {
     const rows = (when?.requirements ?? []).map((r) => ({ ...r, kind: r.kind === "State" ? "Flag" : r.kind }));
     let any = when?.match === "Any";
@@ -223,7 +224,7 @@ function whenDialog(ctx, when) {
 }
 
 // An editable first-match rule list (arrival rules). onChange() after every edit.
-function ruleList(ctx, rules, onChange) {
+export function ruleList(ctx, rules, onChange) {
   const conversations = () => [...ctx.data.byName.keys()].sort().map((n) => ({ value: n, label: n }));
   const change = () => {
     onChange();
@@ -376,7 +377,7 @@ function roomEditor(ctx, l, remove) {
     h("h3", "On arrival"),
     h("p.hint", "Checked top to bottom each time the player arrives; the first that applies starts its conversation."),
     ruleList(ctx, l.arrivalRules ??= [], () => projectChanged(ctx)),
-    h("p.hint", "Clickable things in the room are still placed in Unity (the room editor comes next)."));
+    roomSection(ctx, l));
 }
 
 // ---- Mini games -------------------------------------------------------------------------------------

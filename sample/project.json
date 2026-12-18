@@ -183,7 +183,7 @@
     },
     {
       "id": "Hall",
-      "is2D": true,
+      "is2D": false,
       "neighbors": {
         "left": "Kitchen"
       },
@@ -202,6 +202,50 @@
           "conversation": "Note",
           "once": true,
           "addToLog": true
+        }
+      ],
+      "picture": "media/covers/Morning.png",
+      "hotspots": [
+        {
+          "id": "Key",
+          "x": 300,
+          "y": 200,
+          "w": 32,
+          "h": 32,
+          "picture": "media/item-icons/Key.png",
+          "pickUp": {
+            "item": "Key",
+            "amount": 1,
+            "inventory": true
+          }
+        },
+        {
+          "id": "Door",
+          "x": 40,
+          "y": 60,
+          "w": 70,
+          "h": 140,
+          "invisible": true,
+          "rules": [
+            {
+              "when": {
+                "match": "All",
+                "requirements": [
+                  {
+                    "kind": "Flag",
+                    "not": false,
+                    "value": "Temp_SawNote"
+                  }
+                ]
+              },
+              "conversation": "Note",
+              "once": true,
+              "addToLog": true
+            }
+          ],
+          "unity": [
+            "runs code when clicked"
+          ]
         }
       ]
     }
