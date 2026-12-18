@@ -51,6 +51,10 @@ owner. Data lives in Google Drive (one folder per game, format in `FORMAT.md`); 
    rooms with hotspots (visible/clickable/position rules, pick-ups, click rules/default, moves), arrows, arrival rules,
    Next_ chains, mini games finished with a button then their follow-up, NextStoryScene; "no control" offers a way on.
    Each conversation starts on no branch. Game-code signals and code on click are only logged.
+11. Done 2026-12-19: translation CSV export/import (csv.js, translate.js), Unity's Smoke/Resume Test findings in the
+   report (Overview, Story map, conversation), offline: games opened before open from IndexedDB without signing in
+   (views/project.js recentGames; `navigator` is shadowed there by the sidebar function: use window.navigator),
+   "Install app" button (beforeinstallprompt), conversation groups renamed or deleted (empty only) from the sidebar ⋯.
 10. Done 2026-12-19: Ctrl+K jump (jump.js), "Save a copy" zip (backup.js), style notes per language and glossary
    (lint.js styleProblems, level "style"), history shows what changed since a version (diff.js), text fit from Unity's
    measured boxes (fit.js), play-through coverage on the Story map.

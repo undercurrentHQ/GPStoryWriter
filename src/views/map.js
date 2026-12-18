@@ -4,6 +4,7 @@
 import { h } from "../dom.js";
 import { signalsIn, conversationArgs } from "../storyflow.js";
 import { playStory } from "./player.js";
+import { testStatus } from "../unity.js";
 
 const sceneOfRule = (r) => (r.when?.requirements ?? []).find((q) => q.kind === "StoryScene" && !q.not)?.value ?? null;
 
@@ -51,11 +52,14 @@ export function mapView(root, ctx) {
   const reached = new Set();
   // Unity's automated play-through: where it really played each conversation
   const played = data.unity?.playthrough?.conversations ?? null;
+  const tested = testStatus(data);
   const showPlayed = played && localStorage.getItem("gpsw:map-played") !== "off";
   const link = (name) => {
     const at = showPlayed ? played[name] : undefined;
     const title = !showPlayed ? undefined : at ? `The play-through played it in ${at.storyScene ?? "?"}${at.location ? " at " + at.location : ""}${at.chained ? " (chained)" : at.freeMove ? " (free move)" : ""}` : "The play-through never played it";
-    return h(`a.map-conv${showPlayed ? (at ? ".played" : ".unplayed") : ""}`, { href: `${ctx.base}/conversations/${encodeURIComponent(data.byName.get(name).file.name)}`, title }, name);
+    const t = tested.get(name);
+    return h("span.map-conv-wrap", h(`a.map-conv${showPlayed ? (at ? ".played" : ".unplayed") : ""}`, { href: `${ctx.base}/conversations/${encodeURIComponent(data.byName.get(name).file.name)}`, title }, name),
+      t ? h(`span.map-test.${t === "error" ? "bad" : "warn"}`, { title: t === "error" ? "Unity's Smoke or Resume Test failed here (see the conversation)" : "Unity's Smoke or Resume Test warned here" }, t === "error" ? " ✕ test failed" : " ⚠ test warning") : null);
   };
 
   // A conversation and everything it leads to in this story scene, once each.

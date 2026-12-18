@@ -267,6 +267,10 @@ every sync and Content Check:
   "layout": [ { "box": "dialogue box" | "choice button", "locale": "en", "font": "...", "width": 1180, "height": 150,
                 "lineHeight": 48, "fontSize": 36, "space": 9.5, "defaultAdvance": 20,
                 "advances": { "a": 18.2, "胶": 36 } } ],   // per language: every character the story uses there
+  "tests": { "Smoke Test": { "ranAt": "2026-12-19 10:00", "outcome": "1 failed", "failed": 1, "warnings": 0,
+                             "findings": [ { "severity": "Error", "conversation": "SealWindow2", "storyScene": "...",
+                                             "location": "...", "label": "SealWindow2 [option 2/2]", "message": "..." } ] },
+             "Resume Test": { ... } },              // last runs (Logs/*Findings.json); at most 1000 findings each
   "playthrough": { "recordedAt": "...",                     // from StoryPlaythroughMap.json, when the game has one
                    "conversations": { "Intro1": { "storyScene": "BedroomIntro", "location": "Bedroom",
                                                   "freeMove": false, "chained": false } } }
@@ -274,7 +278,16 @@ every sync and Content Check:
 ```
 
 With `layout`, the tool wraps every line itself as you type (`src/fit.js`) and drops Unity's own "Text overflow"
-results; with `playthrough`, the Story map marks what the play-through played.
+results; with `playthrough`, the Story map marks what the play-through played; `tests` show on Overview, the Story map
+and the conversation they're about.
+
+## Translation CSV
+
+`⇩ CSV` on the Translation page writes the rows shown: `id, where, speaker, status, source (<src>), translation (<loc>),
+notes` (UTF-8 with BOM, CRLF). `id` is `<conversation file>#<lineId>` or `ui:<key>`. `⇧ CSV` reads such a file back
+(comma, semicolon or tab), takes the language from the `translation (<code>)` header, and previews every change; empty
+cells never remove a translation, rows whose markup differs from the source are left out, and a row whose source text
+changed since the export stays "Source changed".
 
 The tool shows it on Overview (files saved since Unity applied them, by md5) and puts the issues the tool can't
 check itself (text overflow, fonts) on their lines.

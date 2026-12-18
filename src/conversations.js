@@ -62,8 +62,9 @@ export async function newConversation(ctx, scene) {
   if (chosen === "new") {
     const group = await ask({
       title: "New conversation group", label: "Group name", placeholder: "e.g. Harbor",
-      hint: "Groups keep a game's conversations apart (a part of the story, or a place). Unity numbers them; the name is for you.",
-      validate: (v) => (!v.trim() ? "Give it a name." : scenes.some((s) => s.name === v.trim()) ? "There is a group with that name." : null),
+      hint: "Groups keep a game's conversations apart (a part of the story, or a place). Saves record read lines by the group's name, so settle on it before the game is out.",
+      validate: (v) => (!v.trim() ? "Give it a name." : /[\\/:*?"<>|]/.test(v) ? "No \\ / : * ? \" < > | (it's part of Unity's asset names)."
+        : scenes.some((s) => s.name.toLowerCase() === v.trim().toLowerCase()) ? "There is a group with that name." : null),
       ok: "Add",
     });
     if (!group) return;

@@ -52,7 +52,11 @@ export async function signIn(prompt = "") {
 }
 
 export async function token() {
-  return saved()?.token ?? signIn("");
+  const t = saved()?.token;
+  if (t) return t;
+  // no connection: fail at once as a network error (callers then use the copy on this computer)
+  if (!navigator.onLine) throw new TypeError("Offline");
+  return signIn("");
 }
 
 export function signOut() {

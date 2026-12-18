@@ -35,3 +35,23 @@ route();
 
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 
+// "Install app": Chrome and Edge offer it once the page qualifies (manifest + service worker); hidden once installed
+// or when already running as the app.
+let installPrompt = null;
+addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  $("#install").hidden = matchMedia("(display-mode: standalone)").matches;
+});
+addEventListener("appinstalled", () => {
+  installPrompt = null;
+  $("#install").hidden = true;
+});
+$("#install").addEventListener("click", async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice.catch(() => {});
+  installPrompt = null;
+  $("#install").hidden = true;
+});
+

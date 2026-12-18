@@ -258,6 +258,20 @@ function unityCard(ctx) {
     pending.length ? h("p.hint.small", "Unity picks changes up when its window gets focus and before play mode (with Sync Automatically on).") : null,
     check ? h("p", `Content Check ${ago(check.ranAt)}: `,
       h(check.errors ? "b.bad" : "span.ok", `${check.errors} error(s)`), ", ", h(check.warnings ? "span.warn" : "span.ok", `${check.warnings} warning(s)`), ".") : h("p.dim", "No Content Check results yet."),
+    Object.entries(r.tests ?? {}).map(([test, t]) => {
+      const findings = t.findings ?? [];
+      const errors = findings.filter((f) => f.severity === "Error");
+      return [
+        h("p", `${test} ${t.ranAt ? "ran " + t.ranAt : ""}: `, h(t.failed ? "b.bad" : "span.ok", t.outcome ?? "?"),
+          t.warnings ? h("span.warn", `, ${t.warnings} with warnings`) : null, "."),
+        findings.length ? h("details.unity-issues", { open: errors.length > 0 && errors.length <= 10 },
+          h("summary", h("b", test), h("span.dim", ` ${errors.length} error(s), ${findings.length - errors.length} warning(s)`)),
+          h("ul", findings.slice(0, 200).map((f) => {
+            const c = f.conversation && data.byName.get(f.conversation);
+            return h(`li.${f.severity === "Error" ? "bad" : "warn"}`, c ? h("a", { href: `${ctx.base}/conversations/${encodeURIComponent(c.file.name)}` }, f.conversation) : h("span.dim", f.label ?? ""),
+              f.label && c && f.label !== f.conversation ? h("span.dim", ` (${f.label})`) : null, " — ", h("span.issue-text", f.message));
+          }))) : null];
+    }),
     [...byCategory].map(([category, list]) => h("details.unity-issues", { open: list.some((i) => i.severity === "Error") && list.length <= 20 },
       h("summary", h("b", category), h("span.dim", ` ${list.length}`)),
       h("ul", list.slice(0, 200).map((i) => {

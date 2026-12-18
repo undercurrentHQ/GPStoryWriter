@@ -9,6 +9,7 @@ import { conversationView } from "./conversation.js";
 import { contentView } from "./content.js";
 import { loadUnityReport, watchUnityReport } from "../unity.js";
 import { installJump } from "../jump.js";
+import { menu, ask, confirm } from "../pickers.js";
 
 const LOCALE_KEY = "gpsw.locale";
 let current = null; // { folderId, data, session }
@@ -47,10 +48,25 @@ export const SECTIONS = [
   ["translate", "Translation"],
 ];
 
+// Games opened on this computer (their copy is kept in IndexedDB): listed on the start page, openable offline.
+const RECENT_KEY = "gpsw:recent";
+const offlineOk = new Set();
+export const recentGames = () => { try { return JSON.parse(localStorage.getItem(RECENT_KEY)) ?? []; } catch { return []; } };
+function rememberGame(id, name) {
+  if (id === SAMPLE) return;
+  const list = recentGames().filter((g) => g.id !== id);
+  list.unshift({ id, name, at: Date.now() });
+  localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 12)));
+}
+
 export function projectView(root, { folderId, section = "conversations", item, line }) {
-  if (folderId !== SAMPLE && !google.isSignedIn() && !(current?.folderId === folderId)) {
+  // offline (or choosing to): the copy kept on this computer opens without signing in; edits save once online again
+  if (folderId !== SAMPLE && !google.isSignedIn() && !(current?.folderId === folderId) && window.navigator.onLine && !offlineOk.has(folderId)) {
+    const recent = recentGames().find((g) => g.id === folderId);
     root.append(h("section.card.narrow", h("p", "Sign in to open this game."),
-      h("button.btn.primary", { type: "button", onclick: () => google.signIn("consent").then(() => dispatchEvent(new HashChangeEvent("hashchange")), fail) }, "Sign in with Google")));
+      h("button.btn.primary", { type: "button", onclick: () => google.signIn("consent").then(() => dispatchEvent(new HashChangeEvent("hashchange")), fail) }, "Sign in with Google"),
+      recent ? h("p.hint", h("button.link", { type: "button", onclick: () => { offlineOk.add(folderId); dispatchEvent(new HashChangeEvent("hashchange")); } }, "Open the copy on this computer"),
+        ` (as of ${new Date(recent.at).toLocaleString()}; your edits are saved to Drive after you sign in)`) : null));
     return;
   }
 
@@ -61,10 +77,11 @@ export function projectView(root, { folderId, section = "conversations", item, l
 
   const progress = h("p.muted", "Opening…");
   root.append(h("section.card.narrow", progress));
-  loadProject(folderId, (done, total) => (progress.textContent = `Opening… ${done} / ${total} conversations`))
+  loadProject(folderId, (done, total) => (progress.textContent = `Opening… ${done} / ${total} conversations`), { cacheOnly: !google.isSignedIn() })
     .then(async (loaded) => {
       if (current?.session && current.session.pending) await current.session.flush().catch(() => {});
       const data = indexProject(loaded);
+      rememberGame(folderId, data.folder?.name ?? data.project.game);
       const session = createSession(data);
       current = { folderId, data, session };
       session.onState((state, error) => {
@@ -114,15 +131,19 @@ function navigator(ctx) {
   // conversations, grouped by scene
   const filter = h("input.input.search", { type: "search", placeholder: "Find a conversation…  (Ctrl+K: anything)" });
   const tree = h("div.conv-tree");
-  const groups = new Map();
+  // every group, empty ones too (so they can be renamed or deleted), in the project's order
+  const groups = new Map(data.project.scenes.map((s) => [s.value, []]));
   for (const c of data.conversations) {
-    const scene = data.sceneNames.get(c.data.scene) ?? String(c.data.scene);
-    if (!groups.has(scene)) groups.set(scene, []);
-    groups.get(scene).push(c);
+    if (!groups.has(c.data.scene)) groups.set(c.data.scene, []);
+    groups.get(c.data.scene).push(c);
   }
-  for (const [scene, list] of groups) {
+  for (const [value, list] of groups) {
+    const scene = data.sceneNames.get(value) ?? String(value);
+    const known = data.project.scenes.find((s) => s.value === value);
     const details = h("details.group", { open: list.some((c) => c.file.name === item) },
-      h("summary", scene, h("span.dim", ` ${list.length}`)),
+      h("summary", scene, h("span.dim", ` ${list.length}`),
+        known ? h("button.mini.faint.group-menu", { type: "button", title: "Rename or delete this group", "aria-label": `${scene} group menu`,
+          onclick: (e) => { e.preventDefault(); e.stopPropagation(); groupMenu(ctx, known, list.length, e.currentTarget).catch(fail); } }, "⋯") : null),
       list.map((c) => h(`a.conv-link${c.file.name === item ? ".active" : ""}`, { href: `${base}/conversations/${encodeURIComponent(c.file.name)}`, dataset: { name: c.data.name.toLowerCase() } }, c.data.name)));
     tree.append(details);
   }
@@ -150,6 +171,41 @@ function navigator(ctx) {
     if (active) nav.scrollTop = active.offsetTop - nav.clientHeight / 2;
   });
   return nav;
+}
+
+// ---- Conversation groups ----------------------------------------------------------------------------
+
+async function groupMenu(ctx, group, count, anchor) {
+  await menu(anchor, [
+    { label: "Rename…", icon: "✎", run: () => renameGroup(ctx, group) },
+    { label: "Delete", icon: "✕", danger: true, disabled: count > 0, hint: count > 0 ? `Only an empty group: move or delete its ${count} conversation(s) first` : undefined, run: () => deleteGroup(ctx, group) },
+  ], group.name);
+}
+
+async function renameGroup(ctx, group) {
+  const scenes = ctx.data.project.scenes;
+  const name = await ask({
+    title: `Rename the group ${group.name}`, label: "Group name", value: group.name,
+    hint: "Saves remember which lines were read by group name and line id: after a rename, lines read under the old name count as unread (fast-forward stops at them once more). Fine before release. Unity renames the conversation assets on its next sync.",
+    validate: (v) => (!v.trim() ? "Give it a name." : /[\\/:*?"<>|]/.test(v) ? "No \\ / : * ? \" < > | (it's part of Unity's asset names)."
+      : scenes.some((s) => s !== group && s.name.toLowerCase() === v.trim().toLowerCase()) ? "There is a group with that name." : null),
+  });
+  if (!name || name.trim() === group.name) return;
+  group.name = name.trim();
+  ctx.data.sceneNames.set(group.value, group.name);
+  ctx.session.projectChanged();
+  dispatchEvent(new HashChangeEvent("hashchange"));
+}
+
+async function deleteGroup(ctx, group) {
+  const p = ctx.data.project;
+  if (ctx.data.conversations.some((c) => c.data.scene === group.value)) return;
+  if (!(await confirm("Delete the group", `Delete the empty group “${group.name}”?`, "Delete", true))) return;
+  // its id counters stay in project.json, so a group made later with the same number never reuses an id
+  p.scenes.splice(p.scenes.indexOf(group), 1);
+  ctx.data.sceneNames.delete(group.value);
+  ctx.session.projectChanged();
+  dispatchEvent(new HashChangeEvent("hashchange"));
 }
 
 export function localePicker(ctx) {

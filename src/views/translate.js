@@ -7,6 +7,7 @@ import { sourceHash } from "../hash.js";
 import { confirm, ask, pick } from "../pickers.js";
 import { LANGUAGES } from "../project.js";
 import { aiKey, setAiKey, draftTranslations } from "../ai.js";
+import { toCsv, parseCsv } from "../csv.js";
 
 const PAGE = 150;
 const state = { locale: null, filter: "todo", scope: "all", query: "", limit: PAGE, tab: "texts" };
@@ -89,6 +90,94 @@ const STATUS = { missing: "Missing", outdated: "Source changed", draft: "Claude'
 
 // Markup that must survive translation: commands like [$wait:1] and colour tags.
 const tokens = (text) => (text.match(/\[[^\]]*\]/g) ?? []).map((t) => (t.startsWith("[$") ? t : t.replace(/\d/g, "#"))).sort().join(" ");
+
+// ---- CSV ----------------------------------------------------------------------------------------------
+
+const rowId = (r) => (r.kind === "line" ? `${r.entry.file.name}#${r.id}` : `ui:${r.key}`);
+
+function exportCsv(ctx, shown, src, loc, nameOf) {
+  const { data } = ctx;
+  const speaker = (id) => (id ? data.text(id, src) ?? id : "");
+  const terms = (data.project.glossary ?? []).filter((g) => g.term && g.text?.[loc]);
+  const table = [["id", "where", "speaker", "status", `source (${src})`, `translation (${loc})`, "notes"]];
+  for (const r of shown) {
+    const source = r.holder.text?.[src] ?? "";
+    const notes = terms.filter((g) => source.includes(g.term)).map((g) => `${g.term} = ${g.text[loc]}`);
+    if (r.choice) notes.unshift("choice button (keep it short)");
+    table.push([rowId(r), r.kind === "line" ? r.entry.data.name : "UI text", r.kind === "line" ? speaker(r.speaker) : "", STATUS[statusOf(r, src, loc)],
+      source, r.holder.text?.[loc] ?? "", notes.join("; ")]);
+  }
+  const a = h("a", { href: URL.createObjectURL(new Blob([toCsv(table)], { type: "text/csv;charset=utf-8" })), download: `${data.project.game} ${nameOf(loc)} (${loc}).csv` });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  toast(`${shown.length} row(s) exported. Fill the translation column and bring the file back with ⇧ CSV.`);
+}
+
+async function importCsv(ctx, rows, src, nameOf) {
+  const p = ctx.data.project;
+  const file = await new Promise((resolve) => {
+    const input = h("input", { type: "file", accept: ".csv,text/csv,.tsv,.txt", onchange: () => resolve(input.files[0] ?? null) });
+    input.click();
+  });
+  if (!file) return;
+  const table = parseCsv(await file.text());
+  const head = (table.shift() ?? []).map((c) => c.trim().toLowerCase());
+  const idCol = head.indexOf("id");
+  const trCol = head.findIndex((c) => c.startsWith("translation"));
+  const srcCol = head.findIndex((c) => c.startsWith("source"));
+  if (idCol < 0 || trCol < 0) return toast("This CSV has no id or translation column (export one with ⇩ CSV to see the layout).", "bad", 8000);
+  const loc = head[trCol].match(/\(([^)]+)\)/)?.[1] ?? state.locale;
+  const locale = p.locales.find((l) => l.code.toLowerCase() === loc.toLowerCase());
+  if (!locale || locale.code === src) return toast(`The translation column is for “${loc}”, which isn't a translation language of this game.`, "bad", 8000);
+  const code = locale.code;
+
+  const byId = new Map(rows.map((r) => [rowId(r), r]));
+  const changes = [];
+  const skipped = [];
+  for (const cells of table) {
+    const id = (cells[idCol] ?? "").trim();
+    const value = (cells[trCol] ?? "").replace(/\r/g, "");
+    if (!id) continue;
+    const r = byId.get(id);
+    if (!r) { skipped.push({ id, why: "no such line any more" }); continue; }
+    const old = r.holder.text?.[code] ?? "";
+    if (value === old) continue;
+    const where = r.kind === "line" ? `${r.entry.data.name} · ${r.id}` : r.key;
+    if (!value.trim()) { skipped.push({ id: where, why: "empty in the file (a translation is never removed by an import)" }); continue; }
+    const source = r.holder.text?.[src] ?? "";
+    if (tokens(value) !== tokens(source)) { skipped.push({ id: where, why: `markup differs from the source (${tokens(source) || "none"} → ${tokens(value) || "none"})`, value }); continue; }
+    // translated from an older source text: keep it marked "Source changed"
+    const fileSource = srcCol >= 0 ? (cells[srcCol] ?? "").replace(/\r/g, "") : source;
+    changes.push({ r, where, old, value, staleSource: fileSource !== source ? fileSource : null });
+  }
+  if (!changes.length) {
+    return modal({ title: "Nothing to import", body: h("div", h("p", `No ${locale.name} translation in ${file.name} differs from what's here.`),
+      skipped.length ? skippedList(skipped) : null) });
+  }
+  const ok = await modal({
+    title: `Import ${locale.name} from ${file.name}`, wide: true,
+    body: h("div.csv-preview",
+      h("p", `${changes.length} translation(s) will change.`, changes.some((c) => c.staleSource) ? " Rows whose source text changed since the export stay marked “Source changed”." : ""),
+      h("div.csv-changes", changes.slice(0, 400).map((c) => h("div.csv-change",
+        h("div.dim.small", c.where, c.staleSource ? h("span.warn", " · source changed since the export") : null),
+        c.old ? h("div.diff-before", h("del", c.old)) : null,
+        h("div.diff-after", h("ins", c.value))))),
+      changes.length > 400 ? h("p.dim", `…and ${changes.length - 400} more.`) : null,
+      skipped.length ? skippedList(skipped) : null),
+    actions: [{ label: "Cancel", value: false }, { label: `Apply ${changes.length}`, kind: "primary", value: true }],
+  });
+  if (!ok) return;
+  for (const c of changes) c.r.save(code, c.value, c.staleSource != null ? sourceHash(c.staleSource) : undefined);
+  state.locale = code;
+  toast(`Imported ${changes.length} ${locale.name} translation(s).${skipped.length ? ` ${skipped.length} row(s) left out.` : ""}`);
+}
+
+function skippedList(skipped) {
+  return h("details.csv-skipped", h("summary.warn", `${skipped.length} row(s) left out`),
+    h("ul", skipped.slice(0, 200).map((s) => h("li", h("b", s.id), " — ", s.why, s.value ? h("div.dim.small", s.value) : null))));
+}
 
 // ---- zh-Hans → zh-Hant, learned from the game's own text ---------------------------------------------
 
@@ -256,6 +345,8 @@ function texts(root, ctx, rows, src, loc, nameOf) {
       search,
       h("span.muted", `${shown.length} row(s)`),
       hant ? h("button.btn.small-btn", { type: "button", onclick: () => fillHant().catch(fail) }, "Fill from 简体中文") : null,
+      h("button.btn.small-btn", { type: "button", title: `The rows shown, as a CSV file to translate in Excel or Google Sheets`, onclick: () => exportCsv(ctx, shown, src, loc, nameOf) }, "⇩ CSV"),
+      h("button.btn.small-btn", { type: "button", title: `Bring back a translated CSV: shows every change before saving`, onclick: () => importCsv(ctx, rows, src, nameOf).then(redraw).catch(fail) }, "⇧ CSV"),
       h("button.btn.small-btn", { type: "button", title: "Translate the missing and changed rows shown with Claude",
         onclick: () => draftRows(ctx, shown.filter((r) => ["missing", "outdated"].includes(statusOf(r, src, loc))), src, loc).then(redraw).catch(fail) }, "✦ Draft with Claude")),
     shown.length ? null : h("p.hint", state.filter === "todo" ? `Nothing left to do in ${nameOf(loc)}.` : "No rows."),

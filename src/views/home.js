@@ -3,6 +3,7 @@ import { h, fail, toast, setCrumbs } from "../dom.js";
 import * as google from "../google.js";
 import * as drive from "../drive.js";
 import { readExportFolder, importExport, LANGUAGES, newProjectFiles, createProject } from "../project.js";
+import { recentGames } from "./project.js";
 
 const SA_KEY = "gpsw.serviceAccount";
 
@@ -19,10 +20,14 @@ export function homeView(root) {
   }
 
   if (!google.isSignedIn()) {
+    const recent = recentGames();
     root.append(h("section.card.narrow",
       h("h1", "GP Story Writer"),
       h("p.muted", "Write your games' stories anywhere. Your scripts stay in your own Google Drive."),
-      h("button.btn.primary.big", { type: "button", onclick: () => google.signIn("consent").then(() => homeView(root.replaceChildren() || root), fail) }, "Sign in with Google"),
+      navigator.onLine ? h("button.btn.primary.big", { type: "button", onclick: () => google.signIn("consent").then(() => homeView(root.replaceChildren() || root), fail) }, "Sign in with Google")
+        : h("p.warn", "You're offline. Games opened on this computer before still open; your edits are saved to Drive when you're back online."),
+      recent.length ? h("div.recent-games", h("h2", "On this computer"), recent.map((g) => h("a.project-tile", { href: `#/p/${g.id}` },
+        h("span.title", g.name), h("span.muted", "Opened " + new Date(g.at).toLocaleString())))) : null,
       sampleLink(),
     ));
     return;

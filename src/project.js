@@ -8,16 +8,17 @@ export const FORMAT = 1;
 // ---- Load -----------------------------------------------------------------------------------
 
 // Returns { folder, project, uiText, conversations: [{ file, data }], offline }.
-export async function loadProject(folderId, onProgress) {
+export async function loadProject(folderId, onProgress, { cacheOnly = false } = {}) {
   if (folderId === SAMPLE) return loadSample();
   let index;
   let offline = false;
   try {
+    if (cacheOnly || !navigator.onLine) throw new TypeError("Offline");
     index = await listProjectFiles(folderId);
     await putCached("index:" + folderId, index);
   } catch (e) {
     index = await getCached("index:" + folderId);
-    if (!index) throw e;
+    if (!index) throw e instanceof TypeError ? new Error("This game hasn't been opened on this computer yet, so there's no copy to open offline.") : e;
     offline = true;
   }
 

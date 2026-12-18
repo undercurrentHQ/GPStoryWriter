@@ -72,7 +72,33 @@ export function unityProblems(data, entry) {
     out.push({ lineId: i.lineId ?? null, level: i.severity === "Error" ? "error" : "warn", message: `Unity: ${i.message}${stale}` });
   }
   if (layout?.length) out.push(...fitProblems(data, entry.data.body, layout));
+  out.push(...testProblems(data, entry.data.name));
   return out;
+}
+
+// The Smoke Test's and Resume Test's findings about a conversation (no line: shown at the top of it).
+export function testProblems(data, name) {
+  const out = [];
+  for (const [test, t] of Object.entries(data.unity?.tests ?? {})) {
+    for (const f of t.findings ?? []) {
+      if (f.conversation !== name) continue;
+      out.push({ lineId: null, level: f.severity === "Error" ? "error" : "warn", message: `${test}${f.label && f.label !== name ? ` (${f.label})` : ""}: ${f.message}` });
+    }
+  }
+  return out;
+}
+
+// conversation → "error" | "warn" from the runtime tests
+export function testStatus(data) {
+  const status = new Map();
+  for (const t of Object.values(data.unity?.tests ?? {})) {
+    for (const f of t.findings ?? []) {
+      if (!f.conversation) continue;
+      if (f.severity === "Error") status.set(f.conversation, "error");
+      else if (!status.has(f.conversation)) status.set(f.conversation, "warn");
+    }
+  }
+  return status;
 }
 
 export function fitProblems(data, body, layout) {
