@@ -8,21 +8,27 @@ const UPLOAD = "https://www.googleapis.com/upload/drive/v3";
 export const FOLDER = "application/vnd.google-apps.folder";
 const FIELDS = "id,name,mimeType,md5Checksum,createdTime,modifiedTime,version,appProperties";
 
-async function call(url, init = {}, retry = true) {
+const RATE_REASONS = new Set(["rateLimitExceeded", "userRateLimitExceeded"]);
+const MAX_TRIES = 6;
+
+// Retries what Drive says to retry: an expired token once, and rate limits (429, or 403 with a rate-limit reason) and
+// server errors with exponential backoff (1, 2, 4, 8, 16 s, plus jitter), as Google's docs ask.
+async function call(url, init = {}, attempt = 0, reauthed = false) {
   const r = await fetch(url, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${await token()}` } });
-  if (r.status === 401 && retry) {
+  if (r.status === 401 && !reauthed) {
     dropToken();
-    return call(url, init, false);
+    return call(url, init, attempt, true);
   }
-  if ((r.status === 429 || r.status >= 500) && retry) {
-    await new Promise((res) => setTimeout(res, 1500));
-    return call(url, init, false);
+  if (r.ok) return r;
+
+  const body = await r.json().catch(() => ({}));
+  const reason = body.error?.errors?.[0]?.reason ?? body.error?.status;
+  const retryable = r.status === 429 || r.status >= 500 || (r.status === 403 && RATE_REASONS.has(reason));
+  if (retryable && attempt < MAX_TRIES - 1) {
+    await new Promise((res) => setTimeout(res, 1000 * 2 ** attempt + Math.random() * 500));
+    return call(url, init, attempt + 1, reauthed);
   }
-  if (!r.ok) {
-    const body = await r.json().catch(() => ({}));
-    throw new Error(`Drive: ${body.error?.message || r.status + " " + r.statusText}`);
-  }
-  return r;
+  throw new Error(`Drive: ${body.error?.message || r.status + " " + r.statusText}`);
 }
 
 const q = (s) => s.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
