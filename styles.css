@@ -567,3 +567,10 @@ tr:hover .row-del { opacity: 1; }
 .tr-glossary td { padding: 3px 4px; }
 .tr-glossary .input { width: 150px; }
 @media (max-width: 900px) { .tr-row { grid-template-columns: 1fr; } }
+.tr-lang .bar .draft { background: #8a7cf0; }
+.tr-row.draft { border-left-color: #8a7cf0; }
+.tr-row.draft .tr-status { color: #b0a6ff; }
+.tr-tools { display: flex; gap: 4px; }
+.tr-notes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.tr-notes-grid label { display: flex; flex-direction: column; gap: 4px; }
+.tr-notes-grid textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; }

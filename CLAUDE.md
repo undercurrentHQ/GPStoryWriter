@@ -38,7 +38,10 @@ owner. Data lives in Google Drive (one folder per game, format in `FORMAT.md`); 
 6. Localization workspace (grid, outdated tracking, glossary, zh-Hans → zh-Hant, optional AI drafts, UI text).
    Part 1 done (translate.js): grid of lines and UI text per language (missing / source changed, "Still right"), markup check,
    glossary (project.json), zh-Hant filled from zh-Hans with a character map learned from the game's own pairs (no CDN code).
-   UI text keeps `translatedFrom` per key in ui-text.json. Part 2: AI drafts.
+   UI text keeps `translatedFrom` per key in ui-text.json.
+   Part 2 done (ai.js): drafts from Claude (claude-opus-5-5, fetch with the user's own key kept in localStorage, never in
+   Drive or the repo), 25 rows a request with speaker, two lines before, glossary and per-language style notes; saved with
+   a `draft:<hash>` stamp until accepted or edited.
 7. Preview player, then a playable story in the browser.
 8. Retire ContentToolbox, DialogueSheetSync, the Google Sheets and NotionToGoogleSheets.
 

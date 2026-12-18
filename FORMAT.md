@@ -107,7 +107,8 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
 
   "sounds":  [ "clipName", ... ],            // Sound Library names (Sfx, ambience); files: media/sounds/<name>.<ext>
   "media": true,
-  "glossary": [ { "term": "术语", "text": { "en": "term" }, "note": "" } ],   // translation page: words always translated the same way                             // pictures are in media/ (until then Unity keeps its own sprites)
+  "glossary": [ { "term": "术语", "text": { "en": "term" }, "note": "" } ],   // translation page: words always translated the same way
+  "translationNotes": { "ja": "..." },      // translation page: style notes per language, sent to Claude with drafts                             // pictures are in media/ (until then Unity keeps its own sprites)
   "sprites": [ "spriteName", ... ]           // dialogue sprites ([$show:name])
 }
 ```
@@ -138,7 +139,7 @@ Requirement: `{ "kind": "Flag" | "State" | "ConversationRead" | "Item" | "StoryS
 
 ```jsonc
 { "format": 1, "strings": { "<key>": { "en": "...", "zh-Hans": "...", ... } },
-  "translatedFrom": { "<key>": { "en": "<hash>" } } }   // tool only: hash of the source text each translation was made from
+  "translatedFrom": { "<key>": { "en": "<hash>" } } }   // tool only: hash of the source text each translation was made from ("draft:<hash>": drafted by Claude, not checked yet)
 ```
 
 ## conversations/<scene>_<id>.json
@@ -167,7 +168,7 @@ scene; translation key `{scene}_{id}_{lineId}`). The tool assigns new ids from `
   "text": { "zh-Hans": "...", "en": "...", ... },   // markup: [c1]..[c], [$wait:0.5], ...
   "variable": "BookTitle",                   // instead of text: shows a dialogue variable (VarText)
   "flag": "", "signal": "", "sfx": "",
-  "translatedFrom": { "en": "<hash>" },      // per locale: hash of the source text it was translated from
+  "translatedFrom": { "en": "<hash>" },      // per locale: hash of the source text it was translated from ("draft:<hash>": Claude draft)
   "end": true                                // the conversation ends after this row; only written when it isn't
                                              // the last row (e.g. the end of a branch). Its signals wait for the end.
 }

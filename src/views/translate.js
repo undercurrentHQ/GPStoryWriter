@@ -1,9 +1,11 @@
 // Translation workspace: every line and UI text of one language in a grid, with what's missing or outdated (the source
-// changed since it was translated), a glossary, and zh-Hans → zh-Hant filled from the game's own converted text.
-import { h, fail, toast } from "../dom.js";
+// changed since it was translated), a glossary, zh-Hans → zh-Hant filled from the game's own converted text, and
+// drafts from Claude (marked as drafts until checked).
+import { h, fail, toast, modal } from "../dom.js";
 import { renderText } from "../markup.js";
 import { sourceHash } from "../hash.js";
-import { confirm } from "../pickers.js";
+import { confirm, ask } from "../pickers.js";
+import { aiKey, setAiKey, draftTranslations } from "../ai.js";
 
 const PAGE = 150;
 const state = { locale: null, filter: "todo", scope: "all", query: "", limit: PAGE, tab: "texts" };
@@ -15,17 +17,26 @@ function collect(ctx) {
   const { data, session } = ctx;
   const src = data.project.sourceLocale;
   const rows = [];
+  let recent = [];
+  const add = (r) => {
+    r.before = recent.slice(-2);
+    recent.push(r);
+    rows.push(r);
+  };
   const walk = (list, entry) => {
     for (const n of list ?? []) {
-      if (n.kind === "line" && n.text?.[src]) rows.push({ kind: "line", entry, holder: n, speaker: n.speaker, id: n.lineId });
+      if (n.kind === "line" && n.text?.[src]) add({ kind: "line", entry, holder: n, speaker: n.speaker, id: n.lineId });
       for (const o of n.options ?? []) {
-        if (n.kind === "choice" && o.text?.[src]) rows.push({ kind: "line", entry, holder: o, speaker: o.speaker, id: o.lineId, choice: true });
+        if (n.kind === "choice" && o.text?.[src]) add({ kind: "line", entry, holder: o, speaker: o.speaker, id: o.lineId, choice: true });
         walk(o.body, entry);
       }
       for (const c of n.cases ?? []) walk(c.body, entry);
     }
   };
-  for (const entry of data.conversations) walk(entry.data.body, entry);
+  for (const entry of data.conversations) {
+    recent = [];
+    walk(entry.data.body, entry);
+  }
 
   const strings = data.uiText.strings;
   const from = (data.uiText.translatedFrom ??= {});
@@ -35,14 +46,16 @@ function collect(ctx) {
   }
 
   for (const r of rows) {
-    r.save = (loc, value, keepStamp) => {
+    // draft: made by Claude and not checked yet (its stamp says so until someone edits or accepts it)
+    r.save = (loc, value, keepStamp, draft) => {
+      const stamp = (text) => keepStamp ?? (draft ? "draft:" : "") + sourceHash(text ?? "");
       if (r.kind === "line") {
         const holder = r.holder;
         holder.text ??= {};
         if (value) holder.text[loc] = value;
         else delete holder.text[loc];
         holder.translatedFrom ??= {};
-        if (value) holder.translatedFrom[loc] = keepStamp ?? sourceHash(holder.text[src] ?? "");
+        if (value) holder.translatedFrom[loc] = stamp(holder.text[src]);
         else delete holder.translatedFrom[loc];
         if (!Object.keys(holder.translatedFrom).length) delete holder.translatedFrom;
         session.changed(r.entry);
@@ -51,7 +64,7 @@ function collect(ctx) {
         if (value) t[loc] = value;
         else delete t[loc];
         const f = (from[r.key] ??= {});
-        if (value) f[loc] = keepStamp ?? sourceHash(t[src] ?? "");
+        if (value) f[loc] = stamp(t[src]);
         else delete f[loc];
         if (!Object.keys(f).length) delete from[r.key];
         session.uiTextChanged(r.key);
@@ -65,10 +78,13 @@ function statusOf(row, src, loc) {
   const text = row.holder.text ?? {};
   if (!text[loc]) return "missing";
   const stamp = row.holder.translatedFrom?.[loc];
-  return stamp && stamp !== sourceHash(text[src] ?? "") ? "outdated" : "done";
+  if (!stamp) return "done";
+  const draft = stamp.startsWith("draft:");
+  if ((draft ? stamp.slice(6) : stamp) !== sourceHash(text[src] ?? "")) return "outdated";
+  return draft ? "draft" : "done";
 }
 
-const STATUS = { missing: "Missing", outdated: "Source changed", done: "Done" };
+const STATUS = { missing: "Missing", outdated: "Source changed", draft: "Claude's draft", done: "Done" };
 
 // Markup that must survive translation: commands like [$wait:1] and colour tags.
 const tokens = (text) => (text.match(/\[[^\]]*\]/g) ?? []).map((t) => (t.startsWith("[$") ? t : t.replace(/\d/g, "#"))).sort().join(" ");
@@ -125,13 +141,13 @@ export function translateView(root, ctx) {
 
   // progress per language
   const progress = h("div.tr-progress", targets.map((l) => {
-    const counts = { done: 0, outdated: 0, missing: 0 };
+    const counts = { done: 0, outdated: 0, draft: 0, missing: 0 };
     for (const r of rows) counts[statusOf(r, src, l.code)]++;
     const total = rows.length || 1;
     return h(`button.tr-lang${l.code === loc ? ".on" : ""}`, { type: "button", onclick: () => { state.locale = l.code; state.limit = PAGE; redraw(); } },
       h("b", l.name),
-      h("span.bar", h("span.done", { style: { width: `${(counts.done / total) * 100}%` } }), h("span.outdated", { style: { width: `${(counts.outdated / total) * 100}%` } })),
-      h("span.muted.small", `${counts.done} done · ${counts.outdated} changed · ${counts.missing} missing`));
+      h("span.bar", h("span.done", { style: { width: `${(counts.done / total) * 100}%` } }), h("span.draft", { style: { width: `${(counts.draft / total) * 100}%` } }), h("span.outdated", { style: { width: `${(counts.outdated / total) * 100}%` } })),
+      h("span.muted.small", `${counts.done} done · ${counts.draft ? `${counts.draft} draft · ` : ""}${counts.outdated} changed · ${counts.missing} missing`));
   }));
 
   const tabs = h("div.chips.tr-tabs", [["texts", "Texts"], ["glossary", `Glossary (${(p.glossary ?? []).length})`]].map(([id, label]) =>
@@ -151,7 +167,7 @@ function texts(root, ctx, rows, src, loc, nameOf) {
     if (state.scope === "ui" && r.kind !== "ui") return false;
     const s = statusOf(r, src, loc);
     if (state.filter === "todo" && s === "done") return false;
-    if (["missing", "outdated", "done"].includes(state.filter) && s !== state.filter) return false;
+    if (["missing", "outdated", "draft", "done"].includes(state.filter) && s !== state.filter) return false;
     if (!q) return true;
     const where = r.kind === "line" ? r.entry.data.name : r.key;
     return `${where} ${r.holder.text?.[src] ?? ""} ${r.holder.text?.[loc] ?? ""}`.toLowerCase().includes(q);
@@ -175,17 +191,19 @@ function texts(root, ctx, rows, src, loc, nameOf) {
       hant.unknown(s).forEach((c) => unknown.add(c));
       r.save(loc, hant.convert(s));
     }
-    toast(unknown.size ? `Filled ${todo.length}. Never seen before, left as they are: ${[...unknown].slice(0, 30).join("")}` : `Filled ${todo.length}.`, unknown.size ? "warn" : "ok", 8000);
+    toast(unknown.size ? `Filled ${todo.length}. Never seen before, left as they are: ${[...unknown].slice(0, 30).join("")}` : `Filled ${todo.length}.`, unknown.size ? "bad" : "ok", 8000);
     redraw();
   }
 
   root.append(...[
     h("div.tr-filters",
-      select(state.filter, [["todo", "To do (missing or changed)"], ["missing", "Missing"], ["outdated", "Source changed"], ["done", "Done"], ["all", "Everything"]], (v) => { state.filter = v; state.limit = PAGE; redraw(); }),
+      select(state.filter, [["todo", "To do (missing, changed or draft)"], ["missing", "Missing"], ["outdated", "Source changed"], ["draft", "Claude's drafts"], ["done", "Done"], ["all", "Everything"]], (v) => { state.filter = v; state.limit = PAGE; redraw(); }),
       select(state.scope, [["all", "Lines and UI text"], ["lines", "Lines"], ["ui", "UI text"]], (v) => { state.scope = v; state.limit = PAGE; redraw(); }),
       search,
       h("span.muted", `${shown.length} row(s)`),
-      hant ? h("button.btn.small-btn", { type: "button", onclick: () => fillHant().catch(fail) }, "Fill from 简体中文") : null),
+      hant ? h("button.btn.small-btn", { type: "button", onclick: () => fillHant().catch(fail) }, "Fill from 简体中文") : null,
+      h("button.btn.small-btn", { type: "button", title: "Translate the missing and changed rows shown with Claude",
+        onclick: () => draftRows(ctx, shown.filter((r) => ["missing", "outdated"].includes(statusOf(r, src, loc))), src, loc).then(redraw).catch(fail) }, "✦ Draft with Claude")),
     shown.length ? null : h("p.hint", state.filter === "todo" ? `Nothing left to do in ${nameOf(loc)}.` : "No rows."),
     h("div.tr-grid", shown.slice(0, state.limit).map((r) => row(ctx, r, src, loc, terms, hant))),
     shown.length > state.limit ? h("button.btn", { type: "button", onclick: () => { state.limit += PAGE; redraw(); } }, `Show ${Math.min(PAGE, shown.length - state.limit)} more`) : null].filter(Boolean));
@@ -228,6 +246,7 @@ function row(ctx, r, src, loc, terms, hant) {
     el.className = `tr-row ${s}`;
     badge.textContent = STATUS[s];
     stillRight.hidden = s !== "outdated";
+    stillRight.textContent = "Still right";
   });
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -239,8 +258,23 @@ function row(ctx, r, src, loc, terms, hant) {
   });
 
   const badge = h("span.tr-status", STATUS[status]);
-  const stillRight = h("button.btn.small-btn", { type: "button", hidden: status !== "outdated", title: "The translation still fits the new source text",
-    onclick: () => { r.save(loc, input.value.trim()); el.className = "tr-row done"; badge.textContent = STATUS.done; stillRight.hidden = true; } }, "Still right");
+  const stillRight = h("button.btn.small-btn", { type: "button", hidden: !["outdated", "draft"].includes(status), title: "The translation is right as it is",
+    onclick: () => { r.save(loc, input.value.trim()); el.className = "tr-row done"; badge.textContent = STATUS.done; stillRight.hidden = true; } }, status === "draft" ? "Looks right" : "Still right");
+  const draft = h("button.mini", { type: "button", title: "Draft this one with Claude", onclick: async () => {
+    draft.disabled = true;
+    try {
+      if (await draftRows(ctx, [r], src, loc, true)) {
+        input.value = r.holder.text?.[loc] ?? "";
+        el.className = `tr-row ${statusOf(r, src, loc)}`;
+        badge.textContent = STATUS[statusOf(r, src, loc)];
+        stillRight.textContent = "Looks right";
+        stillRight.hidden = false;
+        grow();
+        check();
+      }
+    } catch (e) { fail(e); }
+    draft.disabled = false;
+  } }, "✦");
   const convert = hant && text["zh-Hans"] ? h("button.mini", { type: "button", title: "Fill from 简体中文", onclick: () => {
     input.value = hant.convert(text["zh-Hans"]);
     input.dispatchEvent(new Event("change"));
@@ -253,8 +287,86 @@ function row(ctx, r, src, loc, terms, hant) {
     h("div.tr-source", renderText(source),
       others.length ? h("div.tr-others", others.map((l) => h("div", h("span.dim", l.name + " "), text[l.code]))) : null),
     h("div.tr-edit", input, notes),
-    h("div.tr-side", badge, stillRight, convert));
+    h("div.tr-side", badge, stillRight, h("div.tr-tools", convert, draft)));
   return el;
+}
+
+// ---- Drafts from Claude -------------------------------------------------------------------------------
+
+const BATCH = 25;
+
+async function needKey(change) {
+  if (aiKey() && !change) return true;
+  const key = await ask({ title: "Claude API key", label: "Anthropic API key", type: "password", placeholder: "sk-ant-…", ok: "Save",
+    hint: "Kept only in this browser (not in Drive or the project). Create one in the Claude Console under API keys; drafts are billed to that account.",
+    validate: (v) => (v ? null : "Paste a key.") });
+  if (!key) return false;
+  setAiKey(key);
+  return true;
+}
+
+// Drafts rows' translations with Claude and saves them as drafts. Returns how many were saved.
+async function draftRows(ctx, rows, src, loc, single = false) {
+  const p = ctx.data.project;
+  const nameOf = (code) => p.locales.find((l) => l.code === code)?.name ?? code;
+  if (!rows.length) { toast("Nothing missing or changed in the rows shown."); return 0; }
+  if (!(await needKey())) return 0;
+  if (!single) {
+    const choice = await modal({
+      title: "Draft with Claude",
+      body: h("div",
+        h("p", `Translate ${rows.length} row(s) into ${nameOf(loc)} with Claude (${Math.ceil(rows.length / BATCH)} request(s)). They are saved as drafts for you to check.`),
+        h("p.hint", "Claude gets each row's text, its speaker, the two lines before it, the glossary and the style notes from the Glossary tab.")),
+      actions: [{ label: "Cancel", value: null }, { label: "Change key", value: "key" }, { label: "Forget key", value: "forget" }, { label: "Draft", kind: "primary", value: "go" }],
+    });
+    if (choice === "forget") { setAiKey(""); toast("Key removed from this browser."); return 0; }
+    if (choice === "key") return (await needKey(true)) ? draftRows(ctx, rows, src, loc) : 0;
+    if (choice !== "go") return 0;
+  }
+
+  const strings = ctx.data.uiText.strings;
+  const speaker = (id) => (id ? `${strings[id]?.[src] ?? id}${strings[id]?.[loc] ? ` (${strings[id][loc]})` : ""}` : "");
+  const item = (r, i) => ({
+    id: String(i),
+    kind: r.kind === "ui" ? "ui" : r.choice ? "choice" : "line",
+    where: r.kind === "ui" ? r.key : r.entry.data.name,
+    ...(r.kind === "line" && !r.choice ? { speaker: speaker(r.speaker) } : {}),
+    source: r.holder.text[src],
+    ...(r.before?.length ? { before: r.before.map((b) => ({ speaker: speaker(b.speaker), source: b.holder.text?.[src] ?? "" })) } : {}),
+    ...(r.holder.text?.[loc] ? { old: r.holder.text[loc] } : {}),
+  });
+  const glossary = (p.glossary ?? []).filter((g) => g.term && g.text?.[loc]).map((g) => ({ term: g.term, text: g.text[loc], note: g.note }));
+
+  const abort = new AbortController();
+  const status = h("p", "Starting…");
+  const progress = single ? null : h("dialog.modal", h("h2", "Drafting with Claude"), h("div.modal-body", status),
+    h("div.modal-actions", h("button.btn", { type: "button", onclick: () => abort.abort() }, "Stop")));
+  if (progress) { progress.addEventListener("cancel", (e) => { e.preventDefault(); abort.abort(); }); document.body.append(progress); progress.showModal(); }
+
+  let saved = 0;
+  try {
+    for (let start = 0; start < rows.length && !abort.signal.aborted; start += BATCH) {
+      const batch = rows.slice(start, start + BATCH);
+      status.textContent = `Rows ${start + 1}–${start + batch.length} of ${rows.length}…`;
+      const request = () => draftTranslations({ game: p.game ?? "the game", sourceName: nameOf(src), targetName: nameOf(loc), items: batch.map(item),
+        glossary, notes: p.translationNotes?.[loc], signal: abort.signal });
+      let result;
+      try { result = await request(); } catch (e) {
+        if (!e.retryAfter) throw e;
+        status.textContent = `Claude is busy; trying again in ${e.retryAfter} s…`;
+        await new Promise((ok) => setTimeout(ok, e.retryAfter * 1000));
+        result = await request();
+      }
+      batch.forEach((r, i) => { if (result[String(i)]) { r.save(loc, result[String(i)], undefined, true); saved++; } });
+    }
+  } catch (e) {
+    if (e.name !== "AbortError") throw Object.assign(e, { message: `${e.message}${saved ? ` (${saved} draft(s) saved before this)` : ""}` });
+  } finally {
+    progress?.close();
+    progress?.remove();
+  }
+  if (!single) toast(saved < rows.length ? `Saved ${saved} of ${rows.length} draft(s).` : `Saved ${saved} draft(s). Check them under “Claude's drafts”.`, saved < rows.length ? "bad" : "ok", 6000);
+  return saved;
 }
 
 // ---- Glossary -----------------------------------------------------------------------------------------
@@ -280,5 +392,18 @@ function glossary(root, ctx, targets) {
         targets.map((l) => h("td", field(g.text?.[l.code], (v) => { g.text ??= {}; if (v) g.text[l.code] = v; else delete g.text[l.code]; change(); }, "—"))),
         h("td", field(g.note, (v) => { if (v) g.note = v; else delete g.note; change(); }, "")),
         h("td", h("button.mini", { type: "button", title: "Remove", onclick: () => { list.splice(i, 1); change(true); } }, "✕")))))),
-    h("button.btn", { type: "button", onclick: () => { list.push({ term: "", text: {} }); change(true); requestAnimationFrame(() => [...document.querySelectorAll(".tr-glossary tbody tr:last-child input")][0]?.focus()); } }, "＋ Term"));
+    h("button.btn", { type: "button", onclick: () => { list.push({ term: "", text: {} }); change(true); requestAnimationFrame(() => [...document.querySelectorAll(".tr-glossary tbody tr:last-child input")][0]?.focus()); } }, "＋ Term"),
+    h("h3", "Style notes for Claude"),
+    h("p.hint", "What Claude should know when drafting each language: tone, how characters speak, words to avoid."),
+    h("div.tr-notes-grid", targets.map((l) => {
+      const el = h("textarea.input", { rows: 3, placeholder: `${l.name}…`, onchange: () => {
+        const v = el.value.trim();
+        p.translationNotes ??= {};
+        if (v) p.translationNotes[l.code] = v; else delete p.translationNotes[l.code];
+        if (!Object.keys(p.translationNotes).length) delete p.translationNotes;
+        change();
+      } });
+      el.value = p.translationNotes?.[l.code] ?? "";
+      return h("label", h("span.field-label", l.name), el);
+    })));
 }
