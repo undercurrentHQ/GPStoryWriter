@@ -136,7 +136,8 @@ export function conversationView(root, ctx, fileName) {
       lintPanel(),
       showMap ? mapPanel() : null,
       formatBar(),
-      h(`div.script.editing${translating ? ".translating" : ""}`, list(conv.body, 0)),
+      h(`div.script.editing${translating ? ".translating" : ""}`, list(conv.body, 0),
+        conv.noteAfter && !translating ? noteEl(conv.noteAfter, () => edit(() => { delete conv.noteAfter; })) : null),
       translating ? null : h("p.hint.keys", "Enter: next line · Shift+Enter: new row in the text · Backspace in an empty line: remove it · Alt+↑/↓: move · Ctrl+1/2/3: red/green/blue · Ctrl+0: plain · Ctrl+Z: undo"),
     ].filter(Boolean));
     applyMarks();
@@ -343,6 +344,7 @@ export function conversationView(root, ctx, fileName) {
     const out = [];
     nodes.forEach((n, i) => {
       if (!translating) out.push(insertBar(nodes, i, depth));
+      if (n.note && !translating) out.push(noteEl(n.note, () => edit(() => { delete n.note; })));
       out.push(node(n, nodes, i));
     });
     if (!translating) out.push(insertBar(nodes, nodes.length, depth));
@@ -444,12 +446,23 @@ export function conversationView(root, ctx, fileName) {
         if (v) edit(() => { n.variable = v; });
       } } : null,
       n.kind === "line" && n.variable != null ? { icon: "✎", label: "Write text instead of the game value", run: () => edit(() => { delete n.variable; n.text ??= { [src]: "" }; }, { key: n.lineId }) } : null,
-      isRow ? { icon: "■", label: n.end ? "Don't end the conversation here" : "End the conversation here", hint: "For the last line of a branch that should finish the conversation", run: () => edit(() => { if (n.end) delete n.end; else n.end = true; }) } : null,
+      { icon: "✎", label: n.note ? "Edit the note…" : "Add a note…", hint: "For you only; the game never shows it", run: async () => {
+        const v = await ask({ title: "Note", label: "Note (for you only)", value: n.note ?? "" });
+        if (v != null) edit(() => { if (v.trim()) n.note = v.trim(); else delete n.note; });
+      } },
+            isRow ? { icon: "■", label: n.end ? "Don't end the conversation here" : "End the conversation here", hint: "For the last line of a branch that should finish the conversation", run: () => edit(() => { if (n.end) delete n.end; else n.end = true; }) } : null,
       { icon: "🗑", label: "Delete", danger: true, run: () => remove(nodes, i) },
     ]);
   }
 
-  const moreButton = (onclick) => h("button.mini.more", { type: "button", title: "More", onclick }, "⋯");
+  // A note from the draft (a Notion comment): for the writer only, never shown in the game.
+  function noteEl(text, onDone) {
+    return h("div.draft-note", { title: "A note from the draft. The game never shows it." },
+      h("span.draft-note-text", text),
+      h("button.mini", { type: "button", title: "Done: remove the note", onclick: onDone }, "✓"));
+  }
+
+    const moreButton = (onclick) => h("button.mini.more", { type: "button", title: "More", onclick }, "⋯");
 
   // ---- Lines ------------------------------------------------------------------------------
 

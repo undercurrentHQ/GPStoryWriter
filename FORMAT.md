@@ -174,6 +174,9 @@ scene; translation key `{scene}_{id}_{lineId}`). The tool assigns new ids from `
 }
 ```
 
+Any node may carry `"note": "..."`: a note for the writer (the Notion draft's `#` comments), shown above it in the
+editor and never in the game; a conversation may carry `"noteAfter"` for notes after its last row. Unity ignores both.
+
 ### Action (a row with no text box: speaker `Logic`)
 
 ```jsonc
@@ -231,3 +234,20 @@ path (`set=1.2`). At runtime a row plays when its Branch is empty, `all`, the cu
 (`1` plays on `1.2`), so the rest of branch 1 goes on after a nested group. Choice/condition: the header row
 (`Choice` = option count, `Flag` = `StartChoice` / `SetBranch`), then the option rows (`Type` Choice / Branch,
 `Branch` = `set=<value>`), then each option's body. The first row is `Start`, the last `End` unless it is an option row.
+
+## Import file
+
+`⇩ Import` (beside `＋ New` in the conversation list) reads a file written elsewhere, e.g. the NotionToGoogleSheets
+tool's `--story-writer-export out.json --pages <pageId>,... [--text-page <pageId>=<keyPrefix>]`:
+
+```jsonc
+{
+  "format": 1, "kind": "gpsw-import", "source": "notion", "locale": "zh-Hans",
+  "pages": [ { "id": "...", "title": "Scene 14 - The Date (Bookstore)", "conversations": ["SisDateIntro", ...], "problems": [] } ],
+  "conversations": [ { "scene": 6, "name": "SisDateIntro", "page": "...", "body": [ Node, ... ], "noteAfter": "..." } ],   // nodes without lineIds
+  "uiText": { "afterword_title": { "zh-Hans": "..." }, "afterword_body": { ... } }
+}
+```
+
+The tool assigns conversation ids and LineIds, skips names the project already has, adds a story scene per page at the
+end of the story (id from the page title, opening = the page's first conversation) and adds UI text keys it doesn't have.

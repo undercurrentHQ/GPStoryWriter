@@ -628,3 +628,11 @@ dialog.player::backdrop { background: rgb(0 0 0 / 0.75); }
 .pl-fulltext { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 8%; background: #000; color: #eee; font-size: 2.4cqw; text-align: center; white-space: pre-wrap; }
 .pl-fulltext[hidden] { display: none; }
 .row-actions { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
+
+/* Notes from the draft (Notion comments) and the import dialog */
+.draft-note { display: flex; align-items: flex-start; gap: 8px; margin: 2px 0 2px 40px; padding: 4px 6px 4px 10px; border-left: 3px solid var(--warn);
+  background: rgb(251 191 36 / 0.07); border-radius: 0 6px 6px 0; color: #fde68a; font-size: 13px; white-space: pre-wrap; }
+.draft-note-text { flex: 1; }
+.draft-note::before { content: "✎"; opacity: 0.7; }
+.import-list { max-height: 220px; overflow: auto; margin: 4px 0 12px; padding-left: 20px; font-size: 14px; }
+.import-list li { margin: 2px 0; }

@@ -4,6 +4,7 @@ import * as google from "../google.js";
 import { loadProject, indexProject, SAMPLE } from "../project.js";
 import { createSession } from "../session.js";
 import { newConversation } from "../conversations.js";
+import { importFlow } from "../importer.js";
 import { conversationView } from "./conversation.js";
 import { contentView } from "./content.js";
 
@@ -132,7 +133,8 @@ function navigator(ctx) {
 
   const openScene = data.conversations.find((c) => c.file.name === item)?.data.scene;
   nav.append(h("div.side-head", "Conversations",
-    h("button.mini.new-conv", { type: "button", title: "New conversation", onclick: () => newConversation(ctx, openScene) }, "＋ New")), filter, tree);
+    h("button.mini.new-conv", { type: "button", title: "New conversation", onclick: () => newConversation(ctx, openScene) }, "＋ New"),
+    h("button.mini.new-conv", { type: "button", title: "Import conversations from a file (the Notion export)", onclick: () => importFlow(ctx) }, "⇩ Import")), filter, tree);
   // show the open conversation in the list without scrolling the page
   requestAnimationFrame(() => {
     const active = $(".conv-link.active");
