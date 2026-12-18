@@ -5,6 +5,8 @@ import { confirm } from "../pickers.js";
 import { walk } from "../lint.js";
 
 const LIMIT = 300;
+// The last replace, to undo in one click (this session only): { data, query, by, at, lines: [{ entry, target, loc, before, after }], ui: [{ key, loc, before, after }] }
+let lastReplace = null;
 const state = { query: "", replace: "", field: "text", matchCase: false, wholeWord: false, ui: true };
 
 const FIELDS = [
@@ -107,6 +109,13 @@ function findUiText(ctx, re) {
 }
 
 export function searchView(root, ctx) {
+  if (lastReplace && lastReplace.data === ctx.data) {
+    const n = lastReplace.lines.length + lastReplace.ui.length;
+    root.append(h("div.undo-bar",
+      h("span", `Replaced “${lastReplace.query}” with “${lastReplace.by}” in ${n} place(s) at ${lastReplace.at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`),
+      h("button.btn", { type: "button", onclick: () => undoReplace(ctx).catch(fail) }, "↶ Undo this replace"),
+      h("button.mini.faint", { type: "button", title: "Hide (it can't be undone from here after)", onclick: () => { lastReplace = null; ctx.redraw(); } }, "✕")));
+  }
   const query = h("input.input.search-query", { type: "search", placeholder: "Search the story…", value: state.query, autofocus: true });
   const replaceBox = h("input.input", { type: "text", placeholder: "Replace with…", value: state.replace });
   const field = h("select.input", { onchange: () => { state.field = field.value; ctx.redraw(); } },
@@ -179,6 +188,7 @@ async function replaceAll(ctx, re, found, picked, ui, pickedUi) {
     "Each conversation's earlier versions stay in its History.", "Replace"))) return;
   const loc = ctx.locale;
   const touched = new Set();
+  const record = { data: ctx.data, query: state.query, by, at: new Date(), lines: [], ui: [] };
   found.forEach((r, i) => {
     if (!picked.has(i)) return;
     const target = r.node._of?.header ?? r.node;
@@ -187,6 +197,7 @@ async function replaceAll(ctx, re, found, picked, ui, pickedUi) {
     const after = replaced(before, re, by);
     if (after === before) return;
     target.text[loc] = after;
+    record.lines.push({ entry: r.entry, target, loc, before, after });
     touched.add(r.entry);
   });
   for (const entry of touched) ctx.session.changed(entry);
@@ -196,12 +207,43 @@ async function replaceAll(ctx, re, found, picked, ui, pickedUi) {
     const t = ctx.data.uiText.strings[r.key];
     const after = replaced(t[loc], re, by);
     if (after === t[loc]) return;
+    record.ui.push({ key: r.key, loc, before: t[loc], after });
     t[loc] = after;
     ctx.session.uiTextChanged(r.key);
     keys++;
   });
+  if (record.lines.length || record.ui.length) lastReplace = record;
   ctx.data.usage = null;
   toast(`Replaced in ${touched.size} conversation(s)${keys ? ` and ${keys} UI text(s)` : ""}`);
   state.query = by;
+  ctx.redraw();
+}
+
+// Puts back every text the last replace changed, unless it was edited again since (those are left and counted).
+async function undoReplace(ctx) {
+  const r = lastReplace;
+  if (!r) return;
+  const n = r.lines.length + r.ui.length;
+  if (!(await confirm("Undo the replace", `Put “${r.query}” back in the ${n} place(s) changed to “${r.by}”? Text edited again since is left as it is.`, "Undo"))) return;
+  const touched = new Set();
+  let skipped = 0;
+  for (const l of r.lines) {
+    if (l.target.text?.[l.loc] !== l.after) { skipped++; continue; }
+    l.target.text[l.loc] = l.before;
+    touched.add(l.entry);
+  }
+  for (const entry of touched) ctx.session.changed(entry);
+  let keys = 0;
+  for (const u of r.ui) {
+    const t = ctx.data.uiText.strings[u.key];
+    if (t?.[u.loc] !== u.after) { skipped++; continue; }
+    t[u.loc] = u.before;
+    ctx.session.uiTextChanged(u.key);
+    keys++;
+  }
+  lastReplace = null;
+  ctx.data.usage = null;
+  toast(`Undone in ${touched.size} conversation(s)${keys ? ` and ${keys} UI text(s)` : ""}${skipped ? `; ${skipped} edited since left as they are` : ""}`, skipped ? "warn" : "ok", skipped ? 7000 : 3500);
+  state.query = r.query;
   ctx.redraw();
 }

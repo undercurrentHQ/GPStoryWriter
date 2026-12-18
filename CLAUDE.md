@@ -60,6 +60,7 @@ owner. Data lives in Google Drive (one folder per game, format in `FORMAT.md`); 
    optional daily goal).
 13. Done 2026-12-19: one character's lines (views/voice.js, #/p/<id>/characters/<characterId>): every line they say in
    story order, filter, optional line before, links to each line; linked from the character cards and Who speaks.
+   Search's replace can be undone in one click (this session; texts edited again since are left).
 10. Done 2026-12-19: Ctrl+K jump (jump.js), "Save a copy" zip (backup.js), style notes per language and glossary
    (lint.js styleProblems, level "style"), history shows what changed since a version (diff.js), text fit from Unity's
    measured boxes (fit.js), play-through coverage on the Story map.
