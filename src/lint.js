@@ -44,6 +44,41 @@ export function walk(list, fn, parent = null) {
 }
 
 // → [{ lineId, level: "error" | "warn", message }]
+// Punctuation and style, per language (tool-only hints, not the Content Check's): half-width punctuation in Chinese or
+// Japanese, "..." where the language writes "……", Chinese punctuation in English, stray spaces, and a glossary word
+// missing from a translation.
+const CJK = "\u3040-\u30ff\u3400-\u9fff";
+const RULES = [
+  { when: (l) => /^(zh|ja)/.test(l), rx: new RegExp(`(?<=[${CJK}])[,?!:;]|[,?!:;](?=[${CJK}])`), message: "half-width punctuation (, ? ! : ;) next to Chinese or Japanese text" },
+  { when: (l) => /^zh/.test(l), rx: /\.{2,}|(?<!…)…(?!…)/, message: "write the ellipsis as ……" },
+  { when: (l) => /^ja/.test(l), rx: /\.{2,}/, message: "write the ellipsis as … or ……" },
+  { when: (l) => /^zh/.test(l), rx: new RegExp(`(?<=[${CJK}，。])[ \u3000]+(?=[${CJK}])`), message: "a space between Chinese characters" },
+  { when: (l) => !/^(zh|ja)/.test(l), rx: /[，。！？：；“”…]|……/, message: "Chinese or Japanese punctuation in this language" },
+  { when: (l) => !/^(zh|ja)/.test(l), rx: / {2,}| [,.!?;:](?!\.)/, message: "a double space or a space before punctuation" },
+  { when: () => true, rx: /^\s|\s$/, message: "a space at the start or end" },
+];
+
+export function styleProblems(value, p) {
+  const out = [];
+  if (!value) return out;
+  const plain = (t) => (t ?? "").replace(/\[[^\]]*\]/g, "");
+  for (const l of p.locales ?? []) {
+    const t = value[l.code];
+    if (!t) continue;
+    const s = plain(t);
+    for (const r of RULES) if (r.when(l.code) && r.rx.test(r.message.startsWith("a space at") ? t : s)) out.push(`${l.name}: ${r.message}${/[….]$/.test(r.message) ? "" : "."}`);
+  }
+  const source = plain(value[p.sourceLocale]);
+  for (const g of p.glossary ?? []) {
+    if (!g.term || !source.includes(g.term)) continue;
+    for (const [code, want] of Object.entries(g.text ?? {})) {
+      if (code === p.sourceLocale || !want || !value[code]) continue;
+      if (!plain(value[code]).toLowerCase().includes(want.toLowerCase())) out.push(`${p.locales.find((l) => l.code === code)?.name ?? code}: the glossary says “${g.term}” is “${want}”.`);
+    }
+  }
+  return out;
+}
+
 export function lintConversation(conv, ix) {
   const out = [];
   const src = ix.p.sourceLocale;
@@ -120,6 +155,7 @@ export function lintConversation(conv, ix) {
   }
 
   function text(node, value, emptyMessage) {
+    for (const message of styleProblems(value, ix.p)) add(node, "style", message);
     const source = value?.[src] ?? "";
     if (!source.trim() && emptyMessage) add(node, "warn", emptyMessage);
     for (const a of toAtoms(source)) {

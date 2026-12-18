@@ -2,6 +2,7 @@
 // and the last Content Check's issues. The tool makes the file (its Drive access only covers files it made); Unity
 // updates it after every sync and Content Check.
 import * as drive from "./drive.js";
+import { fits } from "./fit.js";
 
 export const REPORT_FILE = "unity-report.json";
 
@@ -58,13 +59,48 @@ export const unityChanged = (data, entry) => {
   return !!a && a["conversations/" + entry.file.name] !== entry.file.md5Checksum;
 };
 
-// Unity's findings on a conversation's lines that the tool can't see itself, in the editor's problem format.
+// Unity's findings on a conversation's lines that the tool can't see itself, in the editor's problem format. With
+// Unity's measurements, text that doesn't fit is checked here as you type (replacing Unity's overflow results).
 export function unityProblems(data, entry) {
-  const issues = data.unity?.check?.issues;
-  if (!issues?.length) return [];
+  const out = [];
+  const layout = data.unity?.layout;
+  const issues = data.unity?.check?.issues ?? [];
   const stale = unityChanged(data, entry) ? " (as of Unity's last check, before your latest changes)" : "";
-  return issues.filter((i) => i.conversation === entry.data.name && UNITY_ONLY.has(i.category))
-    .map((i) => ({ lineId: i.lineId ?? null, level: i.severity === "Error" ? "error" : "warn", message: `Unity: ${i.message}${stale}` }));
+  for (const i of issues) {
+    if (i.conversation !== entry.data.name || !UNITY_ONLY.has(i.category)) continue;
+    if (layout?.length && i.category === "Text overflow") continue;
+    out.push({ lineId: i.lineId ?? null, level: i.severity === "Error" ? "error" : "warn", message: `Unity: ${i.message}${stale}` });
+  }
+  if (layout?.length) out.push(...fitProblems(data, entry.data.body, layout));
+  return out;
+}
+
+export function fitProblems(data, body, layout) {
+  const out = [];
+  const boxes = new Map(layout.map((b) => [`${b.box}|${b.locale}`, b]));
+  const names = new Map(data.project.locales.map((l) => [l.code, l.name]));
+  const check = (holder, kind, lineId) => {
+    if (lineId == null || !holder?.text) return;
+    for (const [code, text] of Object.entries(holder.text)) {
+      const box = text && boxes.get(`${kind}|${code}`);
+      if (!box) continue;
+      const r = fits(text, box);
+      if (!r.ok) out.push({ lineId, level: "error", message: `${names.get(code) ?? code}: doesn't fit the ${kind}: about ${r.needed} lines, ${r.room} fit.` });
+    }
+  };
+  const visit = (list) => {
+    for (const n of list ?? []) {
+      if (n.kind === "line") check(n, "dialogue box", n.lineId);
+      if (n.header?.text) check(n.header, "dialogue box", n.lineId);
+      for (const o of n.options ?? []) {
+        if (n.kind === "choice") check(o, "choice button", o.lineId);
+        visit(o.body);
+      }
+      for (const c of n.cases ?? []) visit(c.body);
+    }
+  };
+  visit(body);
+  return out;
 }
 
 export function ago(iso) {

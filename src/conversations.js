@@ -6,6 +6,7 @@ import { ask, confirm } from "./pickers.js";
 import { parseSignals, refreshIndex } from "./project.js";
 import { walk } from "./lint.js";
 import { renderReadOnly } from "./views/readonly.js";
+import { diffConversation, renderDiff } from "./diff.js";
 
 const NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
 
@@ -167,6 +168,18 @@ export async function showHistory(ctx, entry, restore) {
   const when = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
   const preview = h("div.history-preview", h("p.muted", "Pick a version on the left."));
   let picked = null;
+  let mode = "changes";
+  const modes = h("div.chips.history-modes", [["changes", "What changed since"], ["whole", "The whole version"]].map(([id, label]) =>
+    h(`button.chip${id === mode ? ".on" : ""}`, { type: "button", onclick: (e) => {
+      mode = id;
+      for (const b of modes.children) b.classList.toggle("on", b === e.currentTarget);
+      showPicked();
+    } }, label)));
+  const showPicked = () => {
+    if (!picked) return;
+    preview.replaceChildren(modes, mode === "whole" ? renderReadOnly(picked, ctx)
+      : renderDiff(diffConversation(picked, entry.data, ctx.data.project.locales), { source: ctx.locale ?? ctx.data.project.sourceLocale, ctx, file: entry.file.name }));
+  };
   const restoreButton = h("button.btn.primary", { type: "button", disabled: true }, "Restore this version");
   const items = revisions.map((r, i) => h("button.history-item", {
     type: "button",
@@ -175,7 +188,7 @@ export async function showHistory(ctx, entry, restore) {
       preview.replaceChildren(h("p.muted", "Loading…"));
       try {
         picked = await drive.readRevision(entry.file.id, r.id);
-        preview.replaceChildren(renderReadOnly(picked, ctx));
+        showPicked();
         restoreButton.disabled = i === 0;
       } catch (err) {
         preview.replaceChildren(h("p.bad", err.message));
@@ -185,7 +198,7 @@ export async function showHistory(ctx, entry, restore) {
 
   const d = h("dialog.modal.wide.history",
     h("h2", `History of ${entry.data.name}`),
-    h("p.hint", "Drive keeps each saved version for 30 days. Restoring one makes it the newest version."),
+    h("p.hint", "Drive keeps each saved version for 30 days. Pick one to see what changed since, line by line. Restoring one makes it the newest version."),
     h("div.history-body", h("div.history-list", items.length ? items : h("p.muted", "No earlier versions.")), preview),
     h("div.modal-actions", h("button.btn", { type: "button", onclick: () => close() }, "Close"), restoreButton));
   const close = () => {

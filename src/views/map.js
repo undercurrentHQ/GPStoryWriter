@@ -49,7 +49,14 @@ export function mapView(root, ctx) {
   const p = data.project;
   const entries = entryPoints(data);
   const reached = new Set();
-  const link = (name) => h("a.map-conv", { href: `${ctx.base}/conversations/${encodeURIComponent(data.byName.get(name).file.name)}` }, name);
+  // Unity's automated play-through: where it really played each conversation
+  const played = data.unity?.playthrough?.conversations ?? null;
+  const showPlayed = played && localStorage.getItem("gpsw:map-played") !== "off";
+  const link = (name) => {
+    const at = showPlayed ? played[name] : undefined;
+    const title = !showPlayed ? undefined : at ? `The play-through played it in ${at.storyScene ?? "?"}${at.location ? " at " + at.location : ""}${at.chained ? " (chained)" : at.freeMove ? " (free move)" : ""}` : "The play-through never played it";
+    return h(`a.map-conv${showPlayed ? (at ? ".played" : ".unplayed") : ""}`, { href: `${ctx.base}/conversations/${encodeURIComponent(data.byName.get(name).file.name)}`, title }, name);
+  };
 
   // A conversation and everything it leads to in this story scene, once each.
   function chain(name, scene, seen) {
@@ -67,6 +74,20 @@ export function mapView(root, ctx) {
   }
 
   root.append(h("p.hint", "Where each story scene's conversations start and what they lead to, as the story data says it. Game code can start others; the Content Check and Unity's play-through see those."));
+  if (played) {
+    const names = data.conversations.map((c) => c.data.name);
+    const never = names.filter((n) => !played[n]);
+    const toggle = h("input", { type: "checkbox", checked: showPlayed, onchange: (e) => { localStorage.setItem("gpsw:map-played", e.target.checked ? "on" : "off"); ctx.redraw(); } });
+    root.append(h("section.card.map-coverage",
+      h("div.card-head", h("b", "Unity's play-through"), h("span.dim", `recorded ${new Date(data.unity.playthrough.recordedAt).toLocaleString()}`), h("span.spacer"),
+        h("label.check", toggle, " Show on the map")),
+      h("p", `It played ${names.length - never.length} of ${names.length} conversations`, never.length ? "; these it never reached:" : ".",
+        showPlayed ? h("span.dim.small", "  (✓ played · ○ never played)") : null),
+      never.length ? h("details", h("summary", `${never.length} conversations`), h("div.map-loose", never.map(link))) : null,
+      h("p.hint.small", "Click-only descriptions are often left out on purpose. Run the play-through again (Exhaust or Smart style) to reach more.")));
+  } else if (data.unity?.unity) {
+    root.append(h("p.hint.small", "When Unity has a play-through recording (StoryPlaythroughMap.json), its next sync shows here which conversations it reached."));
+  }
 
   p.storyScenes.forEach((s, i) => {
     const seen = new Set();

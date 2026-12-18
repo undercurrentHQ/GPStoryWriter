@@ -8,6 +8,7 @@ import { importFlow } from "../importer.js";
 import { conversationView } from "./conversation.js";
 import { contentView } from "./content.js";
 import { loadUnityReport, watchUnityReport } from "../unity.js";
+import { installJump } from "../jump.js";
 
 const LOCALE_KEY = "gpsw.locale";
 let current = null; // { folderId, data, session }
@@ -97,6 +98,7 @@ function render(root, data, section, item, line) {
 
   const main = h("div.main");
   root.append(h("div.layout", navigator(ctx), main));
+  installJump(() => (root.isConnected ? ctx : null));
 
   if (section === "conversations" && item) conversationView(main, ctx, item, line);
   else contentView(main, ctx);
@@ -110,7 +112,7 @@ function navigator(ctx) {
   }
 
   // conversations, grouped by scene
-  const filter = h("input.input.search", { type: "search", placeholder: "Find a conversation…" });
+  const filter = h("input.input.search", { type: "search", placeholder: "Find a conversation…  (Ctrl+K: anything)" });
   const tree = h("div.conv-tree");
   const groups = new Map();
   for (const c of data.conversations) {

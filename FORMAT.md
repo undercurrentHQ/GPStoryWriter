@@ -263,9 +263,18 @@ every sync and Content Check:
              "applied": { "project.json": "<md5>", "ui-text.json": "<md5>", "conversations/1_3.json": "<md5>" } },
   "check": { "ranAt": "...", "errors": 0, "warnings": 2,
              "issues": [ { "severity": "Error|Warning", "category": "Text overflow", "message": "...",
-                           "conversation": "Intro1", "lineId": 15, "where": null } ] }   // at most 2000
+                           "conversation": "Intro1", "lineId": 15, "where": null } ] },   // at most 2000
+  "layout": [ { "box": "dialogue box" | "choice button", "locale": "en", "font": "...", "width": 1180, "height": 150,
+                "lineHeight": 48, "fontSize": 36, "space": 9.5, "defaultAdvance": 20,
+                "advances": { "a": 18.2, "胶": 36 } } ],   // per language: every character the story uses there
+  "playthrough": { "recordedAt": "...",                     // from StoryPlaythroughMap.json, when the game has one
+                   "conversations": { "Intro1": { "storyScene": "BedroomIntro", "location": "Bedroom",
+                                                  "freeMove": false, "chained": false } } }
 }
 ```
+
+With `layout`, the tool wraps every line itself as you type (`src/fit.js`) and drops Unity's own "Text overflow"
+results; with `playthrough`, the Story map marks what the play-through played.
 
 The tool shows it on Overview (files saved since Unity applied them, by md5) and puts the issues the tool can't
 check itself (text overflow, fonts) on their lines.

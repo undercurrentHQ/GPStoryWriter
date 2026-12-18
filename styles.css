@@ -193,6 +193,12 @@ td.missing { background: rgb(251 191 36 / 0.06); }
 .progress-row { display: grid; grid-template-columns: 150px 1fr 110px 220px 84px; gap: 12px; align-items: center; }
 .lang-tools { display: flex; gap: 2px; }
 
+/* ---- Play-through coverage ---- */
+.map-coverage { margin-bottom: 14px; }
+.map-conv.played::before { content: "✓ "; color: var(--ok); }
+.map-conv.unplayed::before { content: "○ "; color: var(--muted); }
+.map-conv.unplayed { opacity: 0.75; }
+
 /* ---- Unity report ---- */
 .unity-card { margin: 14px 0; }
 .unity-card h2 { margin-top: 0; }
@@ -315,8 +321,20 @@ button.link:hover { color: var(--accent); }
 .has-warn { box-shadow: 0 0 0 1px rgb(251 191 36 / 0.6); border-radius: var(--radius); }
 .problem-note { flex-basis: 100%; font-size: 12px; color: var(--bad); margin-top: 6px; }
 .has-warn > .problem-note { color: var(--warn); }
+.has-style { box-shadow: 0 0 0 1px rgb(148 163 184 / 0.35); border-radius: var(--radius); }
+.has-style > .problem-note { color: var(--muted); }
+.lint.style summary { color: var(--muted); }
 .line > .problem-note { margin-left: 48px; }
 .flash { animation: flash 1.2s ease-out; }
+dialog.jump { padding: 0; border: 1px solid var(--line, #444); border-radius: 12px; background: var(--panel); color: var(--text); width: min(640px, 94vw); margin-top: 12vh; }
+dialog.jump::backdrop { background: rgb(0 0 0 / 0.45); }
+.jump-box { padding: 12px; }
+.jump-input { width: 100%; font-size: 16px; }
+.jump-list { max-height: 55vh; overflow: auto; margin: 8px 0 4px; }
+.jump-item { display: flex; gap: 10px; align-items: baseline; padding: 6px 8px; border-radius: 6px; color: var(--text); text-decoration: none; }
+.jump-item.on, .jump-item:hover { background: var(--panel2); }
+.jump-kind { flex: none; width: 92px; font-size: 12px; color: var(--muted); }
+.jump-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @keyframes flash { from { background-color: rgb(124 180 255 / 0.25); } }
 
 /* format bar */
@@ -452,6 +470,18 @@ button.chip:not(:disabled):hover { filter: brightness(1.25); }
 .history-item { font: inherit; font-size: 14px; color: var(--muted); text-align: left; background: none; border: 0; border-radius: 7px; padding: 6px 10px; cursor: pointer; display: flex; justify-content: space-between; gap: 6px; }
 .history-item:hover, .history-item.active { background: var(--panel2); color: var(--text); }
 .history-preview { overflow: auto; padding-right: 6px; }
+.history-modes { margin-bottom: 8px; }
+.diff-row { padding: 6px 8px; border-radius: 6px; margin: 4px 0; border-left: 3px solid transparent; font-size: 14px; }
+.diff-row.added { border-color: var(--ok); background: rgb(74 222 128 / 0.06); }
+.diff-row.removed { border-color: var(--bad); background: rgb(248 113 113 / 0.06); }
+.diff-row.changed { border-color: var(--warn); }
+.diff-tag { display: inline-block; width: 80px; font-size: 12px; color: var(--muted); }
+.diff-change { margin: 4px 0 0 80px; display: grid; grid-template-columns: 90px 1fr; gap: 2px 8px; }
+.diff-field { grid-row: span 2; font-size: 12px; color: var(--muted); }
+.diff-change > span:not(.diff-field) { grid-column: 2; }
+.diff del { background: rgb(248 113 113 / 0.25); text-decoration: line-through; }
+.diff ins { background: rgb(74 222 128 / 0.25); text-decoration: none; }
+.diff-before { color: var(--muted); }
 @media (max-width: 760px) {
   .history-body { grid-template-columns: 1fr; height: auto; }
   .history-list { max-height: 160px; }
@@ -612,7 +642,7 @@ tr:hover .row-del { opacity: 1; }
 .tr-lang .bar { display: flex; height: 6px; border-radius: 3px; background: #4a2f2f; overflow: hidden; }
 .tr-lang .bar .done { background: #4caf7a; }
 .tr-lang .bar .outdated { background: #d6a43c; }
-.tr-tabs .chip.on { border-color: var(--accent); color: var(--accent); }
+.tr-tabs .chip.on, .history-modes .chip.on { border-color: var(--accent); color: var(--accent); }
 .tr-filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
 .tr-search { min-width: 260px; flex: 1; }
 .tr-grid { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }

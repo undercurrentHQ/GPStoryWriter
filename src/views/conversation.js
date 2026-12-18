@@ -268,13 +268,16 @@ export function conversationView(root, ctx, fileName, startLine = null) {
 
   function lintPanel() {
     const errors = problems.filter((p) => p.level === "error").length;
-    const warnings = problems.length - errors;
+    const style = problems.filter((p) => p.level === "style").length;
+    const warnings = problems.length - errors - style;
     if (!problems.length) return h("div.lint.ok", "✓ No problems");
-    const summary = [errors && `${errors} problem${errors === 1 ? "" : "s"}`, warnings && `${warnings} warning${warnings === 1 ? "" : "s"}`].filter(Boolean).join(", ");
-    return h(`details.lint${errors ? ".bad" : ".warn"}`, { open: errors > 0 && problems.length <= 6 },
+    const summary = [errors && `${errors} problem${errors === 1 ? "" : "s"}`, warnings && `${warnings} warning${warnings === 1 ? "" : "s"}`,
+      style && `${style} style note${style === 1 ? "" : "s"}`].filter(Boolean).join(", ");
+    const order = { error: 0, warn: 1, style: 2 };
+    return h(`details.lint${errors ? ".bad" : warnings ? ".warn" : ".style"}`, { open: errors > 0 && problems.length <= 6 },
       h("summary", summary),
-      h("ul", problems.map((p) => h("li", h("button.link", { type: "button", onclick: () => reveal(p.lineId) },
-        h(`span.${p.level === "error" ? "bad" : "warn"}`, p.level === "error" ? "●" : "○"), " ", p.message)))));
+      h("ul", [...problems].sort((a, b) => order[a.level] - order[b.level]).map((p) => h("li", h("button.link", { type: "button", onclick: () => reveal(p.lineId) },
+        h(`span.${p.level === "error" ? "bad" : p.level === "warn" ? "warn" : "dim"}`, p.level === "error" ? "●" : p.level === "warn" ? "○" : "·"), " ", p.message)))));
   }
 
   function reveal(lineId) {
@@ -297,7 +300,8 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     for (const [lineId, el] of markEls) {
       const found = byLine.get(lineId) ?? [];
       el.classList.toggle("has-error", found.some((p) => p.level === "error"));
-      el.classList.toggle("has-warn", found.length > 0 && !found.some((p) => p.level === "error"));
+      el.classList.toggle("has-warn", found.some((p) => p.level === "warn") && !found.some((p) => p.level === "error"));
+      el.classList.toggle("has-style", found.length > 0 && found.every((p) => p.level === "style"));
       el.querySelector(":scope > .problem-note")?.remove();
       if (found.length) el.append(h("div.problem-note", found.map((p) => h("div", p.message))));
     }

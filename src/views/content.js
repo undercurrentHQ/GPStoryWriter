@@ -18,6 +18,7 @@ import { walk } from "../lint.js";
 import { marksView } from "./marks.js";
 import { mapView } from "./map.js";
 import { exportScript } from "../export.js";
+import { downloadBackup } from "../backup.js";
 import { notInUnityYet, ago } from "../unity.js";
 
 const ID = /^[A-Za-z][A-Za-z0-9]*$/;
@@ -39,7 +40,7 @@ export function contentView(root, ctx) {
   draw();
   const onReloaded = () => (root.isConnected ? draw() : removeEventListener("gpsw:reloaded", onReloaded));
   addEventListener("gpsw:reloaded", onReloaded);
-  const onUnity = () => (!root.isConnected ? removeEventListener("gpsw:unity", onUnity) : ctx.section === "conversations" ? draw() : null);
+  const onUnity = () => (!root.isConnected ? removeEventListener("gpsw:unity", onUnity) : (ctx.section === "conversations" || ctx.section === "map") ? draw() : null);
   addEventListener("gpsw:unity", onUnity);
 }
 
@@ -203,7 +204,8 @@ function overview(root, ctx) {
       stat(p.characters.length, "characters"),
       stat(p.locations.length, "locations"),
       stat(p.storyScenes.length, "story scenes")),
-    h("div.row-actions", h("span"), h("button.btn", { type: "button", title: "The story as a script to read, print or send", onclick: () => exportScript(ctx).catch(fail) }, "⇩ Export the script")),
+    h("div.row-actions", h("span"), h("button.btn", { type: "button", title: "The story as a script to read, print or send", onclick: () => exportScript(ctx).catch(fail) }, "⇩ Export the script"),
+      h("button.btn", { type: "button", title: "A dated zip of project.json, ui-text.json and every conversation, to keep outside Drive", onclick: () => downloadBackup(ctx).catch(fail) }, "⇩ Save a copy")),
     h("h2", "Translation"),
     h("div.progress-list", p.locales.map((l, i) => {
       const done = u.translated.get(l.code) ?? 0;
