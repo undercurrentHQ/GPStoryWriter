@@ -191,6 +191,12 @@ export const GP_UI_TEXT = {
     "zh-Hans": "读取游戏",
     "zh-Hant": "讀取遊戲"
   },
+  "header_mission": {
+    "en": "Goal",
+    "ja": "目標",
+    "zh-Hans": "目标",
+    "zh-Hant": "目標"
+  },
   "import_demo_save_confirm": {
     "en": "Demo save data found. Import it?",
     "ja": "デモ版のセーブデータが見つかりました。インポートしますか？",
