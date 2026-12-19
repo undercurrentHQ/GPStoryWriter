@@ -107,6 +107,48 @@ export const GP_UI_TEXT = {
     "zh-Hans": "退出",
     "zh-Hant": "退出"
   },
+  "extra_game1": {
+    "en": "Another Game",
+    "ja": "別の作品",
+    "zh-Hans": "其他游戏",
+    "zh-Hant": "其他遊戲"
+  },
+  "extra_header1": {
+    "en": "Relevant Games",
+    "ja": "関連作品",
+    "zh-Hans": "相关游戏",
+    "zh-Hant": "相關遊戲"
+  },
+  "extra_header2": {
+    "en": "The Developer",
+    "ja": "開発者について",
+    "zh-Hans": "关于开发者",
+    "zh-Hant": "關於開發者"
+  },
+  "extra_header3": {
+    "en": "Want More?",
+    "ja": "もっと知りたい方へ",
+    "zh-Hans": "更多情报",
+    "zh-Hant": "更多情報"
+  },
+  "extra_info1": {
+    "en": "If you like {0}, you might also like these games.",
+    "ja": "『{0}』が気に入ったなら、こちらの作品もおすすめです。",
+    "zh-Hans": "如果你喜欢《{0}》，或许也会喜欢这些游戏。",
+    "zh-Hant": "如果你喜歡《{0}》，或許也會喜歡這些遊戲。"
+  },
+  "extra_info2": {
+    "en": "A few words about the developer.",
+    "ja": "開発者からひとこと。",
+    "zh-Hans": "关于开发者的几句话。",
+    "zh-Hant": "關於開發者的幾句話。"
+  },
+  "extra_info3": {
+    "en": "Follow along on these platforms for updates!\nClick to open links. Hover to show the QR code.",
+    "ja": "最新情報はこちらのプラットフォームで発信しています！\nクリックでリンクを開き、カーソルを合わせるとQRコードを表示します。",
+    "zh-Hans": "关注这些平台，获取最新动态！\n点击打开链接，悬停显示二维码。",
+    "zh-Hant": "追蹤這些平台，獲取最新動態！\n點擊開啟連結，懸停顯示 QR Code。"
+  },
   "extra_open_link": {
     "en": "Open {0} with your browser?",
     "ja": "ブラウザで {0} を開きますか？",
@@ -118,6 +160,12 @@ export const GP_UI_TEXT = {
     "ja": "ブラウザで私のウェブサイト {0} を開きますか？",
     "zh-Hans": "要用浏览器访问我的网站 {0} 吗？",
     "zh-Hant": "要用瀏覽器造訪我的網站 {0} 嗎？"
+  },
+  "extra_sns1": {
+    "en": "Social Media",
+    "ja": "SNS",
+    "zh-Hans": "社交媒体",
+    "zh-Hant": "社群媒體"
   },
   "fullscreen_label": {
     "en": "Fullscreen",
@@ -160,6 +208,18 @@ export const GP_UI_TEXT = {
     "ja": "デモ版のセーブデータがインポートされました",
     "zh-Hans": "试玩版存档已导入",
     "zh-Hant": "試玩版存檔已導入"
+  },
+  "input_player_name": {
+    "en": "Enter your name",
+    "ja": "名前を入力してください",
+    "zh-Hans": "请输入你的名字",
+    "zh-Hant": "請輸入你的名字"
+  },
+  "input_random_seed": {
+    "en": "Enter a seed",
+    "ja": "シードを入力してください",
+    "zh-Hans": "请输入种子",
+    "zh-Hant": "請輸入種子"
   },
   "label_check": {
     "en": "Check",
@@ -208,6 +268,12 @@ export const GP_UI_TEXT = {
     "ja": "体験版をプレイしていただき、\nありがとうございました！\n\n体験版のセーブデータは製品版に引き継がれます。製品版は2027年夏の\nリリースを予定しています。\n\n本作を気に入っていただけましたら、\nぜひウィッシュリストに追加して、\n発売のお知らせをお待ちして頂ければ幸いです。",
     "zh-Hans": "您已抵达《冰棒》试玩版的终点，\n感谢您的游玩！\n\n试玩版的存档可继承至正式版，\n正式版预计于2027年夏天上线。\n\n如果您喜欢本作，\n欢迎加入愿望单以获取发售通知。\n\n我们正式版再见囖！",
     "zh-Hant": "您已抵達《冰棒》試玩版的終點，\n感謝您的遊玩！\n\n試玩版的存檔可繼承至正式版，\n正式版預計於2027年夏天上線。\n\n如果您喜歡本作，\n歡迎加入願望單以獲取發售通知。\n\n我們正式版再見囖！"
+  },
+  "mission": {
+    "en": "Mission",
+    "ja": "ミッション",
+    "zh-Hans": "任务",
+    "zh-Hant": "任務"
   },
   "music_label": {
     "en": "Music",
