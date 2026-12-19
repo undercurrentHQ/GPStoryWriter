@@ -144,15 +144,16 @@ export function newProjectFiles(game, sourceLocale, locales) {
     characters: [], flags: [], states: [],
     signals: structuredClone(GP_SIGNALS), inlineCommands: structuredClone(GP_INLINE_COMMANDS),
     storyScenes: [{
-      id: "Chapter1", nameKey: { table: "UI_Text", key: "scene_Chapter1" }, firstLocation: null, transitionBridge: false,
+      id: "Chapter1", nameKey: { table: "UI_Text", key: "scene_Chapter1" }, firstLocation: "Room1", transitionBridge: false,
       preface: null, openingTextKey: null, opening: "Opening", freeMoveAfterStart: false, openingMiniGame: null, cover: null,
     }],
     demoEndsBefore: null,
-    locations: [], items: [], miniGames: [], sounds: [], sprites: [],
+    locations: [{ id: "Room1", is2D: false, neighbors: {}, arrivalRules: [] }],
+    items: [], miniGames: [], sounds: [], sprites: [],
     media: true,
   };
   const gp = gpUiText(game, sourceLocale, locales.map((l) => l.code));
-  const uiText = { format: FORMAT, strings: { ...gp.strings, scene_Chapter1: text("Chapter 1") }, translatedFrom: gp.translatedFrom };
+  const uiText = { format: FORMAT, strings: { ...gp.strings, scene_Chapter1: text("Chapter 1"), location_room1: text("Room 1") }, translatedFrom: gp.translatedFrom };
   const opening = {
     format: FORMAT, scene, id: 1, name: "Opening", startsMiniGame: false,
     body: [{ kind: "line", lineId: 1, speaker: "", text: text("") }],

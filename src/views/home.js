@@ -116,7 +116,7 @@ function newGameCard() {
 
   return h("section.card",
     h("h2", "Start a new game"),
-    h("p.hint", "Write the story here first; make the Unity project whenever you're ready. The game starts with one story scene that opens with the conversation “Opening”."),
+    h("p.hint", "Write the story here first; make the Unity project whenever you're ready. The game starts with one story scene, in the room “Room1”, that opens with the conversation “Opening”."),
     h("div.form-grid",
       h("label", "Name"), name,
       h("label", "Written in"), source,
