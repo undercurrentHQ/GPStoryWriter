@@ -2,6 +2,8 @@
 import * as drive from "./drive.js";
 import { getCached, putCached } from "./store.js";
 import { GP_SIGNALS, GP_INLINE_COMMANDS } from "./gp-commands.js";
+import { GP_UI_TEXT } from "./gp-ui-text.js";
+import { sourceHash } from "./hash.js";
 
 export const FORMAT = 1;
 
@@ -109,6 +111,29 @@ export const LANGUAGES = [
 ];
 
 // The files of a game started in the tool: one conversation group, one story scene that opens with one conversation.
+/**
+ * GP's own UI strings (menus, panels) that a game doesn't have yet, in its languages: { strings, translatedFrom }.
+ * game_title is the game's name (other languages left to translate); a source language GP has no text for starts from
+ * the English. Translations are stamped against the source text, so editing it marks them "Source changed".
+ */
+export function gpUiText(game, sourceLocale, localeCodes, existing = {}) {
+  const strings = {}, translatedFrom = {};
+  for (const [key, all] of Object.entries(GP_UI_TEXT)) {
+    if (existing[key]) continue;
+    const text = {};
+    if (key === "game_title") text[sourceLocale] = game;
+    else {
+      for (const code of localeCodes) if (all[code]) text[code] = all[code];
+      text[sourceLocale] ??= all.en;
+    }
+    strings[key] = text;
+    const from = {};
+    for (const code of Object.keys(text)) if (code !== sourceLocale) from[code] = sourceHash(text[sourceLocale]);
+    if (Object.keys(from).length) translatedFrom[key] = from;
+  }
+  return { strings, translatedFrom };
+}
+
 export function newProjectFiles(game, sourceLocale, locales) {
   const scene = 1;
   const text = (s) => ({ [sourceLocale]: s });
@@ -126,7 +151,8 @@ export function newProjectFiles(game, sourceLocale, locales) {
     locations: [], items: [], miniGames: [], sounds: [], sprites: [],
     media: true,
   };
-  const uiText = { format: FORMAT, strings: { scene_Chapter1: text("Chapter 1") } };
+  const gp = gpUiText(game, sourceLocale, locales.map((l) => l.code));
+  const uiText = { format: FORMAT, strings: { ...gp.strings, scene_Chapter1: text("Chapter 1") }, translatedFrom: gp.translatedFrom };
   const opening = {
     format: FORMAT, scene, id: 1, name: "Opening", startsMiniGame: false,
     body: [{ kind: "line", lineId: 1, speaker: "", text: text("") }],

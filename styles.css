@@ -812,3 +812,4 @@ img.cut-in.large { max-width: 100%; max-height: 70vh; margin: 0 auto; }
 .voice-text:hover { text-decoration: underline; }
 .voice-before { color: var(--dim); font-size: 13px; }
 .voice-source { font-size: 13px; }
+.folder-id code { word-break: break-all; }

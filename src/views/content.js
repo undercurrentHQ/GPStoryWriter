@@ -3,7 +3,7 @@
 // Unity's sync builds the assets from them.
 import { playStory } from "./player.js";
 import { h, hue, fail, toast } from "../dom.js";
-import { parseSignals } from "../project.js";
+import { parseSignals, gpUiText } from "../project.js";
 import { pick, menu, ask, confirm } from "../pickers.js";
 import { renameNames, portraitUses } from "../rename.js";
 import { localePicker, SECTIONS } from "./project.js";
@@ -18,6 +18,7 @@ import { walk } from "../lint.js";
 import { marksView } from "./marks.js";
 import { mapView } from "./map.js";
 import { exportScript } from "../export.js";
+import { copyable } from "./home.js";
 import { downloadBackup } from "../backup.js";
 import { notInUnityYet, ago } from "../unity.js";
 import { recordProgress, progressSummary, setGoal } from "../progress.js";
@@ -273,9 +274,13 @@ async function askGoal(ctx) {
 function unityCard(ctx) {
   const { data } = ctx;
   if (data.sample && !data.unity) return null;
+  // what Unity's Story Writer Settings need to find this game (the folder in Drive)
+  const folderLine = data.sample || !ctx.folderId ? null
+    : h("p.folder-id", h("span.dim", "Drive Folder Id "), copyable(ctx.folderId),
+      h("span.dim.small", " · paste it in Unity's Tools › GP Tools › Story Writer › Settings"));
   const r = data.unity;
   if (!r?.unity) {
-    return h("section.card.unity-card", h("h2", "Unity"),
+    return h("section.card.unity-card", h("h2", "Unity"), folderLine,
       h("p.hint", "Unity hasn't reported back yet. After its next Story Writer sync it says here when it synced and what its Content Check found."));
   }
   const pending = notInUnityYet(data);
@@ -289,6 +294,7 @@ function unityCard(ctx) {
   for (const i of issues) (byCategory.get(i.category) ?? byCategory.set(i.category, []).get(i.category)).push(i);
   return h("section.card.unity-card",
     h("h2", "Unity"),
+    folderLine,
     h("p", `${r.unity.project ? r.unity.project + " " : ""}synced ${ago(r.unity.syncedAt)}.`,
       pending.length ? h("span.warn", ` ${pending.length} file(s) saved here since: `) : h("span.ok", " It has everything saved here."),
       pending.length ? h("span.dim", pending.slice(0, 8).map((p) => p.name).join(", ") + (pending.length > 8 ? "…" : "")) : null),
@@ -871,6 +877,29 @@ function sounds(root, ctx) {
 
 let textQuery = "";
 
+// Adds the GP menu and panel texts the game doesn't have yet (a game made before the tool added them by itself).
+function gpTextButton(ctx, draw) {
+  const p = ctx.data.project;
+  const missing = () => gpUiText(p.game, p.sourceLocale, p.locales.map((l) => l.code), ctx.data.uiText.strings);
+  const count = Object.keys(missing().strings).length;
+  if (!count) return null;
+  return h("button.btn.small-btn", { type: "button", title: "Add the texts GP's menus and panels show (title, pause, options, confirm panels…), translated where GP has them", onclick: async (e) => {
+    const add = missing();
+    const keys = Object.keys(add.strings);
+    if (!keys.length) return;
+    if (!(await confirm("GP's UI text", `Add ${keys.length} text(s) GP's menus and panels use? Texts the game already has stay as they are.`, "Add"))) return;
+    const from = (ctx.data.uiText.translatedFrom ??= {});
+    for (const key of keys) {
+      ctx.data.uiText.strings[key] = add.strings[key];
+      if (add.translatedFrom[key]) from[key] = add.translatedFrom[key];
+      ctx.session.uiTextChanged(key);
+    }
+    e.target.closest("button")?.remove();
+    toast(`Added ${keys.length} text(s)`);
+    draw();
+  } }, `＋ GP's texts (${count})`);
+}
+
 function uiText(root, ctx) {
   const p = ctx.data.project;
   const strings = ctx.data.uiText.strings;
@@ -881,6 +910,7 @@ function uiText(root, ctx) {
 
   const draw = () => {
     const q = (textQuery = search.value.trim()).toLowerCase();
+    search.placeholder = `Search ${Object.keys(strings).length} texts…`;
     const rows = Object.entries(strings)
       .filter(([key, t]) => !q || key.toLowerCase().includes(q) || Object.values(t).some((v) => v?.toLowerCase().includes(q)))
       .sort(([a], [b]) => a.localeCompare(b));
@@ -900,7 +930,7 @@ function uiText(root, ctx) {
         if (!el.value) el.classList.add("missing");
         return h("td", el);
       }))),
-    rows.length > LIMIT ? h("tr", h("td.dim", { colSpan: p.locales.length + 1 }, `${rows.length - LIMIT} more: search to find them.`)) : null);
+    ...(rows.length > LIMIT ? [h("tr", h("td.dim", { colSpan: p.locales.length + 1 }, `${rows.length - LIMIT} more: search to find them.`))] : []));
   };
 
   search.addEventListener("input", draw);
@@ -914,6 +944,6 @@ function uiText(root, ctx) {
       search.value = key;
       draw();
       body.querySelector("textarea")?.focus();
-    } }, "＋ Text")),
+    } }, "＋ Text"), gpTextButton(ctx, draw)),
     h("div.table-wrap", h("table.table.text-table", h("thead", h("tr", h("th", "Key"), p.locales.map((l) => h("th", l.name)))), body)));
 }
