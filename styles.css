@@ -815,3 +815,4 @@ img.cut-in.large { max-width: 100%; max-height: 70vh; margin: 0 auto; }
 .folder-id code { word-break: break-all; }
 .cut-in-grid { display: flex; flex-wrap: wrap; gap: 14px; }
 .cut-in-cell { display: inline-flex; align-items: flex-start; gap: 4px; }
+button.badge { border: 0; cursor: pointer; font-family: inherit; }

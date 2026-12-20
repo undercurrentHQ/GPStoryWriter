@@ -176,7 +176,8 @@ export function conversationView(root, ctx, fileName, startLine = null) {
       h("div",
         h("h1", translating ? conv.name : h("button.title-edit", { type: "button", title: "Rename", onclick: () => renameConversation(ctx, entry) }, conv.name, h("span.edit-icon", "✎"))),
         h("p.muted", `${scene} · conversation ${conv.id}`,
-          conv.phone ? h("span.badge", "📱 phone chat") : null,
+          conv.phone ? h("button.badge", { type: "button", title: "Phone chat: change or turn off", onclick: (e) => phoneChat(e.currentTarget).catch(fail) },
+            `📱 phone chat${conv.phone.chatHeaderKey?.key ? " · " + conv.phone.chatHeaderKey.key : ""}${conv.phone.position ? " · " + conv.phone.position : ""}`) : null,
           conv.startsMiniGame ? h("span.badge", "🎮 starts a mini game") : null)),
       h("div.head-actions",
         button(".primary", "▶ Play", "Play the conversation as the game shows it", () => playConversation(ctx, entry)),
@@ -189,10 +190,30 @@ export function conversationView(root, ctx, fileName, startLine = null) {
         }),
         button("", "History", "Earlier versions", () => showHistory(ctx, entry, (old) => edit(() => replaceInPlace(conv, old)))),
         translating ? null : button("", "⋯", "More", (e) => menu(e.currentTarget, [
+          { icon: "📱", label: conv.phone ? "Phone chat…" : "Make it a phone chat…", run: () => phoneChat(root.querySelector(".head-actions")).catch(fail) },
           { icon: "✎", label: "Rename…", run: () => renameConversation(ctx, entry) },
           { icon: "🗑", label: "Delete conversation…", danger: true, run: () => deleteConversation(ctx, entry) },
         ])),
         localePicker(ctx)));
+  }
+
+  // A phone chat shows its lines in the phone panel: a chat header (a UI text, e.g. the other person's name) and the
+  // phone's place on screen.
+  async function phoneChat(anchor) {
+    const strings = data.uiText?.strings ?? {};
+    const off = "\u0000off";
+    const header = await pick(anchor, {
+      title: "Phone chat: the chat header (UI text)", search: true, current: conv.phone?.chatHeaderKey?.key,
+      items: [
+        ...(conv.phone ? [{ value: off, label: "Not a phone chat", icon: "✕", danger: true }] : []),
+        ...Object.keys(strings).sort((a, b) => a.localeCompare(b)).map((k) => ({ value: k, label: k, hint: strings[k]?.[loc] ?? strings[k]?.[data.project.sourceLocale] ?? "" })),
+      ],
+    });
+    if (header == null) return;
+    if (header === off) return edit(() => { conv.phone = null; });
+    const position = await pick(anchor, { title: "Where the phone is", items: ["Left", "Right", "Center"].map((v) => ({ value: v, label: v })), current: conv.phone?.position ?? "Left" });
+    if (position == null) return;
+    edit(() => { conv.phone = { ...(conv.phone ?? {}), chatHeaderKey: { table: "UI_Text", key: header }, position }; });
   }
 
   // ---- What comes next ---------------------------------------------------------------------
