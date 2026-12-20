@@ -477,14 +477,14 @@ function story(root, ctx) {
         }).then((v) => set(s, "firstLocation", v)))),
         h("dt", "Preface"), h("dd", pickerButton(s.preface, "none", (a) => pick(a, { title: "Preface: played on black before the scene", items: conversationItems(), current: s.preface ?? null }).then((v) => set(s, "preface", v))),
           s.preface ? [" ", convLink(ctx, s.preface)] : null),
-        h("dt", "Opening text"), h("dd", openingKey
+        h("dt", "Opening banner"), h("dd", openingKey
           ? textField(ctx, openingKey, { multiline: true, placeholder: "Shown full screen at the start" })
           : h("button.pick-btn.empty", { type: "button", onclick: () => {
             s.openingTextKey = { table: "UI_Text", key: `op_text_${s.id.toLowerCase()}` };
             projectChanged(ctx);
             ctx.redraw();
           } }, "add")),
-        h("dt", "Opening"), h("dd", pickerButton(s.opening, "none", (a) => pick(a, { title: "Opening conversation", items: conversationItems(), current: s.opening ?? null }).then((v) => set(s, "opening", v))),
+        h("dt", "Opening conversation"), h("dd", pickerButton(s.opening, "none", (a) => pick(a, { title: "Opening conversation", items: conversationItems(), current: s.opening ?? null }).then((v) => set(s, "opening", v))),
           s.opening ? [" ", convLink(ctx, s.opening)] : null),
         h("dt", "Opening mini game"), h("dd", pickerButton(s.openingMiniGame, "none", (a) => pick(a, {
           title: "Opening mini game", items: [{ value: null, label: "None", icon: "∅" }, ...p.miniGames.map((m) => ({ value: m.id, label: m.id }))], current: s.openingMiniGame ?? null,
@@ -496,7 +496,7 @@ function story(root, ctx) {
   };
 
   root.append(
-    h("div.row-actions", h("p.hint", "In story order: a new game starts at the first one. Names and opening texts are written in the language picked above."),
+    h("div.row-actions", h("p.hint", "In story order: a new game starts at the first one. Names and opening banners are written in the language picked above."),
       h("button.btn.primary.small-btn", { type: "button", title: "Play the story in the browser from the first story scene", onclick: () => playStory(ctx) }, "▶ Play the story")),
     h("ol.timeline", scenes.map(card)),
     h("button.btn", { type: "button", onclick: () => addScene(scenes.length).catch(fail) }, "＋ Story scene"));
