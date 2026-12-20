@@ -27,7 +27,7 @@ function updateAuth() {
   button.hidden = google.isSignedIn() || !google.isConfigured();
 }
 
-$("#signin").addEventListener("click", () => google.signIn("consent").then(route, fail));
+$("#signin").addEventListener("click", () => google.signInByButton().then(route, fail));
 google.onAuthChange(updateAuth);
 window.addEventListener("hashchange", route);
 updateAuth();

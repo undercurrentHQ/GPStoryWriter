@@ -66,7 +66,7 @@ export function projectView(root, { folderId, section = "conversations", item, l
   if (folderId !== SAMPLE && !google.isSignedIn() && !(current?.folderId === folderId) && window.navigator.onLine && !offlineOk.has(folderId)) {
     const recent = recentGames().find((g) => g.id === folderId);
     root.append(h("section.card.narrow", h("p", "Sign in to open this game."),
-      h("button.btn.primary", { type: "button", onclick: () => google.signIn("consent").then(() => dispatchEvent(new HashChangeEvent("hashchange")), fail) }, "Sign in with Google"),
+      h("button.btn.primary", { type: "button", onclick: () => google.signInByButton().then(() => dispatchEvent(new HashChangeEvent("hashchange")), fail) }, "Sign in with Google"),
       recent ? h("p.hint", h("button.link", { type: "button", onclick: () => { offlineOk.add(folderId); dispatchEvent(new HashChangeEvent("hashchange")); } }, "Open the copy on this computer"),
         ` (as of ${new Date(recent.at).toLocaleString()}; your edits are saved to Drive after you sign in)`) : null));
     return;
