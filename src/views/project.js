@@ -45,6 +45,7 @@ export const SECTIONS = [
   ["flags", "Flags & states"],
   ["signals", "Signals"],
   ["sounds", "Sounds"],
+  ["cutins", "Cut-ins"],
   ["text", "UI text"],
   ["translate", "Translation"],
 ];

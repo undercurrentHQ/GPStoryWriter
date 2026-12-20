@@ -154,6 +154,15 @@ export async function importMedia(data, fileList, onProgress) {
     const e = exported.storyScenes?.find((x) => x.id === s.id);
     if (e) fill(s, e, ["cover"]);
   }
+  if (exported.cutIns) {
+    await adoptCutIns(data);
+    p.sprites ??= [];
+    for (const [name, path] of Object.entries(exported.cutIns)) {
+      if (first || p.cutIns[name] == null) p.cutIns[name] = path;
+      if (!p.sprites.includes(name)) p.sprites.push(name);
+    }
+    p.sprites.sort((a, b) => a.localeCompare(b));
+  }
   for (const l of p.locations ?? []) {
     const e = exported.locations?.find((x) => x.id === l.id);
     if (e) fill(l, e, ["picture"]);
@@ -167,8 +176,21 @@ export async function importMedia(data, fileList, onProgress) {
 // The sound file for a sound name (media/sounds/<name>.<ext>), or null.
 export const soundPath = (data, name) => namedPath(data, "media/sounds/", name);
 
-// A cut-in picture ([$show:name]): Unity's Export Project copies them to media/cut-ins/<name>, for previews only.
-export const cutInPath = (data, name) => namedPath(data, "media/cut-ins/", name);
+// A cut-in picture ([$show:name] and Sprite arguments): project.json's cutIns names it; a game brought in before cutIns
+// existed has the file Unity's Export Project copied, media/cut-ins/<name>.<ext>.
+export const cutInPath = async (data, name) => data.project.cutIns?.[name] ?? namedPath(data, "media/cut-ins/", name);
+
+// Makes project.json's cutIns (name → picture) from the copied files, the first time a cut-in is changed in the tool.
+export async function adoptCutIns(data) {
+  const p = data.project;
+  if (p.cutIns) return p.cutIns;
+  const map = {};
+  for (const name of p.sprites ?? []) {
+    const path = await namedPath(data, "media/cut-ins/", name);
+    if (path) map[name] = path;
+  }
+  return (p.cutIns = map);
+}
 
 async function namedPath(data, folder, name) {
   const index = await mediaIndex(data);

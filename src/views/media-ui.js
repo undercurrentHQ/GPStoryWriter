@@ -277,7 +277,7 @@ export function hoverPreview(el, make) {
 export async function cutInImage(ctx, name, cls = "") {
   const path = await cutInPath(ctx.data, name).catch(() => null);
   const url = path ? await mediaUrl(ctx.data, path).catch(() => null) : null;
-  if (!url) return h("p.dim.small", `${name}: not in the Drive folder yet. In Unity, Export Project, then bring the pictures in from the overview page.`);
+  if (!url) return h("p.dim.small", `${name}: no picture yet. Add one on the Cut-ins page.`);
   return h(`img.cut-in${cls}`, { src: url, alt: name });
 }
 

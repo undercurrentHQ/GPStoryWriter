@@ -1,4 +1,4 @@
-// The game's content pages: overview, story scenes, characters, items, flags & states, signals, sounds, UI text;
+// The game's content pages: overview, story scenes, characters, items, flags & states, signals, sounds, cut-ins, UI text;
 // locations and mini games are in world.js. Every change saves itself (project.json / ui-text.json), and
 // Unity's sync builds the assets from them.
 import { playStory } from "./player.js";
@@ -8,7 +8,7 @@ import { pick, menu, ask, confirm } from "../pickers.js";
 import { renameNames, portraitUses } from "../rename.js";
 import { localePicker, SECTIONS } from "./project.js";
 import { imageSlot, portraitDialog, portraitPreview, layersOf, soundButton, chooseFile } from "./media-ui.js";
-import { importMedia, uploadMedia } from "../media.js";
+import { importMedia, uploadMedia, adoptCutIns, cutInPath } from "../media.js";
 import * as drive from "../drive.js";
 import { locations, miniGames } from "./world.js";
 import { translateView, addLanguage, moveLanguage, removeLanguage } from "./translate.js";
@@ -32,7 +32,7 @@ const ARG_KINDS = [
 ];
 
 export function contentView(root, ctx) {
-  const pages = { conversations: overview, story, characters, locations, items, minigames: miniGames, flags, signals, sounds, text: uiText, translate: translateView, search: searchView, marks: marksView, map: mapView };
+  const pages = { conversations: overview, story, characters, locations, items, minigames: miniGames, flags, signals, sounds, cutins: cutIns, text: uiText, translate: translateView, search: searchView, marks: marksView, map: mapView };
   const title = SECTIONS.find(([id]) => id === ctx.section)?.[1] ?? "Overview";
   const draw = () => {
     const scroll = document.scrollingElement.scrollTop;
@@ -871,6 +871,62 @@ function sounds(root, ctx) {
       h("button.btn.small-btn", { type: "button", onclick: () => add().catch(fail) }, "＋ Sound")),
     ...(p.media || ctx.data.sample ? [] : [h("p.hint", "Bring in Unity's sounds from the overview page to play them here.")]),
     h("div.sound-list", p.sounds.map((name) => h("div.sound-row", soundButton(ctx, name), h("code", name)))));
+}
+
+// ---- Cut-ins ------------------------------------------------------------------------------------------
+
+// The pictures lines show ([$show:name], [$showi:name], [$showf:name] and Sprite arguments). Unity puts them in the
+// Dialogue Sprite Resources; a new picture is imported under Assets/Story Writer Media/cut-ins.
+function cutIns(root, ctx) {
+  const p = ctx.data.project;
+  p.sprites ??= [];
+  const usesOf = (name) => {
+    const re = new RegExp(`[:_|&]${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=[\\]_|&"]|$)`);
+    return ctx.data.conversations.filter((c) => re.test(JSON.stringify(c.data))).map((c) => c.data.name);
+  };
+  const add = async () => {
+    const file = await chooseFile("image/png,image/jpeg");
+    if (!file) return;
+    if (!/^image\/(png|jpeg)$/.test(file.type)) throw new Error("Use a PNG or JPEG picture.");
+    const name = file.name.replace(/\.[^.]+$/, "").replace(/[^\w\-.]+/g, "_");
+    if (p.sprites.includes(name)) throw new Error(`There is already a cut-in called ${name}: replace its picture, or rename the file first.`);
+    await adoptCutIns(ctx.data);
+    p.cutIns[name] = await uploadMedia(ctx.data, "media/cut-ins", file);
+    p.sprites.push(name);
+    p.sprites.sort((a, b) => a.localeCompare(b));
+    projectChanged(ctx);
+    toast(`Added ${name}: use it as [$show:${name}]`);
+    ctx.redraw();
+  };
+  const remove = async (name) => {
+    const uses = usesOf(name);
+    const where = uses.length ? ` It's used in ${uses.slice(0, 5).join(", ")}${uses.length > 5 ? ` and ${uses.length - 5} more` : ""}: those lines would show nothing.` : "";
+    if (!(await confirm("Delete cut-in", `Delete ${name}?${where} Unity takes it out of the Dialogue Sprite Resources; the picture file stays.`, "Delete", true))) return;
+    await adoptCutIns(ctx.data);
+    p.sprites = p.sprites.filter((n) => n !== name);
+    delete p.cutIns[name];
+    projectChanged(ctx);
+    ctx.redraw();
+  };
+  const grid = h("div.cut-in-grid");
+  root.append(
+    h("div.section-head", h("p.hint", "Pictures a line shows: [$show:name] (cut-in), [$showi:name] (icon), [$showf:name] (fullscreen). New ones go to Assets/Story Writer Media/cut-ins in Unity."),
+      h("button.btn.small-btn", { type: "button", onclick: () => add().catch(fail) }, "＋ Cut-in")),
+    ...(p.media || ctx.data.sample ? [] : [h("p.hint", "Bring in Unity's pictures from the overview page first: until then Unity keeps its own cut-ins.")]),
+    p.sprites.length ? grid : h("p.muted", "No cut-ins yet."));
+  for (const name of p.sprites) {
+    const cell = h("div.cut-in-cell");
+    grid.append(cell);
+    cutInPath(ctx.data, name).catch(() => null).then((path) => cell.replaceChildren(
+      imageSlot(ctx, { path, folder: "media/cut-ins", size: "cover", label: name, onChange: async (v) => {
+        if (!v) return remove(name).catch(fail);
+        await adoptCutIns(ctx.data);
+        p.cutIns[name] = v;
+        projectChanged(ctx);
+        ctx.redraw();
+      } }),
+      h("button.btn.small-btn.danger", { type: "button", title: `Delete ${name}`, onclick: () => remove(name).catch(fail) }, "✕")));
+  }
 }
 
 // ---- UI text ------------------------------------------------------------------------------------------

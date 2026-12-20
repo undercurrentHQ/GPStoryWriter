@@ -121,7 +121,9 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
   "media": true,                             // pictures are in media/ (until then Unity keeps its own sprites)
   "glossary": [ { "term": "术语", "text": { "en": "term" }, "note": "" } ],   // translation page: words always translated the same way
   "translationNotes": { "ja": "..." },      // translation page: style notes per language, sent to Claude with drafts
-  "sprites": [ "spriteName", ... ]           // dialogue sprites ([$show:name])
+  "sprites": [ "spriteName", ... ]           // cut-ins ([$show:name], [$showi:name], [$showf:name], Sprite arguments)
+  "cutIns": { "spriteName": "media/cut-ins/..." },   // each cut-in's picture (absent: Unity keeps its own; the tool
+                                             // makes it from media/cut-ins/<name>.* the first time a cut-in is changed)
 }
 ```
 
@@ -133,8 +135,10 @@ A picture is named by its path in the folder. A Unity asset's path is `media/<ki
 ("Bring in the pictures and sounds") and fills in the paths project.json doesn't have yet. A path that names an asset
 Unity has is assigned as it is; any other is imported from the downloaded file. A sound whose name Unity doesn't have
 is imported. Layers (eyes, talking frames) are drawn over the expression picture at the same canvas size.
-`media/cut-ins/<name>` holds the cut-in pictures `[$show:name]` and Sprite arguments name (copied by Export Project); the
-tool only previews them, and Unity never assigns them.
+Cut-in pictures live in `media/cut-ins/`. Export Project copies Unity's as `media/cut-ins/<name>.<ext>` (named by the
+cut-in's name, which Unity recognises as its own); ones added or replaced in the tool (the Cut-ins page) are imported under
+`Assets/Story Writer Media/cut-ins/` and set in the Dialogue Sprite Resources. A name taken out of `sprites` is removed
+there (not more than 5 at once).
 
 ### Rule (ConversationRule)
 
