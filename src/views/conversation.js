@@ -526,9 +526,41 @@ export function conversationView(root, ctx, fileName, startLine = null) {
       } },
       { icon: "🔖", label: n.bookmark ? "Edit the mark…" : "Mark to check later…", hint: "Alt+M · all marks are on the Marks page", run: () => editBookmark(n) },
       n.bookmark ? { icon: "✓", label: "Remove the mark", run: () => edit(() => { delete n.bookmark; }) } : null,
+            isRow ? { icon: "?", label: "Only when…", hint: "Plays only when a flag or state is set: puts it in a condition branch", run: () => onlyWhen(anchor, nodes, i) } : null,
+      ...(isRow ? joinBranchItems(nodes, i) : []),
             isRow ? { icon: "■", label: n.end ? "Don't end the conversation here" : "End the conversation here", hint: "For the last line of a branch that should finish the conversation", run: () => edit(() => { if (n.end) delete n.end; else n.end = true; }) } : null,
       { icon: "🗑", label: "Delete", danger: true, run: () => remove(nodes, i) },
     ]);
+  }
+
+  // ---- A line on a state branch: "Only when…" / "Join branch" -----------------------------------
+
+  const branchName = (o) => (o.when?.trim() === "else" ? "Otherwise" : describeCondition(o.when) || "(no condition)");
+
+  // Moves the line into a branch of the condition right before it.
+  function joinBranch(nodes, i, o) {
+    const n = nodes[i];
+    edit(() => { nodes.splice(i, 1); (o.body ??= []).push(n); }, { key: n.lineId });
+  }
+
+  function joinBranchItems(nodes, i) {
+    const before = nodes[i - 1];
+    if (before?.kind !== "condition") return [];
+    return (before.options ?? []).slice(0, 6).map((o) => ({ icon: "↳", label: `Join branch: ${branchName(o)}`, hint: "The condition just above", run: () => joinBranch(nodes, i, o) }));
+  }
+
+  // Puts the line in a condition branch for the flag or state picked: the branch of the condition right before it that
+  // checks just that, or a new condition around it.
+  async function onlyWhen(anchor, nodes, i) {
+    const n = nodes[i];
+    const value = await pickFlag(anchor);
+    if (!value) return;
+    const before = nodes[i - 1];
+    const same = before?.kind === "condition" ? before.options?.find((o) => o.when?.trim() === value) : null;
+    if (same) return joinBranch(nodes, i, same);
+    const id = () => session.newLineId(conv.scene);
+    const group = { kind: "condition", lineId: id(), header: {}, options: [{ lineId: id(), value: "1", when: value, body: [n] }] };
+    edit(() => nodes.splice(i, 1, group), { key: n.lineId });
   }
 
   // ---- Marks: lines to check later (all of them are listed on the Marks page) ----------------
