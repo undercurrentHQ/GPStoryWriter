@@ -264,6 +264,45 @@ export const GP_SIGNALS = [
     "description": "Flash the screen white.",
     "args": [],
     "source": "LevelManagerCommands"
+  },
+  {
+    "name": "WhiteIn",
+    "description": "Fade in from white.",
+    "args": [
+      {
+        "name": "fadeSeconds",
+        "kind": "Number",
+        "allowList": false,
+        "values": []
+      }
+    ],
+    "source": "LevelManagerCommands"
+  },
+  {
+    "name": "WhiteOut",
+    "description": "Fade to white and back.",
+    "args": [
+      {
+        "name": "seconds",
+        "kind": "Number",
+        "allowList": false,
+        "values": []
+      }
+    ],
+    "source": "LevelManagerCommands"
+  },
+  {
+    "name": "WhiteOutStay",
+    "description": "Fade to white and stay.",
+    "args": [
+      {
+        "name": "fadeSeconds",
+        "kind": "Number",
+        "allowList": false,
+        "values": []
+      }
+    ],
+    "source": "LevelManagerCommands"
   }
 ];
 

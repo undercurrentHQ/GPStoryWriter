@@ -298,7 +298,8 @@ function openPlayer(ctx, opts) {
 
   // ---- Screen ----
 
-  async function black(on, run, seconds = 0.4) {
+  async function black(on, run, seconds = 0.4, white = false) {
+    if (on) fade.classList.toggle("white", white);
     fade.classList.toggle("on", on);
     fade.style.transitionDuration = `${seconds}s`;
     await later(seconds * 1000);
@@ -345,6 +346,17 @@ function openPlayer(ctx, opts) {
         await black(true, run, seconds(0, 0.4));
       } else if (name === "BlackIn") {
         log("Screen from black");
+        await black(false, run, seconds(0, 0.4));
+      } else if (name === "WhiteOut") {
+        log("Screen to white and back");
+        await black(true, run, 0.4, true);
+        await later(seconds(0, 1) * 1000);
+        await black(false, run, 0.4);
+      } else if (name === "WhiteOutStay") {
+        log("Screen to white");
+        await black(true, run, seconds(0, 0.4), true);
+      } else if (name === "WhiteIn") {
+        log("Screen from white");
         await black(false, run, seconds(0, 0.4));
       } else if (name === "WhiteFlash" || name === "BlackFlash") {
         log(name === "WhiteFlash" ? "White flash" : "Black flash", ".dim");

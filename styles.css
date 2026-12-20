@@ -729,6 +729,7 @@ dialog.player::backdrop { background: rgb(0 0 0 / 0.75); }
 .pl-choice:hover, .pl-choice:focus { border-color: var(--accent); outline: none; }
 .pl-fade { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.4s; }
 .pl-fade.on { opacity: 1; }
+.pl-fade.white { background: #fff; }
 .pl-banner { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center; background: rgb(0 0 0 / 0.55); cursor: default; }
 .pl-banner[hidden] { display: none; }
 .pl-side { border-left: 1px solid var(--line); padding: 10px 12px; overflow: auto; font-size: 13px; }
