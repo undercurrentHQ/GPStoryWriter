@@ -29,9 +29,62 @@ function updateAuth() {
 
 $("#signin").addEventListener("click", () => google.signInByButton().then(route, fail));
 google.onAuthChange(updateAuth);
-window.addEventListener("hashchange", route);
+window.addEventListener("hashchange", () => {
+  arrived();
+  route();
+  if (history.state?.scrollY) restoreScroll(history.state.scrollY);
+});
 updateAuth();
+
+// ---- Back: the last page, at the spot you were reading -------------------------------------------
+// Each history entry keeps its depth (pages opened before it here) and where the page was scrolled to; Back is the
+// browser's own back, so Alt+← and the mouse's back button do the same.
+
+let depth = 0;
+let started = false;
+let restoring = false;
+
+// A new page gets the next depth; a page come back to keeps its own.
+function arrived() {
+  const state = history.state;
+  if (state?.depth == null) history.replaceState({ ...(state ?? {}), depth: depth = started ? depth + 1 : 0 }, "");
+  else depth = state.depth;
+  started = true;
+  $("#back").disabled = depth === 0;
+}
+
+function rememberScroll() {
+  if (restoring || history.state?.depth == null) return;
+  history.replaceState({ ...history.state, scrollY: Math.round(scrollY) }, "");
+}
+
+// Pages draw after loading, so keep putting the scroll back for a moment, until the user scrolls themself.
+function restoreScroll(y) {
+  restoring = true;
+  const until = performance.now() + 2500;
+  const stop = () => { restoring = false; removeEventListener("wheel", stop); removeEventListener("keydown", stop); removeEventListener("touchstart", stop); };
+  addEventListener("wheel", stop, { passive: true });
+  addEventListener("keydown", stop);
+  addEventListener("touchstart", stop, { passive: true });
+  const step = () => {
+    if (!restoring) return;
+    if (Math.abs(scrollY - y) > 2) scrollTo(0, y);
+    if (performance.now() < until) requestAnimationFrame(step);
+    else stop();
+  };
+  requestAnimationFrame(step);
+}
+
+let scrollTimer = 0;
+addEventListener("scroll", () => { clearTimeout(scrollTimer); scrollTimer = setTimeout(rememberScroll, 150); }, { passive: true });
+// before a click or key opens another page, so the spot is current
+addEventListener("pointerdown", rememberScroll, true);
+addEventListener("keydown", rememberScroll, true);
+$("#back").addEventListener("click", () => { if (depth > 0) history.back(); });
+
+arrived();
 route();
+if (history.state?.scrollY) restoreScroll(history.state.scrollY);
 
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 

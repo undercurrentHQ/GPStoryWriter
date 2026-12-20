@@ -45,6 +45,8 @@ header.top {
   background: rgb(28 25 23 / 0.92); backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--line);
 }
+.back-btn { padding: 2px 10px; }
+.back-btn:disabled { opacity: 0.35; cursor: default; }
 .brand { font-weight: 700; color: var(--text); text-decoration: none; white-space: nowrap; }
 .brand span { color: var(--muted); font-weight: 500; }
 .crumbs { display: flex; gap: 8px; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; }
