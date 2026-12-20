@@ -148,7 +148,7 @@ export function createSession(data) {
     const content = json(entry.data);
     let file;
     try {
-      file = await drive.updateFile(entry.file.id, content, entry.file.version);
+      file = await drive.updateFile(entry.file.id, content, { version: entry.file.version, md5: entry.file.md5Checksum });
     } catch (e) {
       if (!e.conflict) throw e;
       const choice = await modal({
@@ -179,7 +179,7 @@ export function createSession(data) {
     const meta = data.files.project;
     let file;
     try {
-      file = await drive.updateFile(meta.id, json(data.project), meta.version);
+      file = await drive.updateFile(meta.id, json(data.project), { version: meta.version, md5: meta.md5Checksum });
     } catch (e) {
       if (!e.conflict) throw e;
       const remote = await drive.readJson(meta.id);
@@ -228,7 +228,7 @@ export function createSession(data) {
     }
     let file;
     try {
-      file = await drive.updateFile(meta.id, json(data.uiText), meta.version);
+      file = await drive.updateFile(meta.id, json(data.uiText), { version: meta.version, md5: meta.md5Checksum });
     } catch (e) {
       if (!e.conflict) throw e;
       const remote = await drive.readJson(meta.id);

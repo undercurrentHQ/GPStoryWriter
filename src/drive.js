@@ -76,12 +76,14 @@ export async function createFile(name, parentId, content, mimeType = "applicatio
   })).json();
 }
 
-// Replaces a file's content. expectedVersion: the version you read; if the file changed since (another device),
-// nothing is written and the error says so.
-export async function updateFile(fileId, content, expectedVersion, mimeType = "application/json") {
-  if (expectedVersion != null) {
+// Replaces a file's content. expected: the file as you read it, { version, md5 } (or just a version); if its content
+// changed since (another device), nothing is written and the error says so. Drive's version also counts changes Drive
+// makes by itself after an upload, so a newer version with the same checksum is not a change.
+export async function updateFile(fileId, content, expected, mimeType = "application/json") {
+  const { version, md5 } = expected != null && typeof expected === "object" ? expected : { version: expected };
+  if (version != null) {
     const now = await meta(fileId);
-    if (String(now.version) !== String(expectedVersion)) {
+    if (String(now.version) !== String(version) && !(md5 && now.md5Checksum === md5)) {
       const e = new Error("This file was changed somewhere else since you opened it.");
       e.conflict = now;
       throw e;

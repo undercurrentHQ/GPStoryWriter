@@ -915,6 +915,10 @@ export function conversationView(root, ctx, fileName, startLine = null) {
             if (v) edit(() => { holder.sfx = v; });
           } },
           withPortrait && !holder.portrait ? { icon: "🙂", label: "Show a portrait…", run: () => pickPortrait(anchor, holder, null) } : null,
+          { icon: "⏳", label: "Wait…", ...quickHint("Wait", "Wait_: hides the text box for some seconds before this line"), run: async () => {
+            const s = await pickWait();
+            if (s) edit(() => setSignals(holder, [...signals, s]));
+          } },
           { icon: "📍", label: "Go to a location…", ...quickHint("Go", "Go_: the player moves there"), run: async () => {
             const s = await pickGoTo(anchor);
             if (s) edit(() => setSignals(holder, [...signals, s]));
@@ -947,6 +951,12 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     const seconds = await ask({ title: `Go to ${id}`, label: "Seconds the screen stays black", value: "2",
       validate: (x) => (/^\d+(\.\d+)?$/.test(x.trim()) ? "" : "A number of seconds, e.g. 2.") });
     return seconds == null ? null : { name: way, args: [id, seconds.trim()], spec: data.signals.get(way) };
+  }
+
+  async function pickWait() {
+    const seconds = await ask({ title: "Wait", label: "Seconds the text box stays hidden", value: "1",
+      validate: (x) => (/^\d+(\.\d+)?$/.test(x.trim()) ? "" : "A number of seconds, e.g. 1.") });
+    return seconds == null ? null : { name: "Wait", args: [seconds.trim()], spec: data.signals.get("Wait") };
   }
 
   async function pickNext(anchor) {
