@@ -915,10 +915,38 @@ export function conversationView(root, ctx, fileName, startLine = null) {
             if (v) edit(() => { holder.sfx = v; });
           } },
           withPortrait && !holder.portrait ? { icon: "🙂", label: "Show a portrait…", run: () => pickPortrait(anchor, holder, null) } : null,
+          { icon: "📍", label: "Go to a location…", ...quickHint("Go", "Go_: the player moves there"), run: async () => {
+            const s = await pickGoTo(anchor);
+            if (s) edit(() => setSignals(holder, [...signals, s]));
+          } },
+          { icon: "→", label: "Start the next conversation…", ...quickHint("Next", "Next_: starts after this one ends"), run: async () => {
+            const s = await pickNext(anchor);
+            if (s) edit(() => setSignals(holder, [...signals, s]));
+          } },
         ]);
       } }, "＋"));
     }
     return out.length ? h("div.chips", out) : null;
+  }
+
+  // Quick signals: Go_<location> and Next_<conversation>_<seconds>, offered when the game declares them.
+  const quickHint = (name, hint) => (data.signals.has(name) ? { hint } : { hint: `The game has no ${name} signal`, disabled: true });
+
+  async function pickGoTo(anchor) {
+    const items = (data.project.locations ?? []).map((l) => ({ value: l.id, label: l.id, icon: "📍" }));
+    const id = await pick(anchor, { title: "Go to", items, emptyText: "No locations yet: add one on the Locations page." });
+    return id ? { name: "Go", args: [id], spec: data.signals.get("Go") } : null;
+  }
+
+  async function pickNext(anchor) {
+    const group = (c) => data.sceneNames.get(c.scene) ?? String(c.scene);
+    const items = data.conversations.map((c) => c.data).filter((c) => c.name !== conv.name)
+      .map((c) => ({ value: c.name, label: c.name, group: group(c) }));
+    const name = await pick(anchor, { title: "Start next", items, search: true });
+    if (!name) return null;
+    const delay = await ask({ title: "Start next", label: `Seconds before ${name} starts`, value: "2",
+      validate: (x) => (/^\d+(\.\d+)?$/.test(x.trim()) ? "" : "A number of seconds, e.g. 2.") });
+    return delay == null ? null : { name: "Next", args: [name, delay.trim()], spec: data.signals.get("Next") };
   }
 
   const sourceGroup = (source) => (source === "MiniGame" ? "Mini games" : (source ?? "Other").replace(/(Dialogue)?Commands$/, "") || "Other");
