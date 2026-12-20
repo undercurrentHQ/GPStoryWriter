@@ -193,6 +193,9 @@ export function refreshIndex(data) {
   for (const c of data.conversations) data.byName.set(c.data.name, c);
   data.conversations.sort((a, b) => a.data.scene - b.data.scene || a.data.id - b.data.id);
   data.signals = new Map(project.signals.map((s) => [s.name, s]));
+  // GP's own signals added since the game's list was made (a Unity export brings only what GP had then)
+  const gpSources = new Set(project.signals.map((s) => s.source).filter((s) => s === "LevelManagerCommands" || s === "CoreDialogueCommands"));
+  for (const s of GP_SIGNALS) if (gpSources.has(s.source) && !data.signals.has(s.name)) data.signals.set(s.name, s);
   data.characters = new Map(project.characters.map((c) => [c.id, c]));
   data.sceneNames = new Map(project.scenes.map((s) => [s.value, s.name]));
   data.usage = null;

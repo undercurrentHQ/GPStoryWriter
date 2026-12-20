@@ -121,6 +121,25 @@ export const GP_SIGNALS = [
     "source": "LevelManagerCommands"
   },
   {
+    "name": "GoBlackFor",
+    "description": "Change location and stay black for some seconds, then fade in.",
+    "args": [
+      {
+        "name": "location",
+        "kind": "Location",
+        "allowList": false,
+        "values": []
+      },
+      {
+        "name": "seconds",
+        "kind": "Number",
+        "allowList": false,
+        "values": []
+      }
+    ],
+    "source": "LevelManagerCommands"
+  },
+  {
     "name": "HideF",
     "description": "Hide the fullscreen image.",
     "args": [

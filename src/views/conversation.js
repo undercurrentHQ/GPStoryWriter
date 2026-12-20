@@ -935,7 +935,18 @@ export function conversationView(root, ctx, fileName, startLine = null) {
   async function pickGoTo(anchor) {
     const items = (data.project.locations ?? []).map((l) => ({ value: l.id, label: l.id, icon: "📍" }));
     const id = await pick(anchor, { title: "Go to", items, emptyText: "No locations yet: add one on the Locations page." });
-    return id ? { name: "Go", args: [id], spec: data.signals.get("Go") } : null;
+    if (!id) return null;
+    const ways = [
+      { value: "Go", label: "Through black and back", hint: "Go_", icon: "📍" },
+      { value: "GoBlack", label: "Stay black", hint: "GoBlack_: until a BlackIn_ signal", icon: "⬛" },
+      { value: "GoBlackFor", label: "Stay black for some seconds…", hint: "GoBlackFor_: then it fades in", icon: "⏱" },
+    ].filter((w) => data.signals.has(w.value));
+    const way = ways.length > 1 ? await pick(anchor, { title: `Go to ${id}`, items: ways }) : "Go";
+    if (!way) return null;
+    if (way !== "GoBlackFor") return { name: way, args: [id], spec: data.signals.get(way) };
+    const seconds = await ask({ title: `Go to ${id}`, label: "Seconds the screen stays black", value: "2",
+      validate: (x) => (/^\d+(\.\d+)?$/.test(x.trim()) ? "" : "A number of seconds, e.g. 2.") });
+    return seconds == null ? null : { name: way, args: [id, seconds.trim()], spec: data.signals.get(way) };
   }
 
   async function pickNext(anchor) {

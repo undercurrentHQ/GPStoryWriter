@@ -322,12 +322,16 @@ function openPlayer(ctx, opts) {
     for (const s of (raw ?? "").split("%").map((x) => x.trim()).filter(Boolean)) {
       const [name, ...args] = s.split("_");
       const seconds = (i, d) => (Number(args[i]) > 0 ? Number(args[i]) : d);
-      if ((name === "Go" || name === "GoBlack") && args[0]) {
+      if ((name === "Go" || name === "GoBlack" || name === "GoBlackFor") && args[0]) {
         log(`→ ${args[0]}`);
-        if (name === "GoBlack") await black(true, run);
+        if (name !== "Go") await black(true, run);
         world.location = args[0];
         pending.moved = true;
         await showRoom();
+        if (name === "GoBlackFor") {
+          await later(seconds(1, 1) * 1000);
+          await black(false, run);
+        }
       } else if (name === "Next" && args[0]) {
         pending.next = args[0];
         log(`Next: ${args[0]}${args[1] ? ` after ${args[1]} s` : ""}`);
