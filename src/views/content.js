@@ -28,7 +28,7 @@ const ID = /^[A-Za-z][A-Za-z0-9]*$/;
 const FLAG = /^[A-Za-z][A-Za-z0-9_]*$/;
 const ARG_KINDS = [
   ["Text", "Any text"], ["Number", "A number, e.g. 0.5"], ["WholeNumber", "A whole number"], ["Conversation", "A conversation"],
-  ["Location", "A location"], ["Sound", "A sound"], ["Sprite", "A picture"],
+  ["Location", "A location"], ["StoryScene", "A story scene"], ["Sound", "A sound"], ["Sprite", "A picture"],
 ];
 
 export function contentView(root, ctx) {
@@ -427,11 +427,54 @@ function story(root, ctx) {
     const id = await ask({ title: "New story scene", label: "Id (letters and digits, kept for good once saves exist)", validate: validId(scenes.map((s) => s.id), "a story scene") });
     if (!id) return;
     const before = scenes[at - 1];
-    const scene = { id, nameKey: { table: "UI_Text", key: `story_scene_${id}` }, firstLocation: before?.firstLocation ?? p.locations[0]?.id ?? null, transitionBridge: false, freeMoveAfterStart: true };
+    const scene = { id, nameKey: { table: "UI_Text", key: `story_scene_${id}` }, firstLocation: before?.firstLocation ?? p.locations[0]?.id ?? null, transitionBridge: false, freeMoveAfterStart: true, branchGroup: null, endings: [] };
     scenes.splice(at, 0, scene);
     setText(ctx, scene.nameKey.key, p.sourceLocale, id);
     projectChanged(ctx);
     ctx.redraw();
+  }
+
+  // branchGroup and endings stay in the file once set (null / [] included): absent means "keep Unity's value".
+  const keep = (s, key, value) => {
+    if (value === undefined) return;
+    s[key] = value;
+    projectChanged(ctx);
+    ctx.redraw();
+  };
+  const groups = () => [...new Set(scenes.map((s) => s.branchGroup).filter(Boolean))].sort();
+  // A group's scenes must sit next to each other in the list.
+  const groupSplit = (g) => {
+    const at = scenes.map((s, i) => (s.branchGroup === g ? i : -1)).filter((i) => i >= 0);
+    return at.length > 1 && at[at.length - 1] - at[0] !== at.length - 1;
+  };
+  const endingIds = () => scenes.flatMap((s) => (s.endings ?? []).map((e) => e.id));
+
+  async function addEnding(s) {
+    const id = await ask({ title: "New ending", label: "Id (as the game's code reaches it; kept for good once saves exist)", validate: validId(endingIds(), "an ending") });
+    if (!id) return;
+    const ending = { id, nameKey: { table: "UI_Text", key: `ending_${id}` }, cover: null };
+    s.endings = [...(s.endings ?? []), ending];
+    setText(ctx, ending.nameKey.key, p.sourceLocale, id);
+    projectChanged(ctx);
+    ctx.redraw();
+  }
+
+  function endingsField(s) {
+    const all = endingIds();
+    return [
+      ...(s.endings ?? []).map((e, k) => h("div.row-actions", { style: { justifyContent: "flex-start", marginBottom: "6px" } },
+        imageSlot(ctx, { path: e.cover, folder: "media/covers", size: "cover", onChange: (v) => { if (v === undefined) return; e.cover = v ?? null; projectChanged(ctx); ctx.redraw(); } }),
+        e.nameKey?.key ? textField(ctx, e.nameKey.key, { placeholder: "Name shown on the ending's card" }) : null,
+        h("span.dim", e.id),
+        all.filter((x) => x === e.id).length > 1 ? h("span.warn", "another ending has this Id") : null,
+        h("button.mini", { type: "button", title: "Remove this ending", onclick: async () => {
+          if (!(await confirm("Remove ending", `Remove the ending ${e.id} from ${s.id}? The game's code that reaches it stays.`, "Remove", true))) return;
+          s.endings.splice(k, 1);
+          projectChanged(ctx);
+          ctx.redraw();
+        } }, "✕"))),
+      h("button.pick-btn.empty", { type: "button", onclick: () => addEnding(s).catch(fail) }, "add"),
+    ];
   }
 
   function move(i, d) {
@@ -489,6 +532,13 @@ function story(root, ctx) {
         h("dt", "Opening mini game"), h("dd", pickerButton(s.openingMiniGame, "none", (a) => pick(a, {
           title: "Opening mini game", items: [{ value: null, label: "None", icon: "∅" }, ...p.miniGames.map((m) => ({ value: m.id, label: m.id }))], current: s.openingMiniGame ?? null,
         }).then((v) => set(s, "openingMiniGame", v)))),
+        h("dt", "Branch group"), h("dd", pickerButton(s.branchGroup, "none", (a) => pick(a, {
+          title: "Branch group: story scenes in one group are alternative branches of one chapter",
+          items: [{ value: null, label: "None", icon: "∅" }, ...groups().map((g) => ({ value: g, label: g }))], current: s.branchGroup ?? null,
+          custom: (t) => (ID.test(t) ? t : undefined), placeholder: "Pick, or type a new group, then Enter",
+        }).then((v) => keep(s, "branchGroup", v))),
+          s.branchGroup && groupSplit(s.branchGroup) ? [" ", h("span.warn", "Put this group's story scenes next to each other.")] : null),
+        h("dt", "Endings"), h("dd", endingsField(s)),
         h("dt", "Start"), h("dd.toggles",
           toggle("Free move after the start", !!s.freeMoveAfterStart, (v) => set(s, "freeMoveAfterStart", v), "Off: the opening (or code) hands control to the player."),
           toggle("Transition bridge", !!s.transitionBridge, (v) => set(s, "transitionBridge", v), "Show the transition screen between the previous scene and this one.")),

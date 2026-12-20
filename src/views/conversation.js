@@ -1042,6 +1042,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     if (arg.values?.length) return fromList(arg.values, "•");
     switch (arg.kind) {
       case "Location": return fromList((data.project.locations ?? []).map((l) => l.id), "📍");
+      case "StoryScene": return fromList((data.project.storyScenes ?? []).map((s) => s.id), "🎬");
       case "Sound": return fromList(data.project.sounds ?? [], "♪");
       case "Sprite": return fromList(data.project.sprites ?? [], "🖼");
       case "Conversation": {

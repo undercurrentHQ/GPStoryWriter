@@ -66,6 +66,7 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
   "signals": [ {                             // declared signals (action chips)
       "name": "Go", "description": "...",
       "args": [ { "name": "location", "kind": "Location", "prefix": "", "allowList": false, "values": [] } ],
+      // kind: Text, Number, WholeNumber, Conversation, Location, StoryScene, Sound, Sprite (a value names one of those)
       "source": "LevelManagerCommands"       // catalog that declares it ("MiniGame" for a mini game's start signal;
                                              // "StoryWriter" for one made in the tool: Unity generates its catalog
                                              // entry and a handler stub in the game's code)
@@ -83,7 +84,16 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
       "freeMoveAfterStart": true,
       "openingMiniGame": "MiniGameId" | null,
       "coverArt": "spriteName" | null,         // export only: the cover sprite's name
-      "cover": "media/covers/..." | null        // chapter select picture
+      "cover": "media/covers/..." | null,       // chapter select picture
+      "branchGroup": "Route" | null,            // scenes with the same group, next to each other in this list, are
+                                                // alternative branches of one chapter (entered with GoStoryScene_<Id>)
+      "endings": [ {                            // endings reached in this scene: cards in chapter select
+          "id": "Ending1",                      // as the game's code passes to LevelManager.ReachEnding
+          "nameKey": { "table": "UI_Text", "key": "ending_Ending1" },
+          "coverArt": "spriteName" | null,      // export only
+          "cover": "media/covers/..." | null    // the card's picture
+      } ]
+      // branchGroup / endings absent (a project from before them): Unity keeps the values set in its Inspector.
   } ],
   "demoEndsBefore": "StorySceneId" | null,
 

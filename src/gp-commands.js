@@ -140,6 +140,19 @@ export const GP_SIGNALS = [
     "source": "LevelManagerCommands"
   },
   {
+    "name": "GoStoryScene",
+    "description": "Go to this story scene next (e.g. the branch the player chose).",
+    "args": [
+      {
+        "name": "storyScene",
+        "kind": "StoryScene",
+        "allowList": false,
+        "values": []
+      }
+    ],
+    "source": "LevelManagerCommands"
+  },
+  {
     "name": "HideF",
     "description": "Hide the fullscreen image.",
     "args": [
