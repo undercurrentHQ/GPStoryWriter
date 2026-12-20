@@ -50,6 +50,10 @@ export function richField(options) {
   const el = h("div.rich", { contenteditable: "true", spellcheck: options.lang ? "true" : "false", lang: options.lang ?? null, "data-placeholder": options.placeholder ?? "" });
   let atoms = toAtoms(options.value);
   let composing = false;
+  // where the caret was last, kept after the field loses focus (a menu button inserts there)
+  let lastRange = null;
+  const keepRange = () => { lastRange = getSelectionRange(el) ?? lastRange; };
+  for (const type of ["keyup", "mouseup", "input", "blur", "focus"]) el.addEventListener(type, keepRange);
 
   const field = {
     el,
@@ -57,6 +61,11 @@ export function richField(options) {
     get atoms() { return atoms; },
     set(text) { atoms = toAtoms(text); render(); },
     selection: () => getSelectionRange(el),
+    // the caret now, or where it was when the field last had it (clamped to the text)
+    lastSelection: () => {
+      const r = getSelectionRange(el) ?? lastRange;
+      return r ? { start: Math.min(r.start, atoms.length), end: Math.min(r.end, atoms.length) } : null;
+    },
     select: (start, end = start) => setSelectionRange(el, start, end),
     focus(at = "end") {
       el.focus({ preventScroll: true });

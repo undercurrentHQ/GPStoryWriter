@@ -922,10 +922,14 @@ export function conversationView(root, ctx, fileName, startLine = null) {
             if (v) edit(() => { holder.sfx = v; });
           } },
           withPortrait && !holder.portrait ? { icon: "🙂", label: "Show a portrait…", run: () => pickPortrait(anchor, holder, null) } : null,
-          holder.kind === "line" && holder.variable == null ? { icon: "🖼", label: "Show a picture…", hint: "A cut-in or fullscreen picture, at the end of the text", run: async () => {
+          holder.kind === "line" && holder.variable == null ? { icon: "🖼", label: "Show a picture…", hint: "A cut-in or fullscreen picture, where the cursor is in the text", run: async () => {
             const name = await choosePicture(anchor);
             const chosen = name && (await pictureOptions(name, { cmd: "show" }));
-            if (chosen) edit(() => { holder.text ??= {}; holder.text[src] = (holder.text[src] ?? "") + `[$${chosen.cmd}:${chosen.param}]`; }, { key: holder.lineId, at: "end" });
+            if (!chosen) return;
+            // at the caret in the line's text (where it last was); with none yet, at the end
+            const f = fields.get(holder.lineId);
+            if (f) f.insertChip(chosen.cmd, chosen.param, f.lastSelection()?.end ?? f.atoms.length);
+            else edit(() => { holder.text ??= {}; holder.text[src] = (holder.text[src] ?? "") + `[$${chosen.cmd}:${chosen.param}]`; }, { key: holder.lineId, at: "end" });
           } } : null,
           { icon: "⏳", label: "Wait…", ...quickHint("Wait", "Wait_: hides the text box for some seconds before this line"), run: async () => {
             const s = await pickWait();
