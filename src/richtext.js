@@ -85,9 +85,9 @@ export function richField(options) {
       atoms.splice(range.start, range.end - range.start, { cmd, param });
       commit(range.start + 1, range.start + 1);
     },
-    setChip(index, param) {
+    setChip(index, param, cmd) {
       if (param == null) atoms.splice(index, 1);
-      else atoms[index] = { ...atoms[index], param };
+      else atoms[index] = { ...atoms[index], param, ...(cmd ? { cmd } : {}) };
       commit(index, index);
     },
     insertText(text) {

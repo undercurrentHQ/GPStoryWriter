@@ -121,7 +121,7 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
   "media": true,                             // pictures are in media/ (until then Unity keeps its own sprites)
   "glossary": [ { "term": "术语", "text": { "en": "term" }, "note": "" } ],   // translation page: words always translated the same way
   "translationNotes": { "ja": "..." },      // translation page: style notes per language, sent to Claude with drafts
-  "sprites": [ "spriteName", ... ]           // cut-ins ([$show:name], [$showi:name], [$showf:name], Sprite arguments)
+  "sprites": [ "spriteName", ... ]           // cut-ins ([$show:name], [$showi:name], [$showf:name], Sprite arguments; show/showf may add options after commas: fade-in seconds (0 = at once), "pop" for a cut-in, "shake" for a fullscreen picture, e.g. [$show:name,0.3,pop])
   "cutIns": { "spriteName": "media/cut-ins/..." },   // each cut-in's picture (absent: Unity keeps its own; the tool
                                              // makes it from media/cut-ins/<name>.* the first time a cut-in is changed)
 }

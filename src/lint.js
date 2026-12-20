@@ -3,6 +3,7 @@
 // catches the same mistakes before they leave the browser.
 import { parseSignals } from "./project.js";
 import { toAtoms } from "./richtext.js";
+import { parsePicture } from "./markup.js";
 
 export function lintIndex(data) {
   const p = data.project;
@@ -163,7 +164,13 @@ export function lintConversation(conv, ix) {
       const spec = ix.inline.get(a.cmd);
       if (!spec) add(node, "error", `Unknown text command “${a.cmd}”.`);
       else if (spec.args?.[0]) {
-        const problem = argProblem(spec.args[0], a.param ?? "");
+        let param = a.param ?? "";
+        if (a.cmd.startsWith("show")) {
+          const picture = parsePicture(param);
+          param = picture.name;
+          if (picture.bad.length) add(node, "error", `${a.cmd}: “${picture.bad[0]}” isn't a fade time (seconds), pop or shake.`);
+        }
+        const problem = argProblem(spec.args[0], param);
         if (problem) add(node, "error", `${a.cmd}: ${problem}`);
       }
     }

@@ -11,7 +11,7 @@ function plain(text) {
     .replace(/\[c\d?\]/g, "")
     .replace(/\[\$wait:[^\]]*\]/g, "")
     .replace(/\[\$play:([^\]]*)\]/g, "(♪ $1)")
-    .replace(/\[\$show\w*:([^\]]*)\]/g, "(picture: $1)")
+    .replace(/\[\$show\w*:([^\],]*)[^\]]*\]/g, "(picture: $1)")
     .replace(/\[\$[^\]]*\]/g, "")
     .trim();
 }

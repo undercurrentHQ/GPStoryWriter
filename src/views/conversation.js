@@ -7,8 +7,8 @@
 import { playConversation } from "./player.js";
 import { layersOf, portraitPreview, hoverPreview, cutInImage, showCutIn, playSound } from "./media-ui.js";
 import { whatFollows, conversationArgs } from "../storyflow.js";
-import { h, hue, branchHue, toast, fail } from "../dom.js";
-import { renderText, describeCondition } from "../markup.js";
+import { h, hue, branchHue, toast, fail, modal } from "../dom.js";
+import { renderText, describeCondition, parsePicture, pictureParam, pictureLabel, PICTURE_FADE } from "../markup.js";
 import { parseSignals } from "../project.js";
 import { richField } from "../richtext.js";
 import { pick, menu, ask, confirm, closePopover } from "../pickers.js";
@@ -129,7 +129,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     const chip = e.target.closest?.(".inline-chip[data-cmd^='show']");
     if (!chip || chip.dataset.hover || !chip.dataset.param) return;
     chip.dataset.hover = "1";
-    hoverPreview(chip, () => cutInImage(ctx, chip.dataset.param));
+    hoverPreview(chip, () => cutInImage(ctx, parsePicture(chip.dataset.param).name));
     chip.dispatchEvent(new PointerEvent("pointerenter"));
   });
 
@@ -380,7 +380,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
 
   function chipLabel(cmd, param) {
     if (cmd === "wait") return `⏸ ${param ?? "?"}s`;
-    if (cmd.startsWith("show")) return `🖼 ${param ?? ""}`;
+    if (cmd.startsWith("show")) return `🖼 ${pictureLabel(param)}`;
     if (cmd === "play") return `♪ ${param ?? ""}`;
     return `${cmd}${param ? ": " + param : ""}`;
   }
@@ -390,11 +390,18 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     if (!atom?.cmd) return;
     const spec = (data.project.inlineCommands ?? []).find((c) => c.name === atom.cmd);
     await menu(chipEl, [
-      atom.cmd.startsWith("show") && atom.param ? { icon: "👁", label: "Preview", run: () => showCutIn(ctx, atom.param) } : null,
+      atom.cmd.startsWith("show") && atom.param ? { icon: "👁", label: "Preview", run: () => showCutIn(ctx, parsePicture(atom.param).name) } : null,
       atom.cmd === "play" && atom.param ? { icon: "▶", label: "Play", run: () => playSound(ctx, atom.param).catch(fail) } : null,
       { icon: "✎", label: "Change…", run: async () => {
         let v;
         if (atom.cmd === "wait") v = await ask({ title: "Pause", label: "Seconds", value: atom.param ?? "0.5", validate: (x) => (/^\d+(\.\d+)?$/.test(x) ? "" : "Type a number of seconds.") });
+        else if (atom.cmd === "show" || atom.cmd === "showf") {
+          const current = parsePicture(atom.param);
+          const name = await choosePicture(chipEl, current.name);
+          const chosen = name && (await pictureOptions(name, { ...current, cmd: atom.cmd }));
+          if (chosen) f.setChip(index, chosen.param, chosen.cmd);
+          return;
+        }
         else if (spec?.args?.[0]) v = await chooseArg(chipEl, spec.args[0], atom.param);
         if (v != null) f.setChip(index, v);
       } },
@@ -915,6 +922,11 @@ export function conversationView(root, ctx, fileName, startLine = null) {
             if (v) edit(() => { holder.sfx = v; });
           } },
           withPortrait && !holder.portrait ? { icon: "🙂", label: "Show a portrait…", run: () => pickPortrait(anchor, holder, null) } : null,
+          holder.kind === "line" && holder.variable == null ? { icon: "🖼", label: "Show a picture…", hint: "A cut-in or fullscreen picture, at the end of the text", run: async () => {
+            const name = await choosePicture(anchor);
+            const chosen = name && (await pictureOptions(name, { cmd: "show" }));
+            if (chosen) edit(() => { holder.text ??= {}; holder.text[src] = (holder.text[src] ?? "") + `[$${chosen.cmd}:${chosen.param}]`; }, { key: holder.lineId, at: "end" });
+          } } : null,
           { icon: "⏳", label: "Wait…", ...quickHint("Wait", "Wait_: hides the text box for some seconds before this line"), run: async () => {
             const s = await pickWait();
             if (s) edit(() => setSignals(holder, [...signals, s]));
@@ -931,6 +943,43 @@ export function conversationView(root, ctx, fileName, startLine = null) {
       } }, "＋"));
     }
     return out.length ? h("div.chips", out) : null;
+  }
+
+  // ---- Pictures in the text: [$show:Name,0.3,pop] / [$showf:Name,0,shake] ------------------------
+
+  function choosePicture(anchor, current = null) {
+    const items = (data.project.sprites ?? []).map((s) => ({ value: s, label: s, icon: "🖼" }));
+    return pick(anchor, { title: "Picture", items, current, search: true, emptyText: "No pictures yet: add one on the Cut-ins page." });
+  }
+
+  // Cut-in or fullscreen, fade-in time, pop out / shake. Resolves to { cmd, param } or null.
+  async function pictureOptions(name, { cmd = "show", fade = null, pop = false, shake = false } = {}) {
+    let kind = cmd === "showf" ? "showf" : "show";
+    let fadeTouched = fade != null;
+    const fadeInput = h("input.input", { type: "number", min: "0", step: "0.1", value: String(fade ?? PICTURE_FADE[kind]), style: "width: 6em",
+      oninput: () => { fadeTouched = true; } });
+    const popBox = h("input", { type: "checkbox", checked: pop });
+    const shakeBox = h("input", { type: "checkbox", checked: shake });
+    const popRow = h("label.check", popBox, " Pop out");
+    const shakeRow = h("label.check", shakeBox, " Screen shake");
+    const draw = () => {
+      if (!fadeTouched) fadeInput.value = String(PICTURE_FADE[kind]);
+      popRow.hidden = kind !== "show";
+      shakeRow.hidden = kind !== "showf";
+    };
+    const radio = (value, label) => h("label.check", h("input", { type: "radio", name: "picture-kind", value, checked: kind === value,
+      onchange: () => { kind = value; draw(); } }), " ", label);
+    draw();
+    const body = h("div.picture-options",
+      await cutInImage(ctx, name),
+      h("div", radio("show", "Cut-in (center)"), "  ", radio("showf", "Fullscreen")),
+      h("label", "Fade in ", fadeInput, " seconds (0 = at once)"),
+      popRow, shakeRow);
+    const ok = await modal({ title: `Show ${name}`, body, actions: [{ label: "Cancel", value: false }, { label: "Insert", kind: "primary", value: true }] });
+    if (!ok) return null;
+    const seconds = Number(fadeInput.value);
+    const fadeOut = fadeInput.value.trim() !== "" && Number.isFinite(seconds) && seconds >= 0 && seconds !== PICTURE_FADE[kind] ? seconds : null;
+    return { cmd: kind, param: pictureParam({ name, fade: fadeOut, pop: kind === "show" && popBox.checked, shake: kind === "showf" && shakeBox.checked }) };
   }
 
   // Quick signals: Go_<location> and Next_<conversation>_<seconds>, offered when the game declares them.

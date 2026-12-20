@@ -881,7 +881,7 @@ function cutIns(root, ctx) {
   const p = ctx.data.project;
   p.sprites ??= [];
   const usesOf = (name) => {
-    const re = new RegExp(`[:_|&]${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=[\\]_|&"]|$)`);
+    const re = new RegExp(`[:_|&]${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=[\\]_|&",]|$)`);
     return ctx.data.conversations.filter((c) => re.test(JSON.stringify(c.data))).map((c) => c.data.name);
   };
   const add = async () => {
