@@ -7,6 +7,9 @@
 import { playConversation } from "./player.js";
 import { layersOf, portraitPreview, hoverPreview, cutInImage, showCutIn, playSound } from "./media-ui.js";
 import { whatFollows, conversationArgs } from "../storyflow.js";
+import { conversationStarts, walkPlaces } from "../places.js";
+import { mediaUrl, cutInPath } from "../media.js";
+import { openRoom } from "./world.js";
 import { h, hue, branchHue, toast, fail, modal } from "../dom.js";
 import { renderText, describeCondition, parsePicture, pictureParam, pictureLabel, PICTURE_FADE } from "../markup.js";
 import { parseSignals } from "../project.js";
@@ -144,6 +147,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     ix = lintIndex(data);
     problems = [...lintConversation(conv, ix), ...unityProblems(data, entry)];
     carried = carriedPortraits(conv.body);
+    start = conversationStarts(data).get(conv.name) ?? null;
     root.replaceChildren(...[
       head(),
       translating ? h("p.translate-note", `Translating into ${localeName(loc)}. The ${localeName(src)} text is shown above each line; only the text can change here.`) : null,
@@ -156,6 +160,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
       translating ? null : h("p.hint.keys", "Enter: next line (the other speaker) · Ctrl+Enter: next line, same speaker · Alt+S: who says it · Shift+Enter: new row in the text · Backspace in an empty line: remove it · Alt+↑/↓: move · Ctrl+1/2/3: red/green/blue · Ctrl+0: plain · Ctrl+Z: undo"),
     ].filter(Boolean));
     applyMarks();
+    applyPlaces();
     scrollTo(0, y);
     if (focusAfter) {
       const { key, at, then } = focusAfter;
@@ -178,7 +183,8 @@ export function conversationView(root, ctx, fileName, startLine = null) {
         h("p.muted", `${scene} · conversation ${conv.id}`,
           conv.phone ? h("button.badge", { type: "button", title: "Phone chat: change or turn off", onclick: (e) => phoneChat(e.currentTarget).catch(fail) },
             `📱 phone chat${conv.phone.chatHeaderKey?.key ? " · " + conv.phone.chatHeaderKey.key : ""}${conv.phone.position ? " · " + conv.phone.position : ""}`) : null,
-          conv.startsMiniGame ? h("span.badge", "🎮 starts a mini game") : null)),
+          conv.startsMiniGame ? h("span.badge", "🎮 starts a mini game") : null,
+          startBadge())),
       h("div.head-actions",
         button(".primary", "▶ Play", "Play the conversation as the game shows it", () => playConversation(ctx, entry)),
         button(".undo-btn", "↶", "Undo (Ctrl+Z)", undo, !undoStack.length),
@@ -214,6 +220,60 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     const position = await pick(anchor, { title: "Where the phone is", items: ["Left", "Right", "Center"].map((v) => ({ value: v, label: v })), current: conv.phone?.position ?? "Left" });
     if (position == null) return;
     edit(() => { conv.phone = { ...(conv.phone ?? {}), chatHeaderKey: { table: "UI_Text", key: header }, position }; });
+  }
+
+  // ---- Where each line happens: the room's background (or a fullscreen picture) behind its card ----------------
+
+  let start = null;     // { place, why } from conversationStarts
+  const noPlace = { loc: null, pic: null, black: false };
+
+  function startBadge() {
+    if (!start) {
+      return h("span.badge.place-unknown", { title: "Nothing says where it starts yet: make it a story scene's opening, a room's arrival rule or hotspot click, a mini game's follow-up, or start it from another conversation (Next_)." }, "📍 place unknown");
+    }
+    const { place, why } = start;
+    if (!place.loc) return h("span.badge", { title: why }, place.black ? "⬛ on black" : "📍 place unknown");
+    return h("button.badge.place-badge", { type: "button", title: `Starts in ${place.loc}: ${why}. Click to open the location.`, onclick: () => openRoom(ctx, place.loc) },
+      `📍 ${place.loc}${place.black ? " (on black)" : ""}`);
+  }
+
+  const placeUrls = new Map();
+  function placeUrl(place) {
+    const key = place.pic ? "pic:" + place.pic : "loc:" + place.loc;
+    if (!placeUrls.has(key)) {
+      placeUrls.set(key, (async () => {
+        const path = place.pic ? await cutInPath(data, place.pic) : data.project.locations.find((l) => l.id === place.loc)?.picture;
+        return path ? await mediaUrl(data, path) : null;
+      })().catch(() => null));
+    }
+    return placeUrls.get(key);
+  }
+
+  function placeChip(place) {
+    if (place.black) return h("span.place-chip.dim", { title: "A full-screen fade covers the room here" }, "⬛ on black");
+    if (place.pic) return h("button.place-chip", { type: "button", title: `Fullscreen picture ${place.pic} (shown until HideImage). Click to see it.`, onclick: () => showCutIn(ctx, place.pic) }, `🖼 ${place.pic}`);
+    return h("button.place-chip", { type: "button", title: `In ${place.loc}. Click to open the location.`, onclick: () => openRoom(ctx, place.loc) }, `📍 ${place.loc}`);
+  }
+
+  function applyPlaces() {
+    const at = new Map();
+    walkPlaces(data, conv.body, start?.place ?? noPlace, (key, place, fresh) => at.set(String(key), { place, fresh }));
+    for (const card of root.querySelectorAll(".card.line[data-line]")) {
+      const found = at.get(card.dataset.line);
+      if (!found) continue;
+      const { place, fresh } = found;
+      if (!place.loc && !place.pic) continue;
+      if (fresh) {
+        const head = card.querySelector(".line-head");
+        head?.insertBefore(placeChip(place), head.querySelector(".more"));
+      }
+      if (place.black) continue;
+      placeUrl(place).then((url) => {
+        if (!url) return;
+        card.style.setProperty("--place-bg", `url("${url}")`);
+        card.classList.add("has-place");
+      });
+    }
   }
 
   // ---- What comes next ---------------------------------------------------------------------

@@ -3,6 +3,7 @@
 //   playStory: the whole story from a story scene: preface, opening, rooms with their hotspots and move arrows, arrival
 //   rules, pick-ups, mini games (finished with a button, then their follow-ups), Next_ chains and NextStoryScene.
 // What only the game's code does (its own signals, code on click) is listed in the log, not played.
+import { conversationStarts } from "../places.js";
 import { h, fail } from "../dom.js";
 import { mediaUrl, soundPath } from "../media.js";
 import { layersOf, portraitPreview } from "./media-ui.js";
@@ -771,11 +772,8 @@ function openPlayer(ctx, opts) {
     if (sceneSel && opts.scene) sceneSel.value = opts.scene;
     restart(!opts.scene);
   } else {
-    // The room the conversation is likely played in: a story scene it opens, or a room whose hotspots or arrival start it.
-    const name = opts.entry.data.name;
-    const usedIn = (l) => (l.arrivalRules ?? []).some((r) => r.conversation === name) ||
-      (l.hotspots ?? []).some((hs) => hs.default === name || (hs.rules ?? []).some((r) => r.conversation === name));
-    const guess = p.storyScenes.find((s) => s.opening === name || s.preface === name)?.firstLocation ?? p.locations.find(usedIn)?.id;
+    // The room the conversation is likely played in (src/places.js: what starts it, or the conversation chaining to it)
+    const guess = conversationStarts(data).get(opts.entry.data.name)?.place.loc;
     if (guess) world.location = guess;
     fillRooms();
     showRoom().catch(() => {});

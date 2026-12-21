@@ -1,0 +1,126 @@
+// Where each line happens: the location the player is in (its background) and a fullscreen picture over it.
+//
+// A conversation's starting place comes from what starts it: a story scene's preface (on black) or opening (its first
+// location), a room's arrival rules and hotspots, a mini game's follow-ups (their location, or where the game is
+// played), the conversation that chains to it (the place it had reached), and, for the rest, where Unity's
+// play-through played it. Inside a conversation, Go_ signals (any "Go…" signal with a Location argument) move it,
+// [$showf:…] puts a picture over it until HideImage, and the stay-black / stay-white fades hide it until a fade in.
+import { parseSignals } from "./project.js";
+import { parsePicture } from "./markup.js";
+
+const SHOWF = /\[\$showf:([^\]]*)\]/g;
+const COVER = new Set(["BlackOutStay", "WhiteOutStay"]);
+const UNCOVER = new Set(["BlackIn", "WhiteIn"]);
+
+// A place: { loc, pic, black } (pic: the fullscreen picture's name; black: a full-screen fade covers the room).
+const same = (a, b) => a.loc === b.loc && a.pic === b.pic && a.black === b.black;
+const copy = (s) => ({ loc: s.loc, pic: s.pic, black: s.black });
+
+function movesTo(s) {
+  if (!s.name.startsWith("Go")) return null;
+  const i = (s.spec?.args ?? []).findIndex((a) => a.kind === "Location");
+  return i >= 0 ? s.args[i] || null : null;
+}
+
+// Runs a conversation's body from `start`. onLine(key, place, fresh): each line and choice header in story
+// order (fresh: the place differs from the line before it). onStart(name, place, why): a conversation this one
+// starts. Branches go from the place before them; after them the story goes on from the place they all reach, or
+// from the place before them when they differ.
+export function walkPlaces(data, body, start, onLine, onStart = () => {}) {
+  const p = data.project;
+  const src = p.sourceLocale;
+  const signals = (raw, place) => {
+    for (const s of parseSignals(raw, data.signals)) {
+      const to = movesTo(s);
+      if (to) { place.loc = to; place.black = false; }
+      else if (s.name === "HideImage") place.pic = null;
+      else if (COVER.has(s.name)) place.black = true;
+      else if (UNCOVER.has(s.name)) place.black = false;
+      for (const [i, a] of (s.spec?.args ?? []).entries()) {
+        if (a.kind === "Conversation" && s.args[i]) onStart((a.prefix ?? "") + s.args[i], copy(place), `chained from this conversation`);
+      }
+      const game = (p.miniGames ?? []).find((g) => g.startSignal === s.name);
+      for (const f of game?.followUps ?? []) {
+        const loc = f.location ?? game.playedAt ?? place.loc;
+        onStart(f.conversation, { loc, pic: null, black: false }, `after the mini game ${game.id}`);
+      }
+    }
+  };
+  const record = (key, holder, place, last) => {
+    for (const m of (holder.text?.[src] ?? "").matchAll(SHOWF)) place.pic = parsePicture(m[1]).name || place.pic;
+    onLine(key, copy(place), !last.place || !same(last.place, place));
+    last.place = copy(place);
+  };
+  // returns true when the list ends the conversation
+  const list = (nodes, place, last) => {
+    for (const n of nodes ?? []) {
+      if (n.kind === "line" || n.kind === "action") {
+        if (n.kind === "line") record(n.lineId, n, place, last);   // actions have no card to show it on
+        signals(n.signal, place);
+      } else if (n.kind === "choice" || n.kind === "condition") {
+        const head = n.header ?? {};
+        if (head.text) record(`h${n.lineId}`, head, place, last);
+        signals(head.signal, place);
+        branches((n.options ?? []).map((o) => ({ signal: o.signal, body: o.body })), place, last);
+      } else if (n.kind === "branchOn") {
+        branches((n.cases ?? []).map((c) => ({ body: c.body })), place, last);
+      }
+      if (n.end) return true;
+    }
+    return false;
+  };
+  const branches = (arms, place, last) => {
+    const ends = [];
+    for (const arm of arms) {
+      const inner = copy(place);
+      const innerLast = { place: last.place };
+      signals(arm.signal, inner);
+      if (!list(arm.body, inner, innerLast)) ends.push(inner);
+    }
+    if (ends.length && ends.every((e) => same(e, ends[0]))) Object.assign(place, ends[0]);
+    last.place = copy(place);
+  };
+  list(body, copy(start), { place: null });
+}
+
+// Conversation name → { place, why }: where it starts, as far as the data says. Explicit starts first, then the
+// conversations they chain to (the first one reached wins), then Unity's play-through for the rest.
+export function conversationStarts(data) {
+  const p = data.project;
+  const starts = new Map();
+  const queue = [];
+  const add = (name, place, why) => {
+    if (!name || starts.has(name) || !data.byName.has(name)) return;
+    starts.set(name, { place, why });
+    queue.push(name);
+  };
+  const at = (loc) => ({ loc: loc ?? null, pic: null, black: false });
+  for (const s of p.storyScenes ?? []) {
+    add(s.preface, { ...at(s.firstLocation), black: true }, `the preface of ${s.id} (on black)`);
+    add(s.opening, at(s.firstLocation), `the opening of ${s.id}`);
+    const game = (p.miniGames ?? []).find((g) => g.id === s.openingMiniGame);
+    for (const f of game?.followUps ?? []) if (!f.storyScene || f.storyScene === s.id) add(f.conversation, at(f.location ?? game.playedAt ?? s.firstLocation), `after the mini game ${game.id} in ${s.id}`);
+  }
+  for (const l of p.locations ?? []) {
+    for (const r of l.arrivalRules ?? []) add(r.conversation, at(l.id), `arriving in ${l.id}`);
+    for (const hs of l.hotspots ?? []) {
+      for (const r of hs.rules ?? []) add(r.conversation, at(l.id), `clicking ${hs.id} in ${l.id}`);
+      add(hs.default, at(l.id), `clicking ${hs.id} in ${l.id}`);
+    }
+  }
+  for (const g of p.miniGames ?? []) {
+    for (const f of g.followUps ?? []) if (f.location ?? g.playedAt) add(f.conversation, at(f.location ?? g.playedAt), `after the mini game ${g.id}`);
+  }
+  const chain = () => {
+    while (queue.length) {
+      const name = queue.shift();
+      const from = starts.get(name);
+      walkPlaces(data, data.byName.get(name).data.body, from.place, () => {}, (next, place, why) => add(next, place, why.replace("this conversation", name)));
+    }
+  };
+  chain();
+  const played = data.unity?.playthrough?.conversations ?? {};
+  for (const [name, at2] of Object.entries(played)) if (at2.location) add(name, at(at2.location), `Unity's play-through played it there`);
+  chain();
+  return starts;
+}

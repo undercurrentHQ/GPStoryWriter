@@ -17,6 +17,12 @@ const labelKey = (id) => "location_" + id.toLowerCase();
 
 let selectedRoom = null;
 
+// Opens the Locations page on this room (from a conversation's line).
+export function openRoom(ctx, id) {
+  selectedRoom = id;
+  location.hash = `${ctx.base}/locations`;
+}
+
 // ---- Map layout -----------------------------------------------------------------------------------
 
 // Grid places from the move arrows: going right from a room puts the next one right of it, and so on. Rooms not linked

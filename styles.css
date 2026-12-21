@@ -137,6 +137,18 @@ section.card + section.card, .page > .card { margin-top: 18px; }
 .avatar.big { width: 52px; height: 52px; font-size: 20px; }
 .line-body { min-width: 0; flex: 1; }
 .line-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
+/* where the line happens: the room's background on the right of its card, fading into the card on the left */
+.card.line.has-place { position: relative; isolation: isolate; }
+.card.line.has-place::before {
+  content: ""; position: absolute; inset: 0 0 0 auto; width: min(60%, 420px); z-index: -1; pointer-events: none;
+  background: var(--place-bg) center / cover no-repeat; opacity: 0.4; border-radius: 0 var(--radius) var(--radius) 0;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 70%); mask-image: linear-gradient(to right, transparent, #000 70%);
+}
+.place-chip { margin-left: auto; font: inherit; font-size: 12px; color: var(--muted); background: rgb(0 0 0 / 0.45); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; cursor: pointer; }
+button.place-chip:hover { color: var(--text); border-color: var(--accent); }
+.place-chip + .mini.more { margin-left: 0; }
+.place-badge { cursor: pointer; }
+.place-unknown { opacity: 0.6; }
 .speaker { font-weight: 650; color: var(--text); }
 .expr, .mode { color: var(--muted); font-size: 12px; }
 .line-text { font-size: 16px; margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
