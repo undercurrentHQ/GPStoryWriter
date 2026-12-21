@@ -291,6 +291,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     const scenes = follows.filter((f) => f.kind === "scene").length;
     return h("div.follows", h("span.follows-label", "Then"), follows.map((f) => {
       if (f.kind === "conversation") return h("a.btn.small-btn", { href: convHref(f.name), title: `Started by ${f.signal}` }, `→ ${f.name}`);
+      if (f.kind === "opening") return h("a.btn.small-btn", { href: convHref(f.name), title: `This is the preface of ${f.scene}: then the story scene starts with its opening conversation` }, `→ ${f.name} (opening of ${f.scene})`);
       if (!f.scene) return h("span.btn.small-btn.disabled", { title: f.from ? `${f.from} is the last story scene` : "Not linked to a story scene: set it as a story scene's preface or opening, or chain to it" }, f.from ? "⏭ The end of the story" : "⏭ Next story scene (unknown)");
       if (!f.first) return h("span.btn.small-btn.disabled", { title: `${f.scene} has no preface or opening conversation` }, `⏭ ${f.scene}`);
       return h("a.btn.small-btn", { href: convHref(f.first), title: `NextStoryScene: ${f.from} → ${f.scene}, which starts with ${f.first}` },

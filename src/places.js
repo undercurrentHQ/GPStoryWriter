@@ -4,7 +4,8 @@
 // location), a room's arrival rules and hotspots, a mini game's follow-ups (their location, or where the game is
 // played), the conversation that chains to it (the place it had reached), and, for the rest, where Unity's
 // play-through played it. Inside a conversation, Go_ signals (any "Go…" signal with a Location argument) move it,
-// [$showf:…] puts a picture over it until HideImage, and the stay-black / stay-white fades hide it until a fade in.
+// [$showf:…] and ShowF_ (its last picture, when several are joined by &) put a picture over it until HideImage or
+// HideF_, also in the conversations it goes on to, and the stay-black / stay-white fades hide it until a fade in.
 import { parseSignals } from "./project.js";
 import { parsePicture } from "./markup.js";
 
@@ -33,7 +34,8 @@ export function walkPlaces(data, body, start, onLine, onStart = () => {}) {
     for (const s of parseSignals(raw, data.signals)) {
       const to = movesTo(s);
       if (to) { place.loc = to; place.black = false; }
-      else if (s.name === "HideImage") place.pic = null;
+      else if (s.name === "HideImage" || s.name === "HideF") place.pic = null;
+      else if (s.name === "ShowF" && s.args[0]) place.pic = s.args[0].split("&").pop() || place.pic;
       else if (COVER.has(s.name)) place.black = true;
       else if (UNCOVER.has(s.name)) place.black = false;
       for (const [i, a] of (s.spec?.args ?? []).entries()) {

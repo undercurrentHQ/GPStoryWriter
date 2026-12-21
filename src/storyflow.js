@@ -57,11 +57,17 @@ export function storyScenesOf(data) {
   return map;
 }
 
-// What follows a conversation: [{ kind: "conversation", name }] for each conversation a signal starts, and
+// What follows a conversation: [{ kind: "conversation", name }] for each conversation a signal starts,
+// { kind: "opening", name, scene } after a story scene's preface (the scene starts: its opening conversation), and
 // { kind: "scene", scene, first } for NextStoryScene (scene: the next story scene; first: its first conversation).
 export function whatFollows(data, conv) {
   const out = [];
   const seen = new Set();
+  for (const s of data.project.storyScenes ?? []) {
+    if (s.preface !== conv.name || !s.opening || !data.byName.has(s.opening) || seen.has(s.opening)) continue;
+    seen.add(s.opening);
+    out.push({ kind: "opening", name: s.opening, scene: s.id });
+  }
   let nextScene = false;
   for (const s of signalsIn(conv.body, data.signals)) {
     if (s.name === "NextStoryScene") nextScene = true;
