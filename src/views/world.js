@@ -299,10 +299,15 @@ export function locations(root, ctx) {
     ctx.redraw();
   };
 
-  async function addLocation() {
-    const id = await ask({ title: "New location", label: "Id (letters and digits, kept for good once saves exist)", validate: validId(p.locations.map((l) => l.id), "a location") });
+  async function addLocation(anchor) {
+    const kind = await pick(anchor, { title: "New location", items: [
+      { value: "room", label: "Room", hint: "A background picture with clickable things, edited here", icon: "🖼" },
+      { value: "2d", label: "2D scene", hint: "A world built in Unity (walking, a street…); its picture here is only for the Story Writer", icon: "🎮" },
+    ] });
+    if (!kind) return;
+    const id = await ask({ title: kind === "2d" ? "New 2D scene" : "New room", label: "Id (letters and digits, kept for good once saves exist)", validate: validId(p.locations.map((l) => l.id), "a location") });
     if (!id) return;
-    p.locations.push({ id, is2D: false, neighbors: {}, arrivalRules: [] });
+    p.locations.push({ id, is2D: kind === "2d", neighbors: {}, arrivalRules: [] });
     setText(ctx, labelKey(id), p.sourceLocale, id);
     projectChanged(ctx);
     select(id);
@@ -326,7 +331,7 @@ export function locations(root, ctx) {
   const room = p.locations.find((l) => l.id === selectedRoom);
   root.append(
     h("div.section-head", h("p.hint", "Rooms linked by their move arrows. Click a room to edit it."),
-      h("button.btn.small-btn", { type: "button", onclick: () => addLocation().catch(fail) }, "＋ Location")),
+      h("button.btn.small-btn", { type: "button", onclick: (e) => addLocation(e.currentTarget).catch(fail) }, "＋ Location")),
     mapView(ctx, select),
     ...(room ? [roomEditor(ctx, room, () => deleteLocation(room).catch(fail))] : []));
 }
@@ -356,8 +361,9 @@ function roomEditor(ctx, l, remove) {
         ? textField(ctx, key, { placeholder: "Shown on arrows that lead here" })
         : h("button.pick-btn.empty", { type: "button", onclick: () => { setText(ctx, key, p.sourceLocale, l.id); ctx.redraw(); } }, "add"),
         h("span.hint", " shown on move arrows that lead here")),
-      h("dt", "Background"), h("dd", imageSlot(ctx, { path: l.picture, folder: "media/backgrounds", size: "cover", onChange: (v) => set("picture", v) }),
-        !l.picture && l.background && !p.media ? h("span.dim", ` ${l.background} (in Unity)`) : null),
+      h("dt", l.is2D ? "Picture" : "Background"), h("dd", imageSlot(ctx, { path: l.picture, folder: "media/backgrounds", size: "cover", onChange: (v) => set("picture", v) }),
+        !l.picture && l.background && !p.media ? h("span.dim", ` ${l.background} (in Unity)`) : null,
+        l.is2D ? h("p.hint", "Only for the Story Writer: shown behind this place's lines and in ▶ Play. The game draws the 2D scene itself, and Unity's sync leaves it alone.") : null),
       h("dt", "Ambience"), h("dd",
         pickerButton(l.ambience, "none", (a) => pick(a, { title: "Ambience (loops while here)", items: [{ value: null, label: "None", icon: "∅" }, ...(p.sounds ?? []).map((s) => ({ value: s, label: s, icon: "♪" }))], current: l.ambience ?? null, search: true })
           .then((v) => { if (v !== undefined) set("ambience", v); })),

@@ -102,6 +102,9 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
       "script": true,                          // "Own script": Unity creates <id>Location.cs and adds it to the prefab
       "background": "spriteName" | null,        // export only
       "picture": "media/backgrounds/..." | null, "ambience": "clipName" | null,
+                                               // is2D: a 2D scene (made in Unity; a new one gets an empty 2D prefab;
+                                               // Unity takes the kind only when it creates the location). Its picture
+                                               // is the tool's only (behind lines, ▶ Play); Unity's sync ignores it
       "neighbors": { "left": "Hall", "right": null, "up": null, "down": null },
       "hotspots": [ {                      // the room's clickable things (absent: not brought in yet; 2D rooms: none)
           "id": "Desk",                    // its path in the prefab ("Panel/Desk"); new ones: a plain name
