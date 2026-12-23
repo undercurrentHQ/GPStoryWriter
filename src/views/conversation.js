@@ -10,6 +10,8 @@ import { whatFollows, conversationArgs } from "../storyflow.js";
 import { conversationStarts, walkPlaces } from "../places.js";
 import { mediaUrl, cutInPath } from "../media.js";
 import { openRoom } from "./world.js";
+import { reveal as revealOnPage } from "../jump.js";
+import { validId } from "./content.js";
 import { h, hue, branchHue, toast, fail, modal } from "../dom.js";
 import { renderText, describeCondition, parsePicture, pictureParam, pictureLabel, PICTURE_FADE } from "../markup.js";
 import { parseSignals } from "../project.js";
@@ -291,6 +293,8 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     const scenes = follows.filter((f) => f.kind === "scene").length;
     return h("div.follows", h("span.follows-label", "Then"), follows.map((f) => {
       if (f.kind === "conversation") return h("a.btn.small-btn", { href: convHref(f.name), title: `Started by ${f.signal}` }, `→ ${f.name}`);
+      if (f.kind === "miniGame") return h("a.btn.small-btn", { href: convHref(f.name), title: `After the mini game ${f.game}${f.storyScene ? ` in ${f.storyScene}` : ""} (its Afterwards settings)` },
+        `🎮 ${f.game} → ${f.name}${f.storyScene ? ` (in ${f.storyScene})` : ""}`);
       if (f.kind === "opening") return h("a.btn.small-btn", { href: convHref(f.name), title: `This is the preface of ${f.scene}: then the story scene starts with its opening conversation` }, `→ ${f.name} (opening of ${f.scene})`);
       if (!f.scene) return h("span.btn.small-btn.disabled", { title: f.from ? `${f.from} is the last story scene` : "Not linked to a story scene: set it as a story scene's preface or opening, or chain to it" }, f.from ? "⏭ The end of the story" : "⏭ Next story scene (unknown)");
       if (!f.first) return h("span.btn.small-btn.disabled", { title: `${f.scene} has no preface or opening conversation` }, `⏭ ${f.scene}`);
@@ -958,6 +962,8 @@ export function conversationView(root, ctx, fileName, startLine = null) {
           ...conversationArgs(s, data).map((name) => ({ icon: "→", label: `Open ${name}`, run: () => { location.hash = convHref(name); } })),
           ...spriteArgs(s).map((name) => ({ icon: "👁", label: `Preview ${name}`, run: () => showCutIn(ctx, name) })),
           ...soundArgs(s).map((name) => ({ icon: "▶", label: `Play ${name}`, run: () => playSound(ctx, name).catch(fail) })),
+          gameOf(s.name) ? { icon: "🎮", label: `Open mini game ${gameOf(s.name).id}`, hint: "Its settings: where it's played, what comes afterwards", run: () => openMiniGame(gameOf(s.name).id) } : null,
+          !translating && canBeGame(s) ? { icon: "🎮", label: "Make a mini game started by it…", hint: "A new mini game with this as its start signal; its game code is added in Unity", run: () => makeMiniGame(s.name).catch(fail) } : null,
           translating ? null : { icon: "✎", label: "Change…", run: async () => {
             const changed = await chooseSignal(anchor, s);
             if (changed) edit(() => setSignals(holder, signals.map((x, j) => (j === k ? changed : x))));
@@ -1040,6 +1046,34 @@ export function conversationView(root, ctx, fileName, startLine = null) {
       } }, "＋"));
     }
     return out.length ? h("div.chips", out) : null;
+  }
+
+  // ---- Mini games: a signal that starts one ----------------------------------------------------
+
+  const gameOf = (signal) => (data.project.miniGames ?? []).find((g) => g.startSignal === signal);
+
+  function openMiniGame(id) {
+    location.hash = `${ctx.base}/minigames`;
+    revealOnPage(id);   // scrolls to the game's card once the page has drawn
+  }
+
+  // A signal not declared yet (or made in the tool) whose name says it starts a game: StartDialGame, StartGameDial…
+  const canBeGame = (s) => !gameOf(s.name) && /start/i.test(s.name) && /game/i.test(s.name) && !s.args.length &&
+    (!s.spec || s.spec.source === "StoryWriter");
+
+  async function makeMiniGame(signal) {
+    const p = data.project;
+    const guess = signal.replace(/start/i, "").replace(/game/i, "").replace(/^_+|_+$/g, "") || signal;
+    const id = await ask({ title: "New mini game", label: `Id (letters and digits). ${signal} starts it; its game code is added in Unity.`, value: guess,
+      validate: validId(p.miniGames.map((m) => m.id), "a mini game") });
+    if (!id) return;
+    p.miniGames.push({ id, startSignal: signal, playerControl: "FreeMove", followUps: [], code: true });
+    const declared = p.signals.find((x) => x.name === signal);
+    if (declared) { declared.source = "MiniGame"; declared.description = `Start mini game ${id}.`; }
+    else p.signals.push({ name: signal, description: `Start mini game ${id}.`, source: "MiniGame" });
+    session.projectChanged();
+    toast(`Mini game ${id} made: set where it's played and what comes afterwards on its page.`);
+    render();
   }
 
   // ---- Pictures in the text: [$show:Name,0.3,pop] / [$showf:Name,0,shake] ------------------------

@@ -58,7 +58,8 @@ export function storyScenesOf(data) {
 }
 
 // What follows a conversation: [{ kind: "conversation", name }] for each conversation a signal starts,
-// { kind: "opening", name, scene } after a story scene's preface (the scene starts: its opening conversation), and
+// { kind: "opening", name, scene } after a story scene's preface (the scene starts: its opening conversation),
+// { kind: "miniGame", name, game, storyScene } for each follow-up of a mini game a signal starts, and
 // { kind: "scene", scene, first } for NextStoryScene (scene: the next story scene; first: its first conversation).
 export function whatFollows(data, conv) {
   const out = [];
@@ -71,6 +72,12 @@ export function whatFollows(data, conv) {
   let nextScene = false;
   for (const s of signalsIn(conv.body, data.signals)) {
     if (s.name === "NextStoryScene") nextScene = true;
+    const game = (data.project.miniGames ?? []).find((g) => g.startSignal === s.name);
+    for (const f of game?.followUps ?? []) {
+      if (!f.conversation || !data.byName.has(f.conversation) || seen.has(f.conversation)) continue;
+      seen.add(f.conversation);
+      out.push({ kind: "miniGame", name: f.conversation, game: game.id, storyScene: f.storyScene ?? null });
+    }
     for (const name of conversationArgs(s, data)) {
       if (seen.has(name)) continue;
       seen.add(name);

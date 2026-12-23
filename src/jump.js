@@ -132,7 +132,7 @@ function openJump(ctx) {
 }
 
 // After the page draws: scroll to the first card or row showing this name, and flash it.
-function reveal(name, tries = 0) {
+export function reveal(name, tries = 0) {
   setTimeout(() => {
     const main = document.querySelector(".main");
     if (!main) return;
