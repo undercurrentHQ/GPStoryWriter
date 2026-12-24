@@ -1,7 +1,8 @@
 // A game's project: the navigator on the left, the chosen page on the right.
 import { h, $, fail, setCrumbs } from "../dom.js";
 import * as google from "../google.js";
-import { loadProject, indexProject, isTopdown, isSample } from "../project.js";
+import { loadProject, indexProject, isTopdown, isSample, typeOf } from "../project.js";
+import * as drive from "../drive.js";
 import { createSession } from "../session.js";
 import { newConversation } from "../conversations.js";
 import { importFlow } from "../importer.js";
@@ -60,11 +61,19 @@ export const sectionsOf = (project) => SECTIONS.filter(([id]) => (isTopdown(proj
 const RECENT_KEY = "gpsw:recent";
 const offlineOk = new Set();
 export const recentGames = () => { try { return JSON.parse(localStorage.getItem(RECENT_KEY)) ?? []; } catch { return []; } };
-function rememberGame(id, name) {
+function rememberGame(id, name, type) {
   if (isSample(id)) return;
   const list = recentGames().filter((g) => g.id !== id);
-  list.unshift({ id, name, at: Date.now() });
+  list.unshift({ id, name, type, at: Date.now() });
   localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 12)));
+}
+
+// Off this computer's list; a removed one is closed too (its last edits are saved first).
+export async function forgetGame(id, { close = false } = {}) {
+  localStorage.setItem(RECENT_KEY, JSON.stringify(recentGames().filter((g) => g.id !== id)));
+  if (!close || current?.folderId !== id) return;
+  if (current.session.pending) await current.session.flush().catch(() => {});
+  current = null;
 }
 
 export function projectView(root, { folderId, section = "conversations", item, line }) {
@@ -89,7 +98,9 @@ export function projectView(root, { folderId, section = "conversations", item, l
     .then(async (loaded) => {
       if (current?.session && current.session.pending) await current.session.flush().catch(() => {});
       const data = indexProject(loaded);
-      rememberGame(folderId, data.folder?.name ?? data.project.game);
+      const type = typeOf(data.project);
+      rememberGame(folderId, data.folder?.name ?? data.project.game, type);
+      if (!data.sample && !data.offline && data.folder && data.folder.appProperties?.type !== type) drive.setProperties(folderId, { type }).catch(() => {});
       const session = createSession(data);
       current = { folderId, data, session };
       let progressTimer = 0;

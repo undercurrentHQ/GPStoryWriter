@@ -127,6 +127,7 @@ const newObject = (id, kind) => (kind === "Door" ? { id, kind } : { id, kind, ru
 function stageMap(ctx, s, places, onPick) {
   if (!places.length) return h("p.hint", "Unity's next sync shows here where things are on the map.");
   const map = mapOf(ctx.data, s.id);
+  const waiting = !map && !ctx.data.sample && !Object.keys(ctx.data.maps?.stages ?? {}).length;
   const chosen = places.find((q) => q.id === selected.object);
   const goesTo = new Set(chosen ? positionsOf((s.objects ?? []).find((o) => o.id === chosen.id), chosen).map((r) => r.at) : []);
   const xs = places.map((q) => q.x), ys = places.map((q) => q.y);
@@ -138,7 +139,7 @@ function stageMap(ctx, s, places, onPick) {
   const at = (q) => (map ? { left: `${inside(((q.x - map.x) / map.w) * 100)}%`, top: `${inside((1 - (q.y - map.y) / map.h) * 100)}%` }
     : { left: `${6 + ((q.x - minX) / w) * 88}%`, top: `${10 + ((maxY - q.y) / ht) * 78}%` });
   const box = (q, t) => ({ left: `${((q.x + t.x - map.x) / map.w) * 100}%`, bottom: `${((q.y + t.y - map.y) / map.h) * 100}%`, width: `${(t.w / map.w) * 100}%`, height: `${(t.h / map.h) * 100}%` });
-  return h(`div.stage-map${map ? ".pictured" : ""}`, { style: map ? { aspectRatio: String(ratio), width: `min(100%, calc(62vh * ${ratio}))` } : { aspectRatio: String(ratio) }, role: "group", "aria-label": `Map of ${s.id}` },
+  const drawn = h(`div.stage-map${map ? ".pictured" : ""}`, { style: map ? { aspectRatio: String(ratio), width: `min(100%, calc(62vh * ${ratio}))` } : { aspectRatio: String(ratio) }, role: "group", "aria-label": `Map of ${s.id}` },
     map ? [h("img.stage-picture", { src: map.image, alt: "" }), places.map((q) => map.things?.[q.id] && h("img.stage-thing", { src: map.things[q.id].image, alt: "", style: box(q, map.things[q.id]) }))] : null,
     places.map((q) => {
       const o = (s.objects ?? []).find((x) => x.id === q.id);
@@ -149,6 +150,7 @@ function stageMap(ctx, s, places, onPick) {
       return h(`button.stage-dot${goesTo.has(q.id) ? ".goes" : ""}${selected.object === q.id ? ".on" : ""}${says ? "" : ".silent"}`, { type: "button", style, title: `${kind.one} ${q.id}${q.name ? ` (${q.name})` : ""}`, onclick: () => onPick(q.id) },
         kind.icon, h("span.stage-dot-name", q.id));
     }));
+  return waiting ? [h("p.hint", "The map's picture comes from Unity: switch to the Unity editor for a moment, then back here."), drawn] : drawn;
 }
 
 // ---- One thing on the map -----------------------------------------------------------------------------

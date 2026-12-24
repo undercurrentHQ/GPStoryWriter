@@ -140,6 +140,13 @@ export async function rename(fileId, name) {
   })).json();
 }
 
+// Adds to a file's or folder's appProperties (null takes one away).
+export async function setProperties(fileId, appProperties) {
+  return (await call(`${API}/files/${fileId}?fields=${FIELDS}`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ appProperties }),
+  })).json();
+}
+
 // Moves a file to Drive's trash (it can be restored there for 30 days).
 export async function trash(fileId) {
   return (await call(`${API}/files/${fileId}?fields=${FIELDS}`, {

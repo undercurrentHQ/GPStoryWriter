@@ -3,7 +3,7 @@
 // Unity's sync builds the assets from them.
 import { playStory } from "./player.js";
 import { h, hue, fail, toast } from "../dom.js";
-import { parseSignals, gpUiText, isTopdown } from "../project.js";
+import { parseSignals, gpUiText, isTopdown, TYPES, typeOf } from "../project.js";
 import { pick, menu, ask, confirm } from "../pickers.js";
 import { renameNames, portraitUses } from "../rename.js";
 import { localePicker, SECTIONS } from "./project.js";
@@ -41,7 +41,10 @@ export function contentView(root, ctx) {
   const title = SECTIONS.find(([id]) => id === ctx.section)?.[1] ?? "Overview";
   const draw = () => {
     const scroll = document.scrollingElement.scrollTop;
-    root.replaceChildren(h("div.page-head", h("h1", pages[ctx.section] && ctx.section !== "conversations" ? title : gameTitle(ctx)), localePicker(ctx)));
+    root.replaceChildren(h("div.page-head",
+      pages[ctx.section] && ctx.section !== "conversations" ? h("h1", title)
+        : h("h1", gameTitle(ctx), h("span.badge.type", { title: "What kind of game this is" }, TYPES[typeOf(ctx.data.project)])),
+      localePicker(ctx)));
     (pages[ctx.section] ?? overview)(root, { ...ctx, redraw: draw });
     document.scrollingElement.scrollTop = scroll;
   };

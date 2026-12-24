@@ -1,9 +1,10 @@
 // Home: sign in, the list of games, and importing a game from Unity.
 import { h, fail, toast, setCrumbs } from "../dom.js";
+import { menu, ask } from "../pickers.js";
 import * as google from "../google.js";
 import * as drive from "../drive.js";
-import { readExportFolder, importExport, LANGUAGES, newProjectFiles, createProject } from "../project.js";
-import { recentGames } from "./project.js";
+import { readExportFolder, importExport, LANGUAGES, newProjectFiles, createProject, TYPES, folderType, dropCached } from "../project.js";
+import { recentGames, forgetGame } from "./project.js";
 
 const SA_KEY = "gpsw.serviceAccount";
 
@@ -27,7 +28,7 @@ export function homeView(root) {
       navigator.onLine ? h("button.btn.primary.big", { type: "button", onclick: () => google.signInByButton().then(() => homeView(root.replaceChildren() || root), fail) }, "Sign in with Google")
         : h("p.warn", "You're offline. Games opened on this computer before still open; your edits are saved to Drive when you're back online."),
       recent.length ? h("div.recent-games", h("h2", "On this computer"), recent.map((g) => h("a.project-tile", { href: `#/p/${g.id}` },
-        h("span.title", g.name), h("span.muted", "Opened " + new Date(g.at).toLocaleString())))) : null,
+        h("span.title", g.name), typeLabel(g.type), h("span.muted", "Opened " + new Date(g.at).toLocaleString())))) : null,
       sampleLink(),
     ));
     return;
@@ -44,13 +45,81 @@ export function homeView(root) {
   );
 
   drive.projectFolders().then((folders) => {
-    list.replaceChildren(...(folders.length
-      ? folders.sort((a, b) => a.name.localeCompare(b.name)).map((f) => h("a.project-tile", { href: `#/p/${f.id}` },
-          h("span.title", f.name), h("span.muted", "Changed " + new Date(f.modifiedTime).toLocaleString())))
-      : [h("p.muted", "No games yet. Start one below, or import one from Unity.")]));
+    folders.sort((a, b) => a.name.localeCompare(b.name));
+    const archivedList = h("div.projects");
+    const archived = h("details.archived-games", h("summary"), archivedList);
+    list.after(archived);
+    const isArchived = (f) => f.appProperties?.archived === "1";
+    const draw = () => {
+      const shown = folders.filter((f) => !isArchived(f));
+      const old = folders.filter(isArchived);
+      list.replaceChildren(...(shown.length ? shown.map((f) => tile(f, folders, draw))
+        : [h("p.muted", old.length ? "Every game is archived." : "No games yet. Start one below, or import one from Unity.")]));
+      archived.hidden = !old.length;
+      archived.firstElementChild.textContent = `Archived (${old.length})`;
+      archivedList.replaceChildren(...old.map((f) => tile(f, folders, draw)));
+    };
+    draw();
   }, (e) => {
     list.replaceChildren(h("p.bad", e.message));
   });
+}
+
+const typeLabel = (type) => (type ? h("span.badge.type", TYPES[type] ?? type) : null);
+
+// ---- A game in the list ---------------------------------------------------------------------------
+
+function tile(folder, folders, redraw) {
+  const type = h("span.type-slot", typeLabel(folder.appProperties?.type));
+  if (!folder.appProperties?.type) {
+    folderType(folder).then((t) => {
+      if (!t) return;
+      folder.appProperties = { ...folder.appProperties, type: t };
+      type.replaceChildren(typeLabel(t));
+    }, () => {});
+  }
+  const archived = folder.appProperties?.archived === "1";
+  return h("div.tile-wrap",
+    h(`a.project-tile${archived ? ".archived" : ""}`, { href: `#/p/${folder.id}` },
+      h("span.title", folder.name), type, h("span.muted", "Changed " + new Date(folder.modifiedTime).toLocaleString())),
+    h("button.mini.tile-menu", { type: "button", title: archived ? "Restore or remove this game" : "Archive or remove this game", "aria-label": `${folder.name} menu`,
+      onclick: (e) => menu(e.currentTarget, [
+        archived ? { label: "Restore", icon: "↩", hint: "Back to your games", run: () => archive(folder, false, redraw) }
+          : { label: "Archive", icon: "🗄", hint: "Out of the way under Archived. Nothing is deleted; it still opens, and Unity still syncs.", run: () => archive(folder, true, redraw) },
+        { label: "Remove…", icon: "✕", danger: true, hint: "Moves its folder to Google Drive's trash", run: () => remove(folder, folders, redraw) },
+      ], folder.name).catch(fail) }, "⋯"));
+}
+
+async function archive(folder, on, redraw) {
+  try {
+    await drive.setProperties(folder.id, { archived: on ? "1" : null });
+    const { archived, ...rest } = folder.appProperties ?? {};
+    folder.appProperties = on ? { ...rest, archived: "1" } : rest;
+    if (on) await forgetGame(folder.id);
+    redraw();
+    toast(on ? `${folder.name} is archived` : `${folder.name} is back in your games`);
+  } catch (e) {
+    fail(e);
+  }
+}
+
+async function remove(folder, folders, redraw) {
+  const typed = await ask({
+    title: `Remove ${folder.name}`, label: `Type the game's name to remove it: ${folder.name}`, ok: "Remove",
+    hint: "Its whole folder (story, translations, pictures and sounds) goes to Google Drive's trash. You can restore it there for 30 days; after that it's gone for good. The Unity project keeps what it has, but its sync stops working.",
+    validate: (v) => (v.trim() === folder.name.trim() ? null : "That isn't the game's name."),
+  });
+  if (typed === undefined || typed === null) return;
+  try {
+    await forgetGame(folder.id, { close: true });
+    await drive.trash(folder.id);
+    await dropCached(folder.id).catch(() => {});
+    folders.splice(folders.indexOf(folder), 1);
+    redraw();
+    toast(`${folder.name} is in Google Drive's trash`);
+  } catch (e) {
+    fail(e);
+  }
 }
 
 const serviceAccountInput = () => h("input.input", {
@@ -91,7 +160,7 @@ function newGameCard() {
   });
   source.addEventListener("change", sync);
   sync();
-  const kind = h("select.input", h("option", { value: "vn" }, "Visual novel (rooms, story scenes)"), h("option", { value: "topdown" }, "Topdown (stages the player walks in)"));
+  const kind = h("select.input", h("option", { value: "vn" }, "Visual Novel (rooms, story scenes)"), h("option", { value: "topdown" }, "Topdown (stages the player walks in)"));
   const email = serviceAccountInput();
   const button = h("button.btn.primary", { type: "button", onclick: create }, "Create the game");
 

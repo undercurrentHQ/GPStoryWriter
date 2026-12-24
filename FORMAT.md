@@ -8,6 +8,10 @@ exactly this. When it changes, bump `format` and teach both sides the upgrade.
 One Google Drive folder per game, created by the tool (so the tool's `drive.file` access covers every file in it) and
 shared with the Unity project's service account as Editor.
 
+The folder's Drive `appProperties`: `gpsw: "project"`, `type` (`vn` or `topdown`: the label in the list of games, kept in
+step with project.json, which decides) and `archived: "1"` (listed under Archived; nothing else changes, Unity still
+syncs). Removing a game moves the folder to Drive's trash.
+
 ```
 <Game>/
   project.json                  content: locales, characters, flags, states, signals, story scenes, locations, items, mini games

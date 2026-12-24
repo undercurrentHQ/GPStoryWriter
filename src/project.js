@@ -1,6 +1,6 @@
 // Loading a game's project folder from Drive (with the local cache), and importing a Unity export into a new one.
 import * as drive from "./drive.js";
-import { getCached, putCached } from "./store.js";
+import { getCached, putCached, deleteCached } from "./store.js";
 import { GP_SIGNALS, GP_TOPDOWN_SIGNALS, GP_INLINE_COMMANDS, GP_SOURCES } from "./gp-commands.js";
 import { GP_UI_TEXT } from "./gp-ui-text.js";
 import { sourceHash } from "./hash.js";
@@ -91,7 +91,7 @@ export async function readExportFolder(fileList) {
 
 export async function importExport(exported, onProgress) {
   const root = await drive.rootFolder();
-  const folder = await drive.createFolder(exported.project.game || "Untitled game", root.id, { gpsw: "project" });
+  const folder = await drive.createFolder(exported.project.game || "Untitled game", root.id, { gpsw: "project", type: typeOf(exported.project) });
   const convFolder = await drive.createFolder("conversations", folder.id);
 
   const uploads = [
@@ -171,7 +171,7 @@ export function newProjectFiles(game, sourceLocale, locales, { topdown = false }
 export async function createProject(files) {
   const json = (d) => JSON.stringify(d, null, 2) + "\n";
   const root = await drive.rootFolder();
-  const folder = await drive.createFolder(files.project.game, root.id, { gpsw: "project" });
+  const folder = await drive.createFolder(files.project.game, root.id, { gpsw: "project", type: typeOf(files.project) });
   const convFolder = await drive.createFolder("conversations", folder.id);
   await drive.createFile("project.json", folder.id, json(files.project));
   await drive.createFile("ui-text.json", folder.id, json(files.uiText));
@@ -181,6 +181,29 @@ export async function createProject(files) {
 
 // A topdown game has stages (walked maps made in Unity) in place of story scenes, locations and mini games.
 export const isTopdown = (project) => Array.isArray(project.stages);
+
+// The kinds of game, as labels name them. A project folder keeps its own as the appProperty "type", so the list of games
+// can show it without opening each one.
+export const TYPES = { vn: "Visual Novel", topdown: "Topdown" };
+export const typeOf = (project) => (isTopdown(project) ? "topdown" : "vn");
+
+// The folder's type, from its project.json when the folder doesn't say yet (games made before it was kept).
+export async function folderType(folder) {
+  if (folder.appProperties?.type) return folder.appProperties.type;
+  const file = (await drive.list(`'${folder.id}' in parents and name = 'project.json'`))[0];
+  if (!file) return null;
+  const type = typeOf(await drive.readJson(file.id));
+  drive.setProperties(folder.id, { type }).catch(() => {});
+  return type;
+}
+
+// Forgets the copy kept on this computer.
+export async function dropCached(folderId) {
+  const index = await getCached("index:" + folderId).catch(() => null);
+  if (!index) return;
+  const files = [index.project, index.uiText, index.unityMaps, ...index.conversations].filter(Boolean);
+  await Promise.all([deleteCached("index:" + folderId), ...files.map((f) => deleteCached(f.id))]);
+}
 
 // ---- Lookups used by the views --------------------------------------------------------------
 
