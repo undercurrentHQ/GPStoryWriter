@@ -146,7 +146,7 @@ export function reveal(name, tries = 0) {
     for (const el of main.querySelectorAll("input, select")) if (el.value === name) { found = el; break; }
     if (!found) {
       const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
-      for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.textContent.trim() === name) { found = n.parentElement; break; }
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.textContent.trim() === name && !n.parentElement.closest(".scene-grid")) { found = n.parentElement; break; }
     }
     if (!found) return tries < 5 ? reveal(name, tries + 1) : null;
     const target = found.closest(".card, tr, li, details, .row, .flag-row") ?? found;

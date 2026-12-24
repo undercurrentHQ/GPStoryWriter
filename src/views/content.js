@@ -8,13 +8,13 @@ import { pick, menu, ask, confirm } from "../pickers.js";
 import { renameNames, portraitUses } from "../rename.js";
 import { localePicker, SECTIONS } from "./project.js";
 import { imageSlot, portraitDialog, portraitPreview, layersOf, soundButton, chooseFile } from "./media-ui.js";
-import { importMedia, uploadMedia, adoptCutIns, cutInPath } from "../media.js";
+import { importMedia, uploadMedia, adoptCutIns, cutInPath, mediaUrl } from "../media.js";
 import * as drive from "../drive.js";
 import { locations, miniGames } from "./world.js";
 import { stages } from "./stages.js";
 import { translateView, addLanguage, moveLanguage, removeLanguage } from "./translate.js";
 import { searchView } from "./search.js";
-import { storyScenesOf, stageConditions } from "../storyflow.js";
+import { storyScenesOf, stageConditions, firstOf } from "../storyflow.js";
 import { walk } from "../lint.js";
 import { marksView } from "./marks.js";
 import { mapView } from "./map.js";
@@ -516,6 +516,29 @@ function story(root, ctx) {
     ctx.redraw();
   }
 
+  // All story scenes at a glance: the picture opens the first conversation, the name goes to the scene's card below.
+  function sceneGrid() {
+    const toCard = (i) => {
+      const el = root.querySelectorAll(".scene-card")[i];
+      el.scrollIntoView({ block: "center" });
+      el.classList.remove("flash");
+      void el.offsetWidth;     // so the flash plays again
+      el.classList.add("flash");
+    };
+    return h("div.scene-grid", scenes.map((s, i) => {
+      const key = s.nameKey?.key;
+      const name = ctx.data.uiText.strings[key]?.[ctx.locale] || ctx.data.uiText.strings[key]?.[p.sourceLocale] || s.id;
+      const first = firstOf(ctx.data, s);
+      const picture = s.cover ?? p.locations.find((l) => l.id === s.firstLocation)?.picture;
+      const cover = first
+        ? h("a.scene-cover", { href: `${ctx.base}/conversations/${encodeURIComponent(ctx.data.byName.get(first).file.name)}`, title: `${s.id}: open ${first}` })
+        : h("button.scene-cover", { type: "button", title: `${s.id} has no first conversation: see its settings`, onclick: () => toCard(i) });
+      cover.append(h("span.scene-number", String(i + 1)));
+      if (picture) mediaUrl(ctx.data, picture).then((url) => url && cover.prepend(h("img", { src: url, alt: "" })), () => {});
+      return h("div.scene-tile", cover, h("button.scene-name", { type: "button", title: `${s.id}: its settings, below`, onclick: () => toCard(i) }, name));
+    }));
+  }
+
   const card = (s, i) => {
     const nameKey = s.nameKey?.key;
     const openingKey = s.openingTextKey?.key;
@@ -577,6 +600,7 @@ function story(root, ctx) {
   };
 
   root.append(
+    sceneGrid(),
     h("div.row-actions", h("p.hint", "In story order: a new game starts at the first one. Names and opening banners are written in the language picked above."),
       h("button.btn.primary.small-btn", { type: "button", title: "Play the story in the browser from the first story scene", onclick: () => playStory(ctx) }, "▶ Play the story")),
     h("ol.timeline", scenes.map(card)),

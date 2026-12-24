@@ -94,8 +94,14 @@ export function sceneAfter(project, id) {
   const i = list.findIndex((s) => s.id === id);
   return list.slice(i + 1).find((s) => !list[i]?.branchGroup || s.branchGroup !== list[i].branchGroup);
 }
-// The first conversation of a story scene: its preface, else its opening (null: neither).
-const firstOf = (data, scene) => [scene?.preface, scene?.opening].find((n) => n && data.byName.has(n)) ?? null;
+// The first conversation of a story scene: its preface, else its opening, else what follows its opening mini game
+// (null: none of them).
+export function firstOf(data, scene) {
+  if (!scene) return null;
+  const game = (data.project.miniGames ?? []).find((g) => g.id === scene.openingMiniGame);
+  const after = (game?.followUps ?? []).filter((f) => !f.storyScene || f.storyScene === scene.id).map((f) => f.conversation);
+  return [scene.preface, scene.opening, ...after].find((n) => n && data.byName.has(n)) ?? null;
+}
 // The story scene a GoStoryScene_ signal names, or null for another signal.
 export const goesToScene = (s) => (s.name === "GoStoryScene" ? s.args.join("_") || null : null);
 
