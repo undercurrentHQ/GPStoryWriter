@@ -5,6 +5,7 @@ import { pick, menu, ask, confirm } from "../pickers.js";
 import { describeCondition } from "../markup.js";
 import { parseSignals, isTopdown, isOther } from "../project.js";
 import { mediaUrl } from "../media.js";
+import { roomOrder } from "../places.js";
 import { imageSlot, soundButton } from "./media-ui.js";
 import { textField, setText, toggle, codeToggle, pickerButton, convLink, validId } from "./content.js";
 import { roomSection } from "./room.js";
@@ -26,8 +27,9 @@ export function openRoom(ctx, id) {
 // ---- Map layout -----------------------------------------------------------------------------------
 
 // Grid places from the move arrows: going right from a room puts the next one right of it, and so on. Rooms not linked
-// to the others start a new block below; a taken place pushes a room further the same way.
-export function layoutMap(p) {
+// to the others start a new block below, in the order the story first shows them (order: every location's Id); a taken
+// place pushes a room further the same way.
+export function layoutMap(p, order) {
   const byId = new Map(p.locations.map((l) => [l.id, l]));
   const links = new Map(p.locations.map((l) => [l.id, []]));
   for (const l of p.locations) {
@@ -51,9 +53,8 @@ export function layoutMap(p) {
     taken.add(`${x},${y}`);
   };
 
-  const seeds = [...new Set([...p.storyScenes.map((s) => s.firstLocation).filter((id) => byId.has(id)), ...p.locations.map((l) => l.id)])];
   let top = 0;
-  for (const seed of seeds) {
+  for (const seed of order) {
     if (pos.has(seed)) continue;
     taken = new Set();
     place(seed, 0, 0);
@@ -84,7 +85,7 @@ export function layoutMap(p) {
 
 function mapView(ctx, onPick) {
   const p = ctx.data.project;
-  const pos = layoutMap(p);
+  const pos = layoutMap(p, roomOrder(ctx.data));
   const W = 150, H = 96, GX = 46, GY = 40;
   const cols = Math.max(1, ...[...pos.values()].map((q) => q.x + 1));
   const rows = Math.max(1, ...[...pos.values()].map((q) => q.y + 1));

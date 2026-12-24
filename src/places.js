@@ -8,7 +8,7 @@
 // HideF_, also in the conversations it goes on to, and the stay-black / stay-white fades hide it until a fade in.
 // [$show:…] puts a cut-in in front until HideImage or the conversation's end. As in the game, a line's signals run when
 // it appears (the line itself is already in the new place), its pictures while its text types.
-import { stageStarts } from "./storyflow.js";
+import { stageStarts, storyScenesOf, conversationArgs } from "./storyflow.js";
 import { parseSignals } from "./project.js";
 import { parsePicture } from "./markup.js";
 
@@ -145,4 +145,67 @@ export function conversationStarts(data) {
   for (const [name, at2] of Object.entries(played)) if (at2.location) add(name, at(at2.location), `Unity's play-through played it there`);
   chain();
   return starts;
+}
+
+// All location Ids in the order the story first shows them: story scene by story scene, its first location, the ones its
+// preface, opening and everything they lead to go to (Go_ signals, mini games), then those of its other conversations.
+// One the data places in no story scene comes after the one before it in the locations list.
+export function roomOrder(data) {
+  const p = data.project;
+  const known = new Set((p.locations ?? []).map((l) => l.id));
+  const order = new Set();
+  const visit = (id) => { if (known.has(id)) order.add(id); };
+  const scenesOf = storyScenesOf(data);
+  const starts = conversationStarts(data);
+  const played = data.unity?.playthrough?.conversations ?? {};
+  const inOrder = [...data.conversations].sort((a, b) => a.data.scene - b.data.scene || a.data.id - b.data.id).map((c) => c.data.name);
+
+  for (const scene of p.storyScenes ?? []) {
+    const seen = new Set();
+    const miniGame = (game) => {
+      visit(game?.playedAt);
+      for (const f of game?.followUps ?? []) {
+        if (f.storyScene && f.storyScene !== scene.id) continue;
+        visit(f.location);
+        conversation(f.conversation);
+      }
+    };
+    const conversation = (name) => {
+      if (!name || seen.has(name) || !data.byName.has(name)) return;
+      seen.add(name);
+      const next = [];
+      const signals = (raw) => {
+        for (const s of parseSignals(raw, data.signals)) {
+          visit(movesTo(s));
+          for (const to of conversationArgs(s, data)) next.push(() => conversation(to));
+          const game = (p.miniGames ?? []).find((g) => g.startSignal === s.name);
+          if (game) next.push(() => miniGame(game));
+        }
+      };
+      const list = (nodes) => {
+        for (const n of nodes ?? []) {
+          signals(n.signal);
+          signals(n.header?.signal);
+          for (const arm of [...(n.options ?? []), ...(n.cases ?? [])]) { signals(arm.signal); list(arm.body); }
+        }
+      };
+      list(data.byName.get(name).data.body);
+      for (const go of next) go();     // what it starts comes after all of it
+    };
+    visit(scene.firstLocation);
+    conversation(scene.preface);
+    conversation(scene.opening);
+    if (scene.openingMiniGame) miniGame((p.miniGames ?? []).find((g) => g.id === scene.openingMiniGame));
+    for (const name of inOrder) {
+      const at = played[name];
+      if (seen.has(name) || !(scenesOf.get(name)?.has(scene.id) || at?.storyScene === scene.id)) continue;
+      visit(at?.storyScene === scene.id && at.location ? at.location : starts.get(name)?.place.loc);
+      conversation(name);
+    }
+  }
+  const out = [...order];
+  (p.locations ?? []).forEach((l, i) => {
+    if (!order.has(l.id)) out.splice(i ? out.indexOf(p.locations[i - 1].id) + 1 : 0, 0, l.id);
+  });
+  return out;
 }
