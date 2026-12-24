@@ -8,6 +8,12 @@ export const GP_UI_TEXT = {
     "zh-Hans": "你",
     "zh-Hant": "你"
   },
+  "bag_empty": {
+    "en": "Nothing here yet.",
+    "ja": "まだ何もない。",
+    "zh-Hans": "还什么都没有。",
+    "zh-Hant": "還什麼都沒有。"
+  },
   "btn_cancel": {
     "en": "Cancel",
     "ja": "やめる",
@@ -178,6 +184,18 @@ export const GP_UI_TEXT = {
     "ja": "New Game",
     "zh-Hans": "New Game",
     "zh-Hant": "New Game"
+  },
+  "got_item": {
+    "en": "Got {0}",
+    "ja": "{0}を手に入れた",
+    "zh-Hans": "获得了{0}",
+    "zh-Hant": "獲得了{0}"
+  },
+  "header_bag": {
+    "en": "Bag",
+    "ja": "もちもの",
+    "zh-Hans": "物品",
+    "zh-Hant": "物品"
   },
   "header_gallery": {
     "en": "GALLERY",
