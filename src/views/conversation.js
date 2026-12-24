@@ -262,7 +262,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
 
   function placeChip(place) {
     if (place.black) return h("span.place-chip.dim", { title: "A full-screen fade covers the room here" }, "⬛ on black");
-    if (place.pic) return h("button.place-chip", { type: "button", title: `Fullscreen picture ${place.pic} (shown until HideImage). Click to see it.`, onclick: () => showCutIn(ctx, place.pic) }, `🖼 ${place.pic}`);
+    if (place.pic) return h("button.place-chip", { type: "button", title: `Fullscreen picture ${place.pic} (shown until HideF_). Click to see it.`, onclick: () => showCutIn(ctx, place.pic) }, `🖼 ${place.pic}`);
     return h("button.place-chip", { type: "button", title: `In ${place.loc}. Click to open the location.`, onclick: () => openRoom(ctx, place.loc) }, `📍 ${place.loc}`);
   }
 
