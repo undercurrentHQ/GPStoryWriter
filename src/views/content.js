@@ -54,7 +54,7 @@ export function contentView(root, ctx) {
   draw();
   const onReloaded = () => (root.isConnected ? draw() : removeEventListener("gpsw:reloaded", onReloaded));
   addEventListener("gpsw:reloaded", onReloaded);
-  const onUnity = () => (!root.isConnected ? removeEventListener("gpsw:unity", onUnity) : (ctx.section === "conversations" || ctx.section === "map" || ctx.section === "stages" || (ctx.section === "characters" && !document.querySelector("dialog[open]") && !root.contains(document.activeElement))) ? draw() : null);
+  const onUnity = () => (!root.isConnected ? removeEventListener("gpsw:unity", onUnity) : (ctx.section === "conversations" || ctx.section === "map" || ctx.section === "stages" || (["characters", "locations"].includes(ctx.section) && !document.querySelector("dialog[open]") && !root.contains(document.activeElement))) ? draw() : null);
   addEventListener("gpsw:unity", onUnity);
 }
 

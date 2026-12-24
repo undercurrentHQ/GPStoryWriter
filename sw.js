@@ -9,7 +9,7 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: "no-cache" })   // asks the server each time: GitHub Pages lets a copy live 10 minutes
       .then((response) => {
         if (response.ok) {
           const copy = response.clone();

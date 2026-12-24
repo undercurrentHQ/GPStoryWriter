@@ -219,7 +219,7 @@ export async function dropCached(folderId) {
   await dropMedia(folderId);
   const index = await getCached("index:" + folderId).catch(() => null);
   if (!index) return;
-  const files = [index.project, index.uiText, index.unityMaps, index.unityLooks, ...index.conversations].filter(Boolean);
+  const files = [index.project, index.uiText, index.unityReport, index.unityMaps, index.unityLooks, ...index.conversations].filter(Boolean);
   await Promise.all([deleteCached("index:" + folderId), ...files.map((f) => deleteCached(f.id))]);
 }
 

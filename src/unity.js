@@ -4,6 +4,7 @@
 import * as drive from "./drive.js";
 import { fits } from "./fit.js";
 import { refreshMaps } from "./maps.js";
+import { getCached, putCached } from "./store.js";
 
 export const REPORT_FILE = "unity-report.json";
 
@@ -22,7 +23,12 @@ export async function loadUnityReport(data) {
     data.unity = null;
     return;
   }
-  data.unity = await drive.readJson(data.files.unityReport.id).catch(() => null);
+  // the copy on this computer when it is still the one in Drive
+  const { id, md5Checksum: md5 } = data.files.unityReport;
+  const cached = await getCached(id).catch(() => null);
+  if (md5 && cached?.md5 === md5) { data.unity = cached.data; return; }
+  data.unity = await drive.readJson(id).catch(() => null);
+  if (md5 && data.unity) putCached(id, { md5, data: data.unity }).catch(() => {});
 }
 
 // Re-reads the report when the page gets focus again (at most every 20 s), and tells the views when it changed.
