@@ -3,7 +3,7 @@
 // Unity's sync builds the assets from them.
 import { playStory } from "./player.js";
 import { h, hue, fail, toast } from "../dom.js";
-import { parseSignals, gpUiText, isTopdown, TYPES, typeOf } from "../project.js";
+import { parseSignals, gpUiText, isTopdown, isOther, TYPES, typeOf } from "../project.js";
 import { pick, menu, ask, confirm } from "../pickers.js";
 import { renameNames, portraitUses } from "../rename.js";
 import { localePicker, SECTIONS } from "./project.js";
@@ -43,7 +43,7 @@ export function contentView(root, ctx) {
     const scroll = document.scrollingElement.scrollTop;
     root.replaceChildren(h("div.page-head",
       pages[ctx.section] && ctx.section !== "conversations" ? h("h1", title)
-        : h("h1", gameTitle(ctx), h("span.badge.type", { title: "What kind of game this is" }, TYPES[typeOf(ctx.data.project)])),
+        : h("h1", gameTitle(ctx), typeBadge(ctx)),
       localePicker(ctx)));
     (pages[ctx.section] ?? overview)(root, { ...ctx, redraw: draw });
     document.scrollingElement.scrollTop = scroll;
@@ -173,6 +173,28 @@ const stat = (n, label) => h("div.stat", h("b", n), h("span.muted", label));
 // ---- Overview -------------------------------------------------------------------------------
 
 // The game's name: click to rename it (project.json and the Drive folder).
+const TYPE_HINTS = {
+  vn: "Story scenes, locations and mini games",
+  other: "Any other genre: conversations, characters, items and texts, started by the game's own code",
+};
+
+// A topdown game is one because of its stages, which come from Unity; the other two can be switched.
+function typeBadge(ctx) {
+  const p = ctx.data.project;
+  const now = typeOf(p);
+  if (now === "topdown") return h("span.badge.type", { title: "What kind of game this is" }, TYPES[now]);
+  return h("button.badge.type", { type: "button", title: "What kind of game this is. Click to change it.", onclick: (e) => pick(e.currentTarget, {
+    title: "What kind of game is it?", items: Object.entries(TYPE_HINTS).map(([value, hint]) => ({ value, label: TYPES[value], hint })), current: now,
+  }).then((v) => {
+    if (v === undefined || v === now) return;
+    if (v === "other") p.type = v;
+    else delete p.type;
+    projectChanged(ctx);
+    if (!ctx.data.sample) drive.setProperties(ctx.data.folder.id, { type: v }).catch(() => {});
+    dispatchEvent(new HashChangeEvent("hashchange"));
+  }).catch(fail) }, TYPES[now], " ▾");
+}
+
 function gameTitle(ctx) {
   const p = ctx.data.project;
   return h("button.title-edit", { type: "button", title: "Rename the game", onclick: async () => {
@@ -220,7 +242,7 @@ function overview(root, ctx) {
       stat(words.toLocaleString(), `${unit(p.sourceLocale)} of text`),
       h("div.stat", { title: "At 400 characters or 230 words a minute" }, h("b", readingTime(words, p.sourceLocale)), h("span.muted", "to read")),
       stat(p.characters.length, "characters"),
-      ...(isTopdown(p) ? [stat(p.stages.length, "stages")] : [stat(p.locations.length, "locations"), stat(p.storyScenes.length, "story scenes")])),
+      ...(isTopdown(p) ? [stat(p.stages.length, "stages")] : isOther(p) ? [stat(p.items.length, "items")] : [stat(p.locations.length, "locations"), stat(p.storyScenes.length, "story scenes")])),
     h("h2", "Translation"),
     h("div.progress-list", p.locales.map((l, i) => {
       const done = u.translated.get(l.code) ?? 0;
@@ -864,7 +886,7 @@ function signals(root, ctx) {
   }
 
   async function addArg(s, anchor) {
-    const kind = await pick(anchor, { title: "What kind of argument?", items: (isTopdown(p) ? TOPDOWN_ARG_KINDS : ARG_KINDS).map(([value, hint]) => ({ value, label: value, hint })), search: false });
+    const kind = await pick(anchor, { title: "What kind of argument?", items: (isTopdown(p) ? TOPDOWN_ARG_KINDS : isOther(p) ? ARG_KINDS.filter(([k]) => k !== "Location" && k !== "StoryScene") : ARG_KINDS).map(([value, hint]) => ({ value, label: value, hint })), search: false });
     if (!kind) return;
     const name = await ask({ title: "Argument name", label: "Name, e.g. seconds", validate: (v) => (!v ? "Give it a name." : !ID.test(v) ? "Letters and digits only." : unique(s.args.map((a) => a.name), v, "an argument")) });
     if (!name) return;

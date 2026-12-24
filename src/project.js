@@ -135,8 +135,9 @@ export function gpUiText(game, sourceLocale, localeCodes, existing = {}) {
   return { strings, translatedFrom };
 }
 
-export function newProjectFiles(game, sourceLocale, locales, { topdown = false } = {}) {
+export function newProjectFiles(game, sourceLocale, locales, { type = "vn" } = {}) {
   const scene = 1;
+  const topdown = type === "topdown";
   const text = (s) => ({ [sourceLocale]: s });
   const project = {
     format: FORMAT, game, sourceLocale, locales,
@@ -159,8 +160,11 @@ export function newProjectFiles(game, sourceLocale, locales, { topdown = false }
       stages: [{ id: "Stage1", arrivalRules: [{ when: { match: "All", requirements: [] }, conversation: "Opening", once: true, addToLog: true }], objects: [] }],
     });
   }
+  if (type === "other") {
+    Object.assign(project, { type, signals: structuredClone(GP_SIGNALS.filter((s) => s.source !== "LevelManagerCommands")), storyScenes: [], locations: [] });
+  }
   const gp = gpUiText(game, sourceLocale, locales.map((l) => l.code));
-  const uiText = { format: FORMAT, strings: topdown ? gp.strings : { ...gp.strings, scene_Chapter1: text("Chapter 1"), location_room1: text("Room 1") }, translatedFrom: gp.translatedFrom };
+  const uiText = { format: FORMAT, strings: type !== "vn" ? gp.strings : { ...gp.strings, scene_Chapter1: text("Chapter 1"), location_room1: text("Room 1") }, translatedFrom: gp.translatedFrom };
   const opening = {
     format: FORMAT, scene, id: 1, name: "Opening", startsMiniGame: false,
     body: [{ kind: "line", lineId: 1, speaker: "", text: text("") }],
@@ -184,16 +188,28 @@ export const isTopdown = (project) => Array.isArray(project.stages);
 
 // The kinds of game, as labels name them. A project folder keeps its own as the appProperty "type", so the list of games
 // can show it without opening each one.
-export const TYPES = { vn: "Visual Novel", topdown: "Topdown" };
-export const typeOf = (project) => (isTopdown(project) ? "topdown" : "vn");
+export const TYPES = { vn: "Visual Novel", topdown: "Topdown", other: "Other" };
+export const typeOf = (project) => (isTopdown(project) ? "topdown" : project.type === "other" ? "other" : "vn");
 
-// The folder's type, from its project.json when the folder doesn't say yet (games made before it was kept).
+// Any other genre (an incremental game, a puzzle…): conversations, characters, items and texts, which the game's own code
+// starts and shows; no story scenes, locations, mini games or stages. What project.json has of those is kept.
+export const isOther = (project) => typeOf(project) === "other";
+
+const PLACES = ["story", "locations", "minigames"];
+export const hasPage = (project, id) => ({ topdown: !PLACES.includes(id), other: ![...PLACES, "stages", "map"].includes(id), vn: id !== "stages" })[typeOf(project)];
+
+// The type its project.json says now (read only when it changed since this computer read it), kept on the folder.
 export async function folderType(folder) {
-  if (folder.appProperties?.type) return folder.appProperties.type;
   const file = (await drive.list(`'${folder.id}' in parents and name = 'project.json'`))[0];
   if (!file) return null;
-  const type = typeOf(await drive.readJson(file.id));
-  drive.setProperties(folder.id, { type }).catch(() => {});
+  const cached = await getCached(file.id).catch(() => null);
+  let data = cached?.md5 === file.md5Checksum ? cached.data : null;
+  if (!data) {
+    data = await drive.readJson(file.id);
+    await putCached(file.id, { md5: file.md5Checksum, data }).catch(() => {});
+  }
+  const type = typeOf(data);
+  if (type !== folder.appProperties?.type) drive.setProperties(folder.id, { type }).catch(() => {});
   return type;
 }
 

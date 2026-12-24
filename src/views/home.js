@@ -71,11 +71,12 @@ const typeLabel = (type) => (type ? h("span.badge.type", TYPES[type] ?? type) : 
 
 function tile(folder, folders, redraw) {
   const type = h("span.type-slot", typeLabel(folder.appProperties?.type));
-  if (!folder.appProperties?.type) {
+  if (!folder.typeChecked) {
+    folder.typeChecked = true;
     folderType(folder).then((t) => {
-      if (!t) return;
+      if (!t || t === folder.appProperties?.type) return;
       folder.appProperties = { ...folder.appProperties, type: t };
-      type.replaceChildren(typeLabel(t));
+      redraw();
     }, () => {});
   }
   const archived = folder.appProperties?.archived === "1";
@@ -160,7 +161,7 @@ function newGameCard() {
   });
   source.addEventListener("change", sync);
   sync();
-  const kind = h("select.input", h("option", { value: "vn" }, "Visual Novel (rooms, story scenes)"), h("option", { value: "topdown" }, "Topdown (stages the player walks in)"));
+  const kind = h("select.input", h("option", { value: "vn" }, "Visual Novel (rooms, story scenes)"), h("option", { value: "topdown" }, "Topdown (stages the player walks in)"), h("option", { value: "other" }, "Other (any other genre: conversations and texts)"));
   const email = serviceAccountInput();
   const button = h("button.btn.primary", { type: "button", onclick: create }, "Create the game");
 
@@ -172,7 +173,7 @@ function newGameCard() {
     button.disabled = true;
     status.textContent = "Creating…";
     try {
-      const folder = await createProject(newProjectFiles(game, source.value, locales, { topdown: kind.value === "topdown" }));
+      const folder = await createProject(newProjectFiles(game, source.value, locales, { type: kind.value }));
       const shared = await shareWithUnity(folder, email);
       status.replaceChildren(...connectUnity(folder, shared, true), " ", h("a", { href: `#/p/${folder.id}` }, "Open it and start writing →"));
       toast("Game created");
@@ -186,7 +187,7 @@ function newGameCard() {
 
   return h("section.card",
     h("h2", "Start a new game"),
-    h("p.hint", "Write the story here first; make the Unity project whenever you're ready. The game starts with one place (a visual novel's room “Room1”, a topdown game's stage “Stage1”) and the conversation “Opening”."),
+    h("p.hint", "Write the story here first; make the Unity project whenever you're ready. The game starts with one place (a visual novel's room “Room1”, a topdown game's stage “Stage1”; none in any other genre) and the conversation “Opening”."),
     h("div.form-grid",
       h("label", "Name"), name,
       h("label", "Kind"), kind,

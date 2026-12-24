@@ -3,7 +3,7 @@
 import { h, fail, toast } from "../dom.js";
 import { pick, menu, ask, confirm } from "../pickers.js";
 import { describeCondition } from "../markup.js";
-import { parseSignals, isTopdown } from "../project.js";
+import { parseSignals, isTopdown, isOther } from "../project.js";
 import { mediaUrl } from "../media.js";
 import { imageSlot, soundButton } from "./media-ui.js";
 import { textField, setText, toggle, codeToggle, pickerButton, convLink, validId } from "./content.js";
@@ -172,7 +172,7 @@ function flagItems(p) {
   return items;
 }
 
-const kindsOf = (ctx) => (isTopdown(ctx.data.project) ? KINDS.map(([k, label]) => [k, k === "StoryScene" ? "in the stage" : label]) : KINDS);
+const kindsOf = (ctx) => (isTopdown(ctx.data.project) ? KINDS.map(([k, label]) => [k, k === "StoryScene" ? "in the stage" : label]) : isOther(ctx.data.project) ? KINDS.filter(([k]) => k !== "StoryScene") : KINDS);
 
 function valueItems(ctx, kind) {
   const p = ctx.data.project;

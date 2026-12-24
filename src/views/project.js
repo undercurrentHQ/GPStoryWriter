@@ -1,7 +1,7 @@
 // A game's project: the navigator on the left, the chosen page on the right.
 import { h, $, fail, setCrumbs } from "../dom.js";
 import * as google from "../google.js";
-import { loadProject, indexProject, isTopdown, isSample, typeOf } from "../project.js";
+import { loadProject, indexProject, isSample, typeOf, hasPage } from "../project.js";
 import * as drive from "../drive.js";
 import { createSession } from "../session.js";
 import { newConversation } from "../conversations.js";
@@ -54,8 +54,7 @@ export const SECTIONS = [
 ];
 
 // The pages of this kind of game: a topdown game's story hangs on its stages, a visual novel's on story scenes and rooms.
-const VN_ONLY = new Set(["story", "locations", "minigames"]);
-export const sectionsOf = (project) => SECTIONS.filter(([id]) => (isTopdown(project) ? !VN_ONLY.has(id) : id !== "stages"));
+export const sectionsOf = (project) => SECTIONS.filter(([id]) => hasPage(project, id));
 
 // Games opened on this computer (their copy is kept in IndexedDB): listed on the start page, openable offline.
 const RECENT_KEY = "gpsw:recent";

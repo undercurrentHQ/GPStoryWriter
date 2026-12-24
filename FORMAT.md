@@ -8,7 +8,7 @@ exactly this. When it changes, bump `format` and teach both sides the upgrade.
 One Google Drive folder per game, created by the tool (so the tool's `drive.file` access covers every file in it) and
 shared with the Unity project's service account as Editor.
 
-The folder's Drive `appProperties`: `gpsw: "project"`, `type` (`vn` or `topdown`: the label in the list of games, kept in
+The folder's Drive `appProperties`: `gpsw: "project"`, `type` (`vn`, `topdown` or `other`: the label in the list of games, kept in
 step with project.json, which decides) and `archived: "1"` (listed under Archived; nothing else changes, Unity still
 syncs). Removing a game moves the folder to Drive's trash.
 
@@ -79,6 +79,9 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
   } ],
   "inlineCommands": [ ...same shape, one arg... ],
 
+  "type": "other",                           // only in a game of any other genre (no story scenes, locations, mini games or stages:
+                                             // the tool hides those pages and keeps what is here); absent: "stages" says topdown, else
+                                             // a visual novel. Unity ignores it.
   "storyScenes": [ {                         // in story order
       "id": "Home1",
       "nameKey": { "table": "UI_Text", "key": "..." },

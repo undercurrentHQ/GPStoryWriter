@@ -28,7 +28,8 @@ owner. Data lives in Google Drive (one folder per game, format in `FORMAT.md`); 
 ## Topdown games
 A project with `stages` (`isTopdown` in project.js) is a topdown game (GP Topdown): its story hangs on stages (views/stages.js)
 instead of story scenes, locations and mini games, whose pages are hidden (`sectionsOf`). Maps are made in Unity: the tool
-only says what doors, things and areas say and when, by their marker Ids. `#/p/sample-topdown` is a made-up one.
+only says what doors, things and areas say and when, by their marker Ids. A project with `type: "other"` (`isOther`) is any
+other genre: no story scenes, places or map pages (`hasPage`). `#/p/sample-topdown` is a made-up one.
 Stage directions are signals (`Emote_`, `Walk_`, `CamTo_`, `CamBack_`, `GoStage_`) that name markers, NPCs and emotes
 (`src/markers.js`: from Unity's report, else the export); the picker and lint put the stages a conversation plays in first.
 Unity's pictures of the maps (`src/maps.js`, unity-maps.json) are shown on the Stages page and in the player. A thing's item and

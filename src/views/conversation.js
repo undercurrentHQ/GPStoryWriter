@@ -15,7 +15,7 @@ import { reveal as revealOnPage } from "../jump.js";
 import { validId } from "./content.js";
 import { h, hue, branchHue, toast, fail, modal } from "../dom.js";
 import { renderText, describeCondition, parsePicture, pictureParam, pictureLabel, PICTURE_FADE } from "../markup.js";
-import { parseSignals, isTopdown } from "../project.js";
+import { parseSignals, isTopdown, isOther } from "../project.js";
 import { richField } from "../richtext.js";
 import { pick, menu, ask, confirm, closePopover } from "../pickers.js";
 import { lintIndex, lintConversation, walk } from "../lint.js";
@@ -151,7 +151,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     ix = lintIndex(data);
     problems = [...lintConversation(conv, ix), ...unityProblems(data, entry)];
     carried = carriedPortraits(conv.body);
-    start = conversationStarts(data).get(conv.name) ?? null;
+    start = isOther(data.project) ? null : conversationStarts(data).get(conv.name) ?? null;
     root.replaceChildren(...[
       head(),
       translating ? h("p.translate-note", `Translating into ${localeName(loc)}. The ${localeName(src)} text is shown above each line; only the text can change here.`) : null,
@@ -237,6 +237,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
       if (s) return h("a.badge.place-badge", { href: `#/p/${ctx.folderId ?? data.folder.id}/stages/${s.stage}`, title: `Starts when ${s.how}. Click to open the stage.` }, `📍 ${s.how}`);
       return h("span.badge.place-unknown", { title: "Give it to a door, a thing or an area on the Stages page, or start it from another conversation (Next_)." }, start ? `📍 ${start.why}` : "📍 nothing starts it yet");
     }
+    if (isOther(data.project)) return null;
     if (!start) {
       return h("span.badge.place-unknown", { title: "Nothing says where it starts yet: make it a story scene's opening, a room's arrival rule or hotspot click, a mini game's follow-up, or start it from another conversation (Next_)." }, "📍 place unknown");
     }
@@ -1044,7 +1045,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
           ...(isTopdown(data.project) ? STAGE_DIRECTIONS.map(([icon, label, name, hint]) => ({ icon, label, ...quickHint(name, `${name}_: ${hint}`), run: async () => {
             const s = await fillSignal(anchor, name);
             if (s) edit(() => setSignals(holder, [...signals, s]));
-          } })) : [{ icon: "📍", label: "Go to a location…", ...quickHint("Go", "Go_: the player moves there"), run: async () => {
+          } })) : isOther(data.project) ? [] : [{ icon: "📍", label: "Go to a location…", ...quickHint("Go", "Go_: the player moves there"), run: async () => {
             const s = await pickGoTo(anchor);
             if (s) edit(() => setSignals(holder, [...signals, s]));
           } }]),

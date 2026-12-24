@@ -94,6 +94,8 @@ section.card + section.card, .page > .card { margin-top: 18px; }
 .project-tile .title { font-weight: 650; font-size: 17px; }
 .badge { display: inline-block; margin-left: 8px; padding: 0 8px; border-radius: 999px; background: var(--panel2); color: var(--muted); font-size: 12px; }
 .badge.type { align-self: flex-start; margin-left: 0; padding: 1px 9px; border: 1px solid var(--line); }
+button.badge.type { font-family: inherit; line-height: 1.5; cursor: pointer; }
+button.badge.type:hover { border-color: var(--accent); color: var(--text); }
 h1 .badge.type { margin-left: 12px; vertical-align: middle; font-weight: 500; }
 .type-slot { display: flex; min-height: 22px; }
 .tile-wrap { position: relative; display: grid; }
