@@ -249,7 +249,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
   }
 
   const placeUrls = new Map();
-  function placeUrl(place) {
+  function placeUrl(place) {     // a cut-in's picture: placeUrl({ pic: name })
     const key = place.pic ? "pic:" + place.pic : "loc:" + place.loc;
     if (!placeUrls.has(key)) {
       placeUrls.set(key, (async () => {
@@ -266,13 +266,34 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     return h("button.place-chip", { type: "button", title: `In ${place.loc}. Click to open the location.`, onclick: () => openRoom(ctx, place.loc) }, `📍 ${place.loc}`);
   }
 
+  // The cut-in on screen during a line, in a small frame at the right of its card.
+  function cutInFrame(name) {
+    const el = h("button.cut-frame", { type: "button", title: `Cut-in ${name} (shown until HideImage or the end of the conversation). Click to see it.`, onclick: () => showCutIn(ctx, name) },
+      h("span.dim", `🖼 ${name}`));
+    placeUrl({ pic: name }).then((url) => { if (url) el.replaceChildren(h("img", { src: url, alt: name })); });
+    return el;
+  }
+
+  let placesDrawn = 0;
   function applyPlaces() {
+    const drawn = ++placesDrawn;     // drawn again after typing: a picture may have been added or removed
+    for (const el of root.querySelectorAll(".card.line .place-chip")) el.remove();
     const at = new Map();
     walkPlaces(data, conv.body, start?.place ?? noPlace, (key, place, fresh) => at.set(String(key), { place, fresh }));
     for (const card of root.querySelectorAll(".card.line[data-line]")) {
       const found = at.get(card.dataset.line);
-      if (!found) continue;
-      const { place, fresh } = found;
+      const frame = card.querySelector(".cut-frame");
+      const cut = found?.place.cut ?? "";
+      if ((frame?.dataset.name ?? "") !== cut) {
+        frame?.remove();
+        if (cut) {
+          const el = cutInFrame(cut);
+          el.dataset.name = cut;
+          card.querySelector(".line-body").after(el);
+        }
+      }
+      const { place, fresh } = found ?? { place: noPlace };
+      if (place.black || (!place.loc && !place.pic)) card.classList.remove("has-place");
       if (!place.loc && !place.pic) continue;
       if (fresh) {
         const head = card.querySelector(".line-head");
@@ -280,7 +301,8 @@ export function conversationView(root, ctx, fileName, startLine = null) {
       }
       if (place.black) continue;
       placeUrl(place).then((url) => {
-        if (!url) return;
+        if (drawn !== placesDrawn) return;
+        if (!url) return card.classList.remove("has-place");
         card.style.setProperty("--place-bg", `url("${url}")`);
         card.classList.add("has-place");
       });
@@ -407,6 +429,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     problems = [...lintConversation(conv, ix), ...unityProblems(data, entry)];
     root.querySelector(".lint")?.replaceWith(lintPanel());
     applyMarks();
+    applyPlaces();
   }
 
   // ---- Formatting bar ---------------------------------------------------------------------
