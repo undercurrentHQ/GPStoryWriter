@@ -31,6 +31,7 @@ function movesTo(s) {
 // order (fresh: the place differs from the line before it). onStart(name, place, why): a conversation this one
 // starts. Branches go from the place before them; after them the story goes on from the place they all reach; what
 // they differ in (location, picture, fade, cut-in) stays as it was before them.
+// onLine(key, place, fresh, before): before is the place without the line's own signals and pictures.
 export function walkPlaces(data, body, start, onLine, onStart = () => {}) {
   const p = data.project;
   const src = p.sourceLocale;
@@ -58,25 +59,27 @@ export function walkPlaces(data, body, start, onLine, onStart = () => {}) {
       }
     }
   };
-  const record = (key, holder, place, last) => {
+  const record = (key, holder, place, last, before) => {
     for (const [, cmd, param] of (holder.text?.[src] ?? "").matchAll(PICTURE)) {
       const name = parsePicture(param).name;
       if (name) place[cmd === "showf" ? "pic" : "cut"] = name;
     }
-    onLine(key, copy(place), !last.place || !same(last.place, place));
+    onLine(key, copy(place), !last.place || !same(last.place, place), before);
     last.place = copy(place);
   };
   // returns true when the list ends the conversation
   const list = (nodes, place, last) => {
     for (const n of nodes ?? []) {
       if (n.kind === "line" || n.kind === "action") {
+        const before = copy(place);
         move(n.signal, place);
-        if (n.kind === "line") record(n.lineId, n, place, last);   // actions have no card to show it on
+        if (n.kind === "line") record(n.lineId, n, place, last, before);   // actions have no card to show it on
         starts(n.signal, place);
       } else if (n.kind === "choice" || n.kind === "condition") {
         const head = n.header ?? {};
+        const before = copy(place);
         move(head.signal, place);
-        if (head.text) record(`h${n.lineId}`, head, place, last);
+        if (head.text) record(`h${n.lineId}`, head, place, last, before);
         starts(head.signal, place);
         branches((n.options ?? []).map((o) => ({ signal: o.signal, body: o.body })), place, last);
       } else if (n.kind === "branchOn") {

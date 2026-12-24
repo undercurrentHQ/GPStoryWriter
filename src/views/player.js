@@ -5,12 +5,12 @@
 //   playStage: a topdown game from a stage: the map (stage-view.js), things to use, doors, areas, pick-ups, arrival rules
 //   and stage directions acted out. Its conversations play the same way; a stage takes the room's part here.
 // What only the game's code does (its own signals, code on click) is listed in the log, not played.
-import { conversationStarts } from "../places.js";
+import { conversationStarts, walkPlaces } from "../places.js";
 import { h, fail } from "../dom.js";
 import { GP_SOURCES } from "../gp-commands.js";
-import { mediaUrl, soundPath } from "../media.js";
+import { mediaUrl, soundPath, cutInPath } from "../media.js";
 import { layersOf, portraitPreview } from "./media-ui.js";
-import { describeCondition } from "../markup.js";
+import { describeCondition, parsePicture, PICTURE_FADE } from "../markup.js";
 import { isTopdown } from "../project.js";
 import { stageStarts } from "../storyflow.js";
 import { stagesOfConversation, pickUpOf } from "../markers.js";
@@ -134,6 +134,9 @@ function openPlayer(ctx, opts) {
   const room = h("div.pl-room");
   const arrows = h("div.pl-arrows");
   const portraits = h("div.pl-portraits");
+  const full = h("div.pl-full");       // fullscreen pictures (ShowF_, [$showf]): over the room, under the fades
+  const cut = h("div.pl-cut");         // the cut-in ([$show]), in front of the text box
+  const icon = h("div.pl-cut-icon");   // the small icon at the right ([$showi])
   const speaker = h("div.pl-speaker");
   const line = h("div.pl-text");
   const next = h("span.pl-next", "▼");
@@ -142,7 +145,7 @@ function openPlayer(ctx, opts) {
   const fullText = h("div.pl-fulltext");
   const fade = h("div.pl-fade");
   const banner = h("div.pl-banner");
-  const stage = h("div.pl-stage", bg, map?.el ?? null, room, arrows, fade, portraits, box, choices, fullText, banner);
+  const stage = h("div.pl-stage", bg, map?.el ?? null, room, arrows, full, fade, portraits, box, cut, icon, choices, fullText, banner);
 
   const logEl = h("ol.pl-log");
   const statePanel = h("div.pl-state");
@@ -151,7 +154,7 @@ function openPlayer(ctx, opts) {
     p.locales.map((l) => h("option", { value: l.code, selected: l.code === loc }, l.name)));
   const roomSel = h("select.input", { title: story ? `Jump to a ${topdown ? "stage" : "room"} (no arrival rules)` : `The ${topdown ? "stage" : "room"} behind the conversation`,
     onchange: async (e) => { if (topdown) world.scene = e.target.value || null; world.location = e.target.value || null; await showRoom(); if (story && idle) freeMoveOrStuck(runId); } });
-  const sceneSel = story && !topdown ? h("select.input", { title: "Start this story scene (keeps the state)", onchange: (e) => startScene(e.target.value) },
+  const sceneSel = story && !topdown ? h("select.input", { title: "Start this story scene (keeps the state)", onchange: (e) => { clearPictures(); startScene(e.target.value); } },
     p.storyScenes.map((s) => h("option", { value: s.id }, s.id))) : null;
   const dlg = h("dialog.player",
     h("div.pl-head", title, h("span.grow"),
@@ -293,6 +296,55 @@ function openPlayer(ctx, opts) {
     portraits.replaceChildren();
   }
 
+  // ---- Pictures ----
+
+  // A picture by its name, faded in over what the holder shows (which is taken out once it's covered).
+  function showPicture(holder, name, seconds, { pop = false, shake = false, slide = false } = {}) {
+    const old = [...holder.children];
+    const el = h("div.pl-picture", { style: { opacity: 0 } });
+    holder.append(el);
+    (async () => {
+      const path = await cutInPath(data, name).catch(() => null);
+      const url = path ? await mediaUrl(data, path).catch(() => null) : null;
+      if (url) {
+        const img = h("img", { src: url, alt: name });
+        await img.decode().catch(() => {});
+        if (holder === icon) img.style.width = `${(img.naturalWidth / CANVAS.w) * 100}cqw`;   // its own size, as in the game
+        el.append(img);
+      } else {
+        el.append(h("span", `🖼 ${name}`));
+        log(`🖼 ${name} (no picture yet)`, ".bad");
+      }
+      if (!el.isConnected || el.dataset.gone) return;
+      el.style.opacity = 1;
+      const ms = seconds * 1000;
+      const shown = el.animate(slide ? [{ transform: "translateX(200%)" }, { transform: "none" }] : [{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: "ease-out" });
+      if (pop) el.animate([{ transform: "scale(0.6)" }, { transform: "scale(1)" }], { duration: 350, easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" });
+      if (shake) el.animate([0, 3, -3, 2.4, -2, 1.4, -1, 0.5, 0].map((x, i) => ({ transform: `translate(${x}%, ${i % 2 ? -x / 2 : x / 2}%)` })), { duration: 500 });
+      shown.finished.catch(() => {}).then(() => old.forEach((o) => o.remove()));
+    })();
+  }
+  function hidePicture(holder, seconds = 0.5, delay = 0) {
+    for (const el of holder.children) {
+      if (el.dataset.gone) continue;
+      el.dataset.gone = "1";
+      el.animate([{ opacity: el.style.opacity }, { opacity: 0 }], { duration: seconds * 1000, delay: delay * 1000, fill: "both" })
+        .finished.catch(() => {}).then(() => el.remove());
+    }
+  }
+  function clearPictures() {
+    for (const holder of [full, cut, icon]) holder.replaceChildren();
+  }
+  // [$show:…], [$showf:…], [$showi:…]
+  function pictureCommand(cmd, arg) {
+    const pic = parsePicture(arg);
+    if (!pic.name) return;
+    log(`🖼 ${pic.name}${cmd === "showf" ? " (fullscreen)" : cmd === "showi" ? " (icon)" : ""}`, ".dim");
+    if (cmd === "showf") showPicture(full, pic.name, pic.fade ?? PICTURE_FADE.showf, { shake: pic.shake });
+    else if (cmd === "showi") showPicture(icon, pic.name, 0.5, { slide: true });
+    else showPicture(cut, pic.name, pic.fade ?? PICTURE_FADE.show, { pop: pic.pop });
+  }
+
   async function soundUrl(name) {
     const path = await soundPath(data, name).catch(() => null);
     return path ? mediaUrl(data, path).catch(() => null) : null;
@@ -343,9 +395,12 @@ function openPlayer(ctx, opts) {
 
   // What the running conversation asked for when it ends.
   let pending = {};
-  async function signal(raw, run) {
+  // withText: a line's own signals. They run as it appears, before its text, which doesn't wait for a fade to end.
+  async function signal(raw, run, withText = false) {
+    const fading = (done) => (withText ? void done.catch(() => {}) : done);
     for (const s of (raw ?? "").split("%").map((x) => x.trim()).filter(Boolean)) {
       const [name, ...args] = s.split("_");
+      const number = (i, d) => (args[i] && Number(args[i]) >= 0 ? Number(args[i]) : d);   // 0 counts
       const seconds = (i, d) => (Number(args[i]) > 0 ? Number(args[i]) : d);
       if ((name === "Go" || name === "GoBlack" || name === "GoBlackFor") && args[0]) {
         log(`→ ${args[0]}`);
@@ -385,10 +440,10 @@ function openPlayer(ctx, opts) {
         await black(false, run, 0.4);
       } else if (name === "BlackOutStay") {
         log("Screen to black");
-        await black(true, run, seconds(0, 0.4));
+        await fading(black(true, run, seconds(0, 0.4)));
       } else if (name === "BlackIn") {
         log("Screen from black");
-        await black(false, run, seconds(0, 0.4));
+        await fading(black(false, run, seconds(0, 0.4)));
       } else if (name === "WhiteOut") {
         log("Screen to white and back");
         await black(true, run, 0.4, true);
@@ -396,12 +451,29 @@ function openPlayer(ctx, opts) {
         await black(false, run, 0.4);
       } else if (name === "WhiteOutStay") {
         log("Screen to white");
-        await black(true, run, seconds(0, 0.4), true);
+        await fading(black(true, run, seconds(0, 0.4), true));
       } else if (name === "WhiteIn") {
         log("Screen from white");
-        await black(false, run, seconds(0, 0.4));
+        await fading(black(false, run, seconds(0, 0.4)));
       } else if (name === "WhiteFlash" || name === "BlackFlash") {
         log(name === "WhiteFlash" ? "White flash" : "Black flash", ".dim");
+      } else if (name === "ShowF" && args[0]) {
+        const names = args[0].split("&").filter(Boolean);
+        log(`🖼 ${names.join(", ")} (fullscreen)`, ".dim");
+        const time = number(1, 1);
+        if (names.length === 1) showPicture(full, names[0], time);
+        else for (const one of names) {     // one after another; the story waits
+          showPicture(full, one, 0.3);
+          await later((0.3 + time) * 1000);
+          alive(run);
+        }
+      } else if (name === "HideF") {
+        log("Hides the fullscreen picture", ".dim");
+        hidePicture(full, number(0, 1), number(1, 0));
+      } else if (name === "HideImage") {
+        hidePicture(cut);
+      } else if (name === "HideIcon") {
+        hidePicture(icon);
       } else if (name === "ClearPortraits") {
         clearPortraits();
       } else if (name === "Wait") {
@@ -468,7 +540,7 @@ function openPlayer(ctx, opts) {
       if (s.cmd) {
         if (s.cmd === "wait" && !skip) { setTalking(who, false); await later(Number(s.arg) * 1000 || 0); setTalking(who, true); }
         else if (s.cmd === "play") play(s.arg);
-        else if (s.cmd.startsWith("show")) log(`🖼 ${s.cmd} ${s.arg ?? ""}`, ".dim");
+        else if (s.cmd.startsWith("show")) pictureCommand(s.cmd, s.arg);
         continue;
       }
       if (s.color !== color) {
@@ -505,8 +577,8 @@ function openPlayer(ctx, opts) {
 
   async function runNode(n, path, run) {
     if (n.kind === "line") {
+      if (n.signal) await signal(n.signal, run, true);
       await say(n, run);
-      if (n.signal) await signal(n.signal, run);
     } else if (n.kind === "action") {
       showPortrait(n.portrait, "", null);
       applyFlag(n.flag);
@@ -514,10 +586,12 @@ function openPlayer(ctx, opts) {
       if (n.signal) await signal(n.signal, run);
     } else if (n.kind === "choice" || n.kind === "condition") {
       const head = n.header ?? {};
+      if (head.signal) await signal(head.signal, run, !!head.text);
       if (head.text) await say(head, run);
-      else showPortrait(head.portrait, head.speaker || "", null);
-      if (head.sfx) play(head.sfx);
-      if (head.signal) await signal(head.signal, run);
+      else {
+        showPortrait(head.portrait, head.speaker || "", null);
+        if (head.sfx) play(head.sfx);
+      }
       let option;
       if (n.kind === "choice") {
         option = await pick(n.options, run);
@@ -578,6 +652,8 @@ function openPlayer(ctx, opts) {
     box.hidden = true;
     for (const id of onStage.keys()) setTalking(id, false);
     clearPortraits();
+    hidePicture(cut);      // a fullscreen picture stays, for the next conversation too
+    hidePicture(icon);
     renderState();
     return pending;
   }
@@ -860,9 +936,12 @@ function openPlayer(ctx, opts) {
 
   // ---- Restart ----
 
+  let startAt = null;   // one conversation: the place it starts at (src/places.js)
+
   function restart(clear = false) {
     stopAll();
     clearPortraits();
+    clearPictures();
     fade.classList.remove("on");
     fullText.hidden = true;
     banner.hidden = true;
@@ -878,6 +957,8 @@ function openPlayer(ctx, opts) {
       return;
     }
     renderState();
+    if (startAt?.pic) showPicture(full, startAt.pic, 0);     // already on screen when it starts here
+    if (startAt?.cut) showPicture(cut, startAt.cut, 0);
     conversationMode(runId).catch((e) => { if (e !== "stop") fail(e); });
   }
 
@@ -919,8 +1000,12 @@ function openPlayer(ctx, opts) {
       world.location = world.scene = start?.stage ?? [...stagesOfConversation(data, opts.entry.data.name)][0] ?? world.location;
       at = { near: start?.object ?? null };
     } else {
-      const guess = conversationStarts(data).get(opts.entry.data.name)?.place.loc;
-      if (guess) world.location = guess;
+      startAt = conversationStarts(data).get(opts.entry.data.name)?.place ?? null;
+      if (opts.from) {
+        const key = opts.from.kind === "line" ? opts.from.lineId : `h${opts.from.lineId}`;
+        walkPlaces(data, opts.entry.data.body, startAt ?? { loc: null, pic: null, black: false }, (k, place, fresh, before) => { if (k === key) startAt = before; });
+      }
+      if (startAt?.loc) world.location = startAt.loc;
     }
     fillRooms();
     showRoom(at).catch(() => {});
