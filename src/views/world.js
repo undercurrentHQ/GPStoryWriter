@@ -320,6 +320,7 @@ export function locations(root, ctx) {
       ...p.storyScenes.filter((s) => s.firstLocation === l.id).map((s) => `story scene ${s.id} starts there`),
       ...p.miniGames.filter((m) => m.playedAt === l.id || (m.followUps ?? []).some((f) => f.location === l.id)).map((m) => `mini game ${m.id}`),
       ...[...locationUses(ctx, l.id)].map((n) => `conversation ${n}`),
+      ...p.signals.filter((s) => s.location === l.id).map((s) => `signal ${s.name} is used in it`),
     ];
     if (blockers.length) return toast(`${l.id} is still used: ${blockers.join(", ")}.`, "bad", 6000);
     const into = p.locations.filter((x) => Object.values(x.neighbors ?? {}).includes(l.id));

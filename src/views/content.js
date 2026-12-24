@@ -891,10 +891,29 @@ function signals(root, ctx) {
   };
   const taken = () => [...p.signals.map((s) => s.name), ...p.inlineCommands.map((s) => s.name)];
 
-  async function addSignal() {
-    const name = await ask({ title: "New signal", label: "Name, e.g. ShakeScreen", hint: "Unity adds it to StoryWriterSignalHandlers in the game's code, where its code goes. Until then it does nothing (and says so in Debug Mode).", validate: validId(taken(), "a signal") });
+  // Where a signal's code goes: the script of the location (or topdown stage) it is used in, else the whole game's.
+  const placeKey = isTopdown(p) ? "stage" : "location";
+  const places = isTopdown(p) ? p.stages : isOther(p) ? [] : p.locations;
+  const pickPlace = (anchor, title, current) => pick(anchor, {
+    title, current, search: places.length > 8, placeholder: `Search ${placeKey}s…`,
+    items: [
+      { value: null, label: "Anywhere in the game", icon: "🌐", hint: "Code in StoryWriterSignalHandlers (on the level manager's object)" },
+      ...places.map((x) => ({ value: x.id, label: x.id, icon: isTopdown(p) ? "🗺" : "📍", hint: x.name || undefined, group: `Only in one ${placeKey}: code in its own script` })),
+    ],
+  });
+  const setPlace = (s, id) => {
+    if (id) s[placeKey] = id;
+    else delete s[placeKey];
+  };
+
+  async function addSignal(anchor) {
+    const name = await ask({ title: "New signal", label: "Name, e.g. ShakeScreen", hint: "Unity adds a stub for its code. Until that is written it does nothing (and says so in Debug Mode).", ok: places.length ? "Next" : "OK", validate: validId(taken(), "a signal") });
     if (!name) return;
-    p.signals.push({ name, description: "", args: [], source: TOOL });
+    const place = places.length ? await pickPlace(anchor, `Where will ${name} be used?`) : null;
+    if (place === undefined) return;
+    const signal = { name, description: "", args: [], source: TOOL };
+    setPlace(signal, place);
+    p.signals.push(signal);
     p.signals.sort((a, b) => a.name.localeCompare(b.name));
     changed();
   }
@@ -922,10 +941,16 @@ function signals(root, ctx) {
   const theirs = [...ctx.data.signals.values()].filter((s) => s.source !== TOOL).sort((a, b) => a.name.localeCompare(b.name));
 
   root.append(
-    h("div.section-head", h("h2", "Signals made here"), h("button.btn.small-btn", { type: "button", onclick: () => addSignal().catch(fail) }, "＋ Signal")),
-    mine.length ? h("table.table.edit-table", h("thead", h("tr", h("th", "Signal"), h("th", "Arguments"), h("th", "What it should do"), h("th", "Uses"), h("th", ""))),
+    h("div.section-head", h("h2", "Signals made here"), h("button.btn.small-btn", { type: "button", onclick: (e) => addSignal(e.currentTarget).catch(fail) }, "＋ Signal")),
+    mine.length ? h("table.table.edit-table", h("thead", h("tr", h("th", "Signal"), places.length ? h("th", "Used in") : null, h("th", "Arguments"), h("th", "What it should do"), h("th", "Uses"), h("th", ""))),
       h("tbody", mine.map((s) => h("tr",
         h("td", h("code", s.name)),
+        places.length ? h("td", { title: s[placeKey] ? `Its code goes in ${s[placeKey]}'s script; it does nothing while another ${placeKey} is shown.` : "Its code goes in StoryWriterSignalHandlers." },
+          pickerButton(s[placeKey], "Anywhere", (a) => pickPlace(a, `Where is ${s.name} used?`, s[placeKey] ?? null).then((v) => {
+            if (v === undefined || v === (s[placeKey] ?? null)) return;
+            setPlace(s, v);
+            changed();
+          }).catch(fail))) : null,
         h("td", h("div.chips", s.args.map((a) => h("button.chip", { type: "button", onclick: (e) => argMenu(s, a, e.currentTarget) }, a.name, h("span.dim", " " + a.kind + (a.prefix ? ` ${a.prefix}…` : "")))),
           h("button.chip.add", { type: "button", title: "Add an argument", onclick: (e) => addArg(s, e.currentTarget).catch(fail) }, "＋"))),
         h("td", plainField(s.description, (v) => { s.description = v; projectChanged(ctx); }, "for whoever writes its code")),
@@ -935,7 +960,7 @@ function signals(root, ctx) {
           if (!(await confirm("Delete signal", uses?.size ? `${s.name} is used in ${[...uses].join(", ")}. Delete it anyway? Its case stays in the game's code.` : `Delete ${s.name}? Its case stays in the game's code.`, "Delete", true))) return;
           p.signals.splice(p.signals.indexOf(s), 1);
           changed();
-        } }, "✕")))))) : h("p.hint", "Signals you make here get a stub in the game's code (StoryWriterSignalHandlers) for their code."),
+        } }, "✕")))))) : h("p.hint", `Signals you make here get a stub in the game's code, ${places.length ? `in the script of the ${placeKey} you use them in, or ` : ""}in StoryWriterSignalHandlers.`),
     h("h2", "Signals from the game's code"),
     h("table.table", h("thead", h("tr", h("th", "Signal"), h("th", "Arguments"), h("th", "What it does"), h("th", "Uses"))),
       h("tbody", theirs.map((s) => h("tr",

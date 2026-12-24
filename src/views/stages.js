@@ -77,6 +77,7 @@ function stageEditor(ctx, s, { change, select }) {
     const blockers = [
       ...p.stages.filter((x) => x !== s).flatMap((x) => (x.objects ?? []).filter((o) => o.to === s.id).map((o) => `door ${o.id} in ${x.id}`)),
       ...[...signalUses(ctx.data, "Stage", s.id)].map((n) => `conversation ${n}`),
+      ...p.signals.filter((x) => x.stage === s.id).map((x) => `signal ${x.name} is used in it`),
     ];
     if (blockers.length) return toast(`${s.id} is still used: ${blockers.join(", ")}.`, "bad", 6000);
     if (!(await confirm("Delete stage", `Delete ${s.id} and what its things say? Unity removes its asset; its map (the prefab) stays until you delete it.`, "Delete", true))) return;

@@ -87,6 +87,9 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
       // kind: Text, Number, WholeNumber, Conversation, Location, StoryScene, Stage, Sound, Sprite (a value names one of those);
       // topdown: StartPoint (of the stage before it), Marker (a place's id, or Player), Walker (one that walks), Emote,
       // Action (an own action in animationSets, or Idle: ends one)
+      "location": "Hall",                    // optional, for one made in the tool: the location (topdown: "stage") whose own
+                                             // script handles it; Unity puts the stub there (and makes the script when it
+                                             // has none). Neither: anywhere, in the game's StoryWriterSignalHandlers
       "source": "LevelManagerCommands"       // catalog that declares it (GP's: CoreDialogueCommands, ScreenSignalCommands,
                                              // LevelManagerCommands (visual novels), TopdownCommands (topdown games)) ("MiniGame" for a mini game's start signal;
                                              // "StoryWriter" for one made in the tool: Unity generates its catalog
