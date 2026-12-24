@@ -27,10 +27,15 @@ owner. Data lives in Google Drive (one folder per game, format in `FORMAT.md`); 
 
 ## Topdown games
 A project with `stages` (`isTopdown` in project.js) is a topdown game (GP Topdown): its story hangs on stages (views/stages.js)
-instead of story scenes, locations and mini games, whose pages are hidden (`sectionsOf`). Maps are made in Unity: the tool
-only says what doors, things and areas say and when, by their marker Ids. A project with `type: "other"` (`isOther`) is any
+instead of story scenes, locations and mini games, whose pages are hidden (`sectionsOf`). Things are known by their marker Ids.
+Maps are changed here too (`stages[].map`, FORMAT.md): `views/map-editor.js` ("Edit the map" on the Stages page; an SVG in stage
+units; every change goes through its `edit()` for undo) has walls, shapes, places, new things, characters' rounds, the ground's
+picture (a new stage can start from one), camera and footsteps. `mapOf` (maps.js) and `placesOf` (markers.js) give the map as it is
+*now*, Unity's report with the tool's changes since, so the page, the player and Try walking follow at once; `unityMapOf` /
+`unityPlacesOf` are Unity's own. `src/stage-checks.js` fills the map from the start points and reports ways out of it, things out
+of reach and start points in walls. Tilemaps, scattered nature, effects and code stay in Unity. A project with `type: "other"` (`isOther`) is any
 other genre: no story scenes, places or map pages (`hasPage`). `#/p/sample-topdown` is a made-up one.
-Stage directions are signals (`Emote_`, `Walk_`, `Act_`, `CamTo_`, `CamBack_`, `GoStage_`) that name markers, NPCs and emotes
+Stage directions are signals (`Emote_`, `Walk_`, `Act_`, `CamTo_`, `CamBack_`, `Follow_`, `StopFollow_`, `WaitDone`, `GoStage_`) that name markers, NPCs and emotes
 (`src/markers.js`: from Unity's report, else the export); the picker and lint put the stages a conversation plays in first.
 Unity's pictures of the maps (`src/maps.js`, unity-maps.json) are shown on the Stages page and in the player. A thing's item and
 places by story: `pickUpOf` / `positionsOf` in markers.js (absent in project.json: Unity's own, from the report).

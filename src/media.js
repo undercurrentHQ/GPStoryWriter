@@ -45,6 +45,9 @@ export async function mediaIndex(data) {
   return map;
 }
 
+// The same at once, when it was loaded before; else undefined.
+export const mediaUrlNow = (path) => urls.get(path);
+
 // An object URL for a media path (cached in the browser by file id + checksum), or null when there is no such file.
 export async function mediaUrl(data, path) {
   if (!path) return null;
@@ -52,7 +55,7 @@ export async function mediaUrl(data, path) {
   const index = await mediaIndex(data);
   const file = index.get(path);
   if (!file) return null;
-  if (data.sample) return `${data.folder.id}/${path}`;
+  if (data.sample) { urls.set(path, `${data.folder.id}/${path}`); return urls.get(path); }
   const key = `media:${file.id}`;
   let cached = await getCached(key).catch(() => null);
   if (!cached || cached.md5 !== file.md5Checksum) {

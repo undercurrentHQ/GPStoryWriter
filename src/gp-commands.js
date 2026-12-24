@@ -430,6 +430,28 @@ export const GP_TOPDOWN_SIGNALS = [
       { "name": "seconds", "kind": "Number", "allowList": false, "values": [] }
     ],
     "source": "TopdownCommands"
+  },
+  {
+    "name": "Follow",
+    "description": "Someone follows the player from now on, to other stages too.",
+    "args": [
+      { "name": "who", "kind": "Walker", "allowList": false, "values": [] }
+    ],
+    "source": "TopdownCommands"
+  },
+  {
+    "name": "StopFollow",
+    "description": "Someone stops following the player.",
+    "args": [
+      { "name": "who", "kind": "Walker", "allowList": false, "values": [] }
+    ],
+    "source": "TopdownCommands"
+  },
+  {
+    "name": "WaitDone",
+    "description": "The story waits until the walks, actions, emotes and camera moves so far are done.",
+    "args": [],
+    "source": "TopdownCommands"
   }
 ].sort((a, b) => (a.name < b.name ? -1 : 1));
 

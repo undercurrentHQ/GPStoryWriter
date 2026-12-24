@@ -1,12 +1,29 @@
 // What stage directions can name (topdown games): the markers on each stage's map, who of them can walk, and the emotes.
-// All of it is made in Unity: its last report says what there is, else what the export brought.
+// Unity's last report says what there is (else what the export brought), and stage.map what the tool has made and moved.
 import { signalsIn, conversationArgs, stageStarts } from "./storyflow.js";
 
 export const PLAYER = "Player";
 const GP_EMOTES = ["Surprise", "Question", "Dots"];   // GP's own Emote Set, for a game Unity hasn't reported on yet
 
-// Where things are on a stage's map.
-export const placesOf = (data, stage) => data.unity?.stagePlaces?.[stage.id] ?? stage.places ?? [];
+// Where things are in Unity, as far as it said.
+export const unityPlacesOf = (data, stage) => data.unity?.stagePlaces?.[stage.id] ?? stage.places ?? [];
+
+// Where things are on a stage's map: Unity's, as the tool has moved them, and the ones made in the tool (made: true).
+export function placesOf(data, stage) {
+  const theirs = unityPlacesOf(data, stage);
+  const things = stage.map?.things ?? {};
+  const made = new Set(data.maps?.stages?.[stage.id]?.made ?? []);
+  if (!stage.map && !made.size) return theirs;
+  const all = theirs.filter((q) => !(made.has(q.id) && !things[q.id]?.kind)).map((q) => {      // made in the tool, and removed there since
+    const e = things[q.id];
+    if (!e) return q;
+    return { ...q, kind: e.kind ?? q.kind, x: e.x ?? q.x, y: e.y ?? q.y, facing: e.faces ?? q.facing, made: !!e.kind, ...(e.kind ? { walks: !!e.character } : {}) };
+  });
+  for (const [id, e] of Object.entries(things)) {
+    if (e.kind && !theirs.some((q) => q.id === id)) all.push({ id, kind: e.kind, x: e.x ?? 0, y: e.y ?? 0, facing: e.faces, walks: !!e.character, made: true });
+  }
+  return all;
+}
 
 // What a thing gives and where the story moves it: the tool's word, else what Unity last reported. A pick-up without an
 // item is "none" in place of Unity's.

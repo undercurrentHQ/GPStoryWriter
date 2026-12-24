@@ -157,7 +157,7 @@ export function newProjectFiles(game, sourceLocale, locales, { type = "vn" } = {
   if (topdown) {
     Object.assign(project, {
       signals: structuredClone(GP_TOPDOWN_SIGNALS), storyScenes: [], locations: [],
-      stages: [{ id: "Stage1", arrivalRules: [{ when: { match: "All", requirements: [] }, conversation: "Opening", once: true, addToLog: true }], objects: [] }],
+      stages: [{ id: "Stage1", arrivalRules: [{ when: { match: "All", requirements: [] }, conversation: "Opening", once: true, addToLog: true }], objects: [], map: { things: { Start: { kind: "StartPoint", x: 0, y: 0, faces: "Down" } } } }],
     });
   }
   if (type === "other") {

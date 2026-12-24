@@ -150,7 +150,8 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
 
   "stages": [ {                              // topdown games only (GP Topdown): the maps the player walks in. A project with
                                              // "stages" is a topdown game: storyScenes, locations and miniGames are empty.
-                                             // Unity owns each map and where things are; the tool owns what they say and when.
+                                             // The tool owns what things say and when, and what "map" below says of the map;
+                                             // the rest of a map (tilemaps, art, effects, code) is Unity's.
                                              // The first stage is where a new game starts.
       "id": "House", "code": true,
       "prefab": "Assets/.../Stage_House.prefab",   // export only
@@ -172,6 +173,24 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
           "locked": "ConversationName",      // Door: said when they can't go through
           "unity": [ "runs code when used", ... ]   // export only: what only Unity changes (kept as it is)
       } ],
+      "map": {                               // what the tool says about the map. Anything absent stays as it is in Unity. Units
+                                             // are Unity's, y up; a box is [x, y, w, h], its lower left corner first
+          "picture": { "path": "media/stages/House.png", "x": -15, "y": -9, "w": 30, "h": 18 },   // the ground, under everything
+          "walls": [ [-16, -10, 32, 1], ... ],   // ALL of the stage's own upright invisible walls (unity-maps.json "walls")
+          "camera": { "area": [x, y, w, h] },    // what it never leaves; {}: it follows the player anywhere
+          "footstep": "soundName",               // "": the player's own
+          "things": { "<marker Id>": {
+              "kind": "Object" | "Door" | "Area" | "StartPoint" | "Spot",   // only when made in the tool: Unity makes it, and
+                                             // removes it when this entry goes. Without it: a thing made in Unity, changed
+              "x": 4, "y": 1,                // absent: where Unity has it
+              "box": [-1, -1, 2, 1],         // from its place: what is solid, or where it is used or walked into
+              "through": false,              // Object: the player can walk over it
+              "faces": "Down",               // StartPoint, character
+              "enter": "Up",                 // Door: the way one walks into it
+              "picture": { "path": "media/stages/Crate.png", "w": 2, "h": 2 },   // made here: its place is its middle
+              "character": "Mom",            // made here: who it is (Npc<Id>, else the game's plain NPC)
+              "route": [ "SpotId", ... ], "loop": true, "speed": 3   // character: walks between these by itself; []: stands.
+          } } },                             // loop: there and back again (absent: yes). speed: units a second
       "places": [ { "id": "Fridge", "kind": "Object" | "Door" | "Area" | "StartPoint" | "Spot", "name": "the object's name, if different",
                     "x": -0.31, "y": 27.63, "facing": "Down", "walks": true, "pickUp": { ... }, "positions": [ ... ] } ]   // export only: where things are (y up); newer:
                                              // stagePlaces in unity-report.json. facing: start points. walks: an NPC
@@ -402,8 +421,13 @@ sends it after the report when a stage changed, and never downloads it.
       "x": -13.9, "y": 12.4, "w": 29.1, "h": 30.3,          // what the picture shows, in the stage's units (y up)
       "image": "data:image/jpeg;base64,...",                // without the things below
       "things": { "Mom": { "x": -1.1, "y": 0, "w": 2.2, "h": 2.5, "image": "data:image/png;base64,..." } },  // x, y: from its marker
-      // what is solid, as boxes [x, y, w, h]; files from before it have none of these four
-      "walls": [ [-13.9, 12.4, 0.8, 9.5], ... ],
+      // what is solid, as boxes [x, y, w, h]; older files have none of these
+      "walls": [ [-13.9, 12.4, 0.8, 9.5], ... ],            // the stage's own invisible walls: the ones "map.walls" replaces
+      "fixed": [ ... ],                                     // everything else solid (tilemaps, turned shapes): Unity's
+      "boxes": { "Table": [-2.05, 0.3, 4.11, 1.74] },       // things whose one box the tool can change
+      "camera": [x, y, w, h], "footstep": "soundName",      // when the stage has them
+      "ground": "media/stages/House.png", "groundAt": [x, y, w, h],   // the tool's ground picture this image was made with
+      "made": [ "Crate", ... ],                             // the things on it made in the tool
       "solids": { "Table": [ [-2.05, 0.3, 4.11, 1.74] ] },  // a thing's own, from its marker: it can move or be gone
       "zones": { "ExitStageDoor": [ [-0.8, -0.38, 1.57, 1.33] ] },   // its trigger: where it is used or walked into
       "doors": { "ExitStageDoor": "Up" }                    // the way one walks into it

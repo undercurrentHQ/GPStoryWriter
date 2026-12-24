@@ -360,10 +360,15 @@ function openPlayer(ctx, opts) {
       } else if (topdown && name === "GoStage" && args[0]) {
         await goStage(args[0], run, { startPoint: args.slice(1).join("_") || null });
         pending.moved = true;
-      } else if (topdown && ["Emote", "Walk", "Act", "CamTo"].includes(name) && args[0]) {
+      } else if (topdown && name === "WaitDone") {
+        if (map.isBusy()) { box.hidden = true; log("Waits until they're done", ".dim"); }
+        while (map.isBusy()) { await later(50); alive(run); }
+      } else if (topdown && ["Emote", "Walk", "Act", "CamTo", "Follow", "StopFollow"].includes(name) && args[0]) {
         const missing = [args[0], ...(name === "Walk" ? [args[1]] : [])].find((id) => !map.at(id));
         if (missing) log(`${s}: ${missing} isn't on ${world.location ?? "this stage"}`, ".bad");
         else if (name === "Emote") { log(`${args[0]}: ${args[1]}`, ".dim"); map.emote(args[0], args[1]).catch(() => {}); }
+        else if (name === "Follow") { log(`${args[0]} follows the player`, ".dim"); map.follow(args[0]); }
+        else if (name === "StopFollow") { log(`${args[0]} stops following`, ".dim"); map.stopFollow(args[0]); }
         else if (name === "Act") map.act(args[0], args[1]) ? log(args[1] === "Idle" ? `${args[0]} stands normally` : `${args[0]}: ${args[1]}`, ".dim") : log(`${s}: ${args[0]} has no pictures for ${args[1]}`, ".bad");
         else if (name === "Walk") { log(`${args[0]} walks to ${args[1]}`, ".dim"); const to = map.at(args[1]); map.walk(args[0], to.x, to.y); }
         else { log(`Camera to ${args[0]}`, ".dim"); map.camTo(args[0], seconds(1, 0)); }
@@ -863,7 +868,7 @@ function openPlayer(ctx, opts) {
     banner.hidden = true;
     logEl.replaceChildren();
     if (story) {
-      if (clear) clearWorld();
+      if (clear) { clearWorld(); map?.forget(); }
       fillRooms();
       if (topdown) {
         if (p.stages.length) startStage((clear ? null : world.location ?? opts.stage) ?? opts.stage ?? p.stages[0].id).catch(fail);
@@ -897,7 +902,7 @@ function openPlayer(ctx, opts) {
       h("details", h("summary", `Items (${world.items.size})`), p.items.map((i) => itemBox(i.id))),
       h("details", h("summary", `Read (${world.read.size})`), [...world.read].sort().map((n) => h("div.dim", n))),
       story ? null : h("label.pl-flag", "Starting branch ", h("input.input.small", { value: world.startBranch, placeholder: "e.g. 1", size: 6, onchange: (e) => (world.startBranch = e.target.value.trim()) })),
-      h("button.btn.small-btn", { type: "button", onclick: () => { clearWorld(); renderState(); if (idle) drawRoom(); } }, "Clear state")].filter(Boolean));
+      h("button.btn.small-btn", { type: "button", onclick: () => { clearWorld(); map?.forget(); renderState(); if (idle) drawRoom(); } }, "Clear state")].filter(Boolean));
   }
 
   // ---- Start ----

@@ -338,6 +338,10 @@ export const playerLook = (data) => lookOfLibrary(data, data.unityLooks?.player?
 // The look of someone on a stage, by the marker signals name ("Player" too); null: not known here.
 export function lookOfMarker(data, id) {
   if (id === "Player") return playerLook(data);
+  for (const s of data.project.stages ?? []) {
+    const who = s.map?.things?.[id]?.character;
+    if (who) { const look = data.project.characters.find((c) => c.id === who)?.topdown; return hasPictures(look) ? look : null; }
+  }
   for (const people of Object.values(data.unityLooks?.people ?? {})) if (people[id]) return lookOfLibrary(data, people[id].library);
   return null;
 }

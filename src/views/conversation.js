@@ -1043,7 +1043,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
             const s = await pickWait();
             if (s) edit(() => setSignals(holder, [...signals, s]));
           } },
-          ...(isTopdown(data.project) ? STAGE_DIRECTIONS.map(([icon, label, name, hint]) => ({ icon, label, ...quickHint(name, `${name}_: ${hint}`), run: async () => {
+          ...(isTopdown(data.project) ? STAGE_DIRECTIONS.map(([icon, label, name, hint]) => ({ icon, label, ...quickHint(name, `${name}${data.signals.get(name)?.args?.length ? "_" : ""}: ${hint}`), run: async () => {
             const s = await fillSignal(anchor, name);
             if (s) edit(() => setSignals(holder, [...signals, s]));
           } })) : isOther(data.project) ? [] : [{ icon: "📍", label: "Go to a location…", ...quickHint("Go", "Go_: the player moves there"), run: async () => {
@@ -1132,6 +1132,9 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     ["🎭", "Someone acts…", "Act", "one of the actions made on a character's topdown look, e.g. waving"],
     ["🎥", "Move the camera…", "CamTo", "to something on the map, and stay there"],
     ["↩", "Camera back to the player…", "CamBack", "also happens by itself once the player can move again"],
+    ["⏭", "Wait until they're done", "WaitDone", "the story goes on once the walks, actions, emotes and camera moves before it are done"],
+    ["👣", "Someone follows the player…", "Follow", "from now on, to other stages too"],
+    ["✋", "Someone stops following…", "StopFollow", "and stays where they are"],
     ["🗺", "Go to a stage…", "GoStage", "the player arrives at one of its start points"],
   ];
 
