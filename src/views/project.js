@@ -116,7 +116,7 @@ export function projectView(root, { folderId, section = "conversations", item, l
       root.replaceChildren();
       render(root, current.data, section, item, line);
       loadUnityReport(data).then(() => dispatchEvent(new Event("gpsw:unity")), () => {});
-      loadMaps(data).then(() => data.maps && dispatchEvent(new Event("gpsw:unity")), () => {});
+      loadMaps(data).then(() => (data.maps || data.unityLooks) && dispatchEvent(new Event("gpsw:unity")), () => {});
       watchUnityReport(data);
     }, (e) => {
       progress.replaceChildren(h("span.bad", e.message));

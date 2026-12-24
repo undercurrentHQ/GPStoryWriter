@@ -24,6 +24,8 @@ import { downloadBackup } from "../backup.js";
 import { notInUnityYet, ago } from "../unity.js";
 import { recordProgress, progressSummary, setGoal } from "../progress.js";
 import { characterLines } from "./voice.js";
+import { lookDialog, lookThumb, bringInCard } from "./look-ui.js";
+import { hasPictures } from "../looks.js";
 
 const ID = /^[A-Za-z][A-Za-z0-9]*$/;
 const FLAG = /^[A-Za-z][A-Za-z0-9_]*$/;
@@ -51,7 +53,7 @@ export function contentView(root, ctx) {
   draw();
   const onReloaded = () => (root.isConnected ? draw() : removeEventListener("gpsw:reloaded", onReloaded));
   addEventListener("gpsw:reloaded", onReloaded);
-  const onUnity = () => (!root.isConnected ? removeEventListener("gpsw:unity", onUnity) : (ctx.section === "conversations" || ctx.section === "map" || ctx.section === "stages") ? draw() : null);
+  const onUnity = () => (!root.isConnected ? removeEventListener("gpsw:unity", onUnity) : (ctx.section === "conversations" || ctx.section === "map" || ctx.section === "stages" || (ctx.section === "characters" && !document.querySelector("dialog[open]") && !root.contains(document.activeElement))) ? draw() : null);
   addEventListener("gpsw:unity", onUnity);
 }
 
@@ -631,11 +633,17 @@ function characters(root, ctx) {
     ctx.redraw();
   };
 
+  const topdown = isTopdown(p);
+  const openLook = (c) => lookDialog(ctx, c, () => projectChanged(ctx)).then(ctx.redraw);
+  const newCharacter = (id, portrait) => {
+    if (!ctx.data.uiText.strings[id]?.[p.sourceLocale]) setText(ctx, id, p.sourceLocale, id);
+    return { id, hasPortrait: portrait, defaultExpression: "Normal", hasChatIcon: false, expressions: [{ id: "Normal", disableBlinking: false, disableMouthAnimation: false }] };
+  };
+
   async function addCharacter() {
     const id = await ask({ title: "New character", label: "Id (letters and digits; written in every line they say)", hint: "Its name in each language is set on its card.", validate: validId(p.characters.map((c) => c.id), "a character") });
     if (!id) return;
-    p.characters.push({ id, hasPortrait: true, defaultExpression: "Normal", hasChatIcon: false, expressions: [{ id: "Normal", disableBlinking: false, disableMouthAnimation: false }] });
-    if (!ctx.data.uiText.strings[id]?.[p.sourceLocale]) setText(ctx, id, p.sourceLocale, id);
+    p.characters.push(newCharacter(id, true));
     changed();
   }
 
@@ -661,17 +669,20 @@ function characters(root, ctx) {
   root.append(
     characterStats(ctx),
     h("p.hint", "Names are written in the language picked above. Click a portrait to set its pictures and watch it blink and talk."),
+    ...[topdown ? bringInCard(ctx, changed, (id) => newCharacter(id, false)) : null].filter(Boolean),
     h("div.grid", p.characters.map((c) => h("div.card.character",
       (() => {
         const e = c.expressions.find((x) => x.id === c.defaultExpression) ?? c.expressions[0];
         const open = () => portraitDialog(ctx, c, () => projectChanged(ctx)).then(ctx.redraw);
         if (c.hasPortrait && e?.portrait) return h("button.portrait-btn", { type: "button", title: "Pictures", onclick: open }, portraitPreview(ctx, layersOf(c, e), { size: "thumb" }));
+        if (topdown && !c.hasPortrait && hasPictures(c.topdown)) return h("button.portrait-btn", { type: "button", title: "Topdown look", onclick: () => openLook(c) }, lookThumb(ctx, c));
         return h("button.avatar.big.avatar-btn", { type: "button", title: c.hasPortrait || c.hasChatIcon ? "Pictures" : "", style: { "--h": hue(c.id) }, onclick: () => (c.hasPortrait || c.hasChatIcon ? open() : null) }, c.id.slice(0, 1).toUpperCase());
       })(),
       h("div.grow",
         h("div.card-head", textField(ctx, c.id, { placeholder: "Name" }), h("span.dim", c.id), h("span.spacer"),
           h("button.mini", { type: "button", title: "More", onclick: (e) => menu(e.currentTarget, [
             c.hasPortrait || c.hasChatIcon ? { icon: "🖼", label: "Pictures…", run: () => portraitDialog(ctx, c, () => projectChanged(ctx)).then(ctx.redraw) } : null,
+            topdown ? { icon: "🚶", label: "Topdown look…", run: () => openLook(c) } : null,
             { icon: "🗑", label: "Delete character", danger: true, run: async () => {
               const lines = u.speakers.get(c.id);
               if (lines?.size) return toast(`${c.id} speaks in ${lines.size} conversation(s); change those lines first.`, "bad");
@@ -685,6 +696,8 @@ function characters(root, ctx) {
           toggle("Portrait", c.hasPortrait, (v) => { c.hasPortrait = v; changed(); }, "Off for a speaker shown only by name"),
           toggle("Chat icon", c.hasChatIcon, (v) => { c.hasChatIcon = v; changed(); }, "An icon in phone conversations"),
           codeToggle(c, changed)),
+        topdown ? h("button.look-open", { type: "button", onclick: () => openLook(c) },
+          hasPictures(c.topdown) && c.hasPortrait ? lookThumb(ctx, c) : null, hasPictures(c.topdown) ? "Topdown look" : "＋ Topdown look") : null,
         c.hasPortrait ? h("div.chips",
           c.expressions.map((e) => h("button.chip.expr", {
             type: "button", title: [e.id === c.defaultExpression ? "Default" : "", e.disableBlinking ? "doesn't blink" : "", e.disableMouthAnimation ? "mouth still" : ""].filter(Boolean).join(", "),

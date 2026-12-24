@@ -34,6 +34,9 @@ Stage directions are signals (`Emote_`, `Walk_`, `CamTo_`, `CamBack_`, `GoStage_
 (`src/markers.js`: from Unity's report, else the export); the picker and lint put the stages a conversation plays in first.
 Unity's pictures of the maps (`src/maps.js`, unity-maps.json) are shown on the Stages page and in the player. A thing's item and
 places by story: `pickUpOf` / `positionsOf` in markers.js (absent in project.json: Unity's own, from the report).
+Characters' looks on the map (`src/looks.js`, `views/look-ui.js`): pictures for a shared animation set ("Person": Idle, Walk), from a
+sheet, named files or single pictures, with a moving preview; hand-made ones come in from unity-looks.json (loaded by maps.js).
+Planned next: walking around on a stage picture, then own actions with a cutscene command.
 Playing (`playStage` in views/player.js, the map in views/stage-view.js): things, doors, areas, pick-ups, arrival rules and stage
 directions; areas trigger when clicked, not when walked through. Story map for stages: views/stage-map.js.
 

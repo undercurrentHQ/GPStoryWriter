@@ -37,7 +37,7 @@ export async function loadProject(folderId, onProgress, { cacheOnly = false } = 
   const uiText = index.uiText ? await read(index.uiText) : { strings: {} };
   const conversations = await drive.pool(index.conversations, 6, async (file) => ({ file, data: await read(file) }), onProgress);
 
-  const files = { project: index.project, uiText: index.uiText, unityReport: index.unityReport ?? null, unityMaps: index.unityMaps ?? null, conversationsFolder: index.conversationsFolder };
+  const files = { project: index.project, uiText: index.uiText, unityReport: index.unityReport ?? null, unityMaps: index.unityMaps ?? null, unityLooks: index.unityLooks ?? null, conversationsFolder: index.conversationsFolder };
   return { folder: index.folder, files, project, uiText, conversations, offline };
 }
 
@@ -66,7 +66,7 @@ async function listProjectFiles(folderId) {
   const convFolder = top.find((f) => f.name === "conversations" && f.mimeType === drive.FOLDER);
   const conversations = convFolder ? (await drive.children(convFolder.id)).filter((f) => f.name.endsWith(".json")) : [];
   conversations.sort((a, b) => fileOrder(a.name) - fileOrder(b.name));
-  return { folder, project, uiText: find("ui-text.json") ?? null, unityReport: find("unity-report.json") ?? null, unityMaps: find("unity-maps.json") ?? null, conversations, conversationsFolder: convFolder ?? null };
+  return { folder, project, uiText: find("ui-text.json") ?? null, unityReport: find("unity-report.json") ?? null, unityMaps: find("unity-maps.json") ?? null, unityLooks: find("unity-looks.json") ?? null, conversations, conversationsFolder: convFolder ?? null };
 }
 
 const fileOrder = (name) => {
@@ -217,7 +217,7 @@ export async function folderType(folder) {
 export async function dropCached(folderId) {
   const index = await getCached("index:" + folderId).catch(() => null);
   if (!index) return;
-  const files = [index.project, index.uiText, index.unityMaps, ...index.conversations].filter(Boolean);
+  const files = [index.project, index.uiText, index.unityMaps, index.unityLooks, ...index.conversations].filter(Boolean);
   await Promise.all([deleteCached("index:" + folderId), ...files.map((f) => deleteCached(f.id))]);
 }
 

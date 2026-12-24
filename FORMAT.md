@@ -59,8 +59,19 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
           "mouth": null                          // not empty: its own talking frames
       } ],
       "eyesOpen": "media/...", "eyesClosed": "media/...", "mouth": [ "media/...", ... ],   // every expression's
-      "chatIcon": "media/chat-icons/..."
+      "chatIcon": "media/chat-icons/...",
+      "topdown": {                               // topdown games: how it looks on the map. Absent: Unity's own, or nothing
+          "set": "Person",                       // one of animationSets
+          "library": "Assets/....spriteLib",     // brought in from Unity: this sprite library stays in use (absent: Unity makes one)
+          "frames": { "Idle": { "Down": [ "media/topdown/Mom/idle_down_1.png" ], "Left": [...], "Right": [...], "Up": [...] },
+                      "Walk": { "Down": [ "...", null, "...", "..." ], ... } },   // a picture per frame, null or absent: missing
+          "sheet": { "width": 36, "height": 40, "cells": { "Walk/Down/0": [ col, row ], ... } }   // the tool's: the last sheet's layout
+      }
   } ],                                       // display names: ui-text key = character id
+
+  // topdown: animations characters share, in the four directions; written with the first look. "Person" is GP's own
+  // (Animations/Topdown), which Unity knows by these names; only its walking speed can be changed.
+  "animationSets": [ { "id": "Person", "actions": [ { "id": "Idle", "frames": 1, "speed": 7, "loop": true }, { "id": "Walk", "frames": 4, "speed": 7, "loop": true } ] } ],
 
   "flags":  [ { "name": "Temp_SawNote", "note": "", "builtInCode": false, "code": true } ],
   // "code": true on a flag, state, character, story scene, location or mini game ("Used in code"): Unity adds a name
@@ -190,6 +201,12 @@ Cut-in pictures live in `media/cut-ins/`. Export Project copies Unity's as `medi
 cut-in's name, which Unity recognises as its own); ones added or replaced in the tool (the Cut-ins page) are imported under
 `Assets/Story Writer Media/cut-ins/` and set in the Dialogue Sprite Resources. A name taken out of `sprites` is removed
 there (not more than 5 at once).
+
+Topdown looks live in `media/topdown/<Character>/`, a file per frame (the tool cuts sheets up and mirrors). Where a frame is
+missing, both sides show the nearest one: the frames before it, any of its row, another action in that direction, then any
+(`shownAt` in looks.js, `CharacterLooks.Shown` in Unity). Unity puts them into a sprite library in `Assets/Story Writer Media/topdown/`
+with the feet (lowest pixel of the standing pictures) where the game's NPC has them, and makes an `Npc<Character>` prefab once.
+A frame whose picture the library already has keeps that sprite, so a character brought in stays as it was.
 
 ### Rule (ConversationRule)
 
@@ -382,4 +399,17 @@ sends it after the report when a stage changed, and never downloads it.
       "image": "data:image/jpeg;base64,...",                // without the things below
       "things": { "Mom": { "x": -1.1, "y": 0, "w": 2.2, "h": 2.5, "image": "data:image/png;base64,..." } }   // x, y: from its marker
   } } }
+```
+
+## unity-looks.json (topdown games)
+
+The characters made by hand in Unity (every sprite library in the game with GP's walking and standing names), for "Bring in"
+on the Characters page. Made and sent like unity-maps.json.
+
+```jsonc
+{ "format": 1,
+  "looks": [ { "name": "NpcGirlWalking", "library": "Assets/.../NpcGirlWalkingSpriteLibrary.spriteLib", "set": "Person", "player": true,   // the player's
+      "pictures": [ "data:image/png;base64,...", ... ],
+      "frames": { "Idle": { "Down": [ 0 ], ... }, "Walk": { "Down": [ 4, 5, 6, 7 ], ... } } } ]   // places in "pictures"
+}
 ```
