@@ -48,7 +48,7 @@ export function contentView(root, ctx) {
   draw();
   const onReloaded = () => (root.isConnected ? draw() : removeEventListener("gpsw:reloaded", onReloaded));
   addEventListener("gpsw:reloaded", onReloaded);
-  const onUnity = () => (!root.isConnected ? removeEventListener("gpsw:unity", onUnity) : (ctx.section === "conversations" || ctx.section === "map") ? draw() : null);
+  const onUnity = () => (!root.isConnected ? removeEventListener("gpsw:unity", onUnity) : (ctx.section === "conversations" || ctx.section === "map" || ctx.section === "stages") ? draw() : null);
   addEventListener("gpsw:unity", onUnity);
 }
 
@@ -695,6 +695,8 @@ function items(root, ctx) {
         h("button.mini", { type: "button", title: "More", onclick: (e) => menu(e.currentTarget, [
           { icon: "🗑", label: "Delete item", danger: true, run: async () => {
             const uses = usesOf(u, i.id + "_Got");
+            const givers = (p.stages ?? []).flatMap((s) => (s.objects ?? []).filter((o) => o.pickUp?.item === i.id).map((o) => `${o.id} in ${s.id}`));
+            if (givers.length) return toast(`${givers.join(", ")} still gives ${i.id}. Change that on the Stages page first.`, "bad", 6000);
             if (!(await confirm("Delete item", uses.size ? `${i.id}_Got is used in ${[...uses].join(", ")}. Delete ${i.id} anyway?` : `Delete ${i.id}?`, "Delete", true))) return;
             p.items.splice(p.items.indexOf(i), 1);
             projectChanged(ctx);

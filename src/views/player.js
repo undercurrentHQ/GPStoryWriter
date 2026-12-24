@@ -1,7 +1,9 @@
-// Preview player. Two ways in:
+// Preview player. Three ways in:
 //   playConversation: one conversation, the way the game shows it, with a panel of pretend state.
 //   playStory: the whole story from a story scene: preface, opening, rooms with their hotspots and move arrows, arrival
 //   rules, pick-ups, mini games (finished with a button, then their follow-ups), Next_ chains and NextStoryScene.
+//   playStage: a topdown game from a stage: the map (stage-view.js), things to use, doors, areas, pick-ups, arrival rules
+//   and stage directions acted out. Its conversations play the same way; a stage takes the room's part here.
 // What only the game's code does (its own signals, code on click) is listed in the log, not played.
 import { conversationStarts } from "../places.js";
 import { h, fail } from "../dom.js";
@@ -9,6 +11,10 @@ import { GP_SOURCES } from "../gp-commands.js";
 import { mediaUrl, soundPath } from "../media.js";
 import { layersOf, portraitPreview } from "./media-ui.js";
 import { describeCondition } from "../markup.js";
+import { isTopdown } from "../project.js";
+import { stageStarts } from "../storyflow.js";
+import { stagesOfConversation, pickUpOf, placesOf, PLAYER } from "../markers.js";
+import { stageView } from "./stage-view.js";
 
 const CANVAS = { w: 512, h: 288 };
 
@@ -89,6 +95,11 @@ export function playStory(ctx, { scene = null } = {}) {
   openPlayer(ctx, { story: true, scene });
 }
 
+// No stage: a new game (the state is cleared).
+export function playStage(ctx, { stage = null } = {}) {
+  openPlayer(ctx, { story: true, stage });
+}
+
 // ---- Player ------------------------------------------------------------------------------------------------------
 
 function openPlayer(ctx, opts) {
@@ -103,6 +114,7 @@ function openPlayer(ctx, opts) {
   const textOf = (t) => (t?.[loc] ? { text: t[loc] } : { text: t?.[src] ?? "", untranslated: loc !== src });
   const localeName = (code) => p.locales.find((l) => l.code === code)?.name ?? code;
   const story = !!opts.story;
+  const topdown = isTopdown(p);
 
   const timers = new Set();
   const later = (ms) => new Promise((ok) => { const t = setTimeout(() => { timers.delete(t); ok(); }, ms); timers.add(t); });
@@ -115,6 +127,11 @@ function openPlayer(ctx, opts) {
   // ---- Stage ----
 
   const bg = h("img.pl-bg", { alt: "" });
+  const map = topdown ? stageView(ctx, {
+    later, whenMet, taken: (s, id) => world.picked.has(`${s}/${id}`),
+    use: (o, place) => useThing(o, place).catch(fail),
+    walkTo: (x, y) => { map.walk(PLAYER, x, y); },
+  }) : null;
   const room = h("div.pl-room");
   const arrows = h("div.pl-arrows");
   const portraits = h("div.pl-portraits");
@@ -126,25 +143,27 @@ function openPlayer(ctx, opts) {
   const fullText = h("div.pl-fulltext");
   const fade = h("div.pl-fade");
   const banner = h("div.pl-banner");
-  const stage = h("div.pl-stage", bg, room, arrows, fade, portraits, box, choices, fullText, banner);
+  const stage = h("div.pl-stage", bg, map?.el ?? null, room, arrows, fade, portraits, box, choices, fullText, banner);
 
   const logEl = h("ol.pl-log");
   const statePanel = h("div.pl-state");
   const title = h("b");
   const localeSel = h("select.input", { onchange: (e) => { loc = e.target.value; restart(); } },
     p.locales.map((l) => h("option", { value: l.code, selected: l.code === loc }, l.name)));
-  const roomSel = h("select.input", { title: story ? "Jump to a room (no arrival rules)" : "The room behind the conversation",
-    onchange: async (e) => { world.location = e.target.value || null; await showRoom(); if (story && idle) freeMoveOrStuck(runId); } });
-  const sceneSel = story ? h("select.input", { title: "Start this story scene (keeps the state)", onchange: (e) => startScene(e.target.value) },
+  const roomSel = h("select.input", { title: story ? `Jump to a ${topdown ? "stage" : "room"} (no arrival rules)` : `The ${topdown ? "stage" : "room"} behind the conversation`,
+    onchange: async (e) => { if (topdown) world.scene = e.target.value || null; world.location = e.target.value || null; await showRoom(); if (story && idle) freeMoveOrStuck(runId); } });
+  const sceneSel = story && !topdown ? h("select.input", { title: "Start this story scene (keeps the state)", onchange: (e) => startScene(e.target.value) },
     p.storyScenes.map((s) => h("option", { value: s.id }, s.id))) : null;
   const dlg = h("dialog.player",
     h("div.pl-head", title, h("span.grow"),
-      story ? h("label.pl-field", "Story scene ", sceneSel) : null,
-      h("label.pl-field", "Room ", roomSel), h("label.pl-field", "Language ", localeSel),
+      sceneSel ? h("label.pl-field", "Story scene ", sceneSel) : null,
+      topdown ? h("label.pl-field", h("input", { type: "checkbox", onchange: (e) => map.setWhole(e.target.checked) }), " Whole map") : null,
+      h("label.pl-field", topdown ? "Stage " : "Room ", roomSel), h("label.pl-field", "Language ", localeSel),
       h("button.btn.small-btn", { type: "button", title: story ? "Clear the state and start again" : "Play again", onclick: () => restart(true) }, "↺ Restart"),
       h("button.btn.small-btn", { type: "button", onclick: () => close() }, "✕ Close")),
-    h("div.pl-body", h("div.pl-left", stage, h("p.hint.small", story
-      ? "Click, Space or Enter: next line. In free move, click things in the room and the arrows at the edges. Esc: close."
+    h("div.pl-body", h("div.pl-left", stage, h("p.hint.small", story && topdown
+      ? "Click, Space or Enter: next line. Between conversations, click things to use them and the ground to walk there (Tab and Enter work too). Esc: close."
+      : story ? "Click, Space or Enter: next line. In free move, click things in the room and the arrows at the edges. Esc: close."
       : "Click, Space or Enter: next line. Esc: close.")),
       h("div.pl-side", h("h3", "State"), statePanel, h("h3", "What happened"), logEl)));
   document.body.append(dlg);
@@ -198,13 +217,14 @@ function openPlayer(ctx, opts) {
 
   // ---- Room ----
 
-  const locationOf = (id) => p.locations.find((x) => x.id === id);
+  const locationOf = (id) => (topdown ? p.stages : p.locations).find((x) => x.id === id);
   function fillRooms() {
-    roomSel.replaceChildren(h("option", { value: "" }, "— none —"), ...p.locations.map((l) => h("option", { value: l.id, selected: l.id === world.location }, l.id)));
+    roomSel.replaceChildren(h("option", { value: "" }, "— none —"), ...(topdown ? p.stages : p.locations).map((l) => h("option", { value: l.id, selected: l.id === world.location }, l.id)));
   }
-  async function showRoom() {
+  async function showRoom(at) {
     const l = locationOf(world.location);
     roomSel.value = world.location ?? "";
+    if (topdown) map.show(l ?? null, at);
     const url = l?.picture ? await mediaUrl(data, l.picture).catch(() => null) : null;
     bg.hidden = !url;
     if (url) bg.src = url;
@@ -214,6 +234,7 @@ function openPlayer(ctx, opts) {
 
   // Hotspots: placed in canvas units; shown as the game would (start state or rules), clickable only in free move.
   function drawRoom() {
+    if (topdown) return map.draw(story && idle && world.freeMove);
     const l = locationOf(world.location);
     room.replaceChildren();
     arrows.replaceChildren();
@@ -335,6 +356,18 @@ function openPlayer(ctx, opts) {
           await later(seconds(1, 1) * 1000);
           await black(false, run);
         }
+      } else if (topdown && name === "GoStage" && args[0]) {
+        await goStage(args[0], run, { startPoint: args.slice(1).join("_") || null });
+        pending.moved = true;
+      } else if (topdown && ["Emote", "Walk", "CamTo"].includes(name) && args[0]) {
+        const missing = [args[0], ...(name === "Walk" ? [args[1]] : [])].find((id) => !map.at(id));
+        if (missing) log(`${s}: ${missing} isn't on ${world.location ?? "this stage"}`, ".bad");
+        else if (name === "Emote") { log(`${args[0]}: ${args[1]}`, ".dim"); map.emote(args[0], args[1]).catch(() => {}); }
+        else if (name === "Walk") { log(`${args[0]} walks to ${args[1]}`, ".dim"); const to = map.at(args[1]); map.walk(args[0], to.x, to.y); }
+        else { log(`Camera to ${args[0]}`, ".dim"); map.camTo(args[0], seconds(1, 0)); }
+      } else if (topdown && name === "CamBack") {
+        log("Camera back", ".dim");
+        map.camBack(seconds(0, 0));
       } else if (name === "Next" && args[0]) {
         pending.next = args[0];
         log(`Next: ${args[0]}${args[1] ? ` after ${args[1]} s` : ""}`);
@@ -371,7 +404,7 @@ function openPlayer(ctx, opts) {
       } else if (name === "FreeMove" || name === "Mission") {
         pending.freeMove = true;
         const mission = name === "Mission" ? strings[`mission${args.join("")}`.toLowerCase()] : null;
-        log(name === "Mission" ? `Mission ${args[0] ?? ""}${mission ? `: ${mission[loc] || mission[src] || ""}` : ""}, free move` : "Free move after this conversation", ".dim");
+        log(name === "Mission" ? `Mission ${args[0] ?? ""}${mission ? `: ${mission[loc] || mission[src] || ""}` : ""}${topdown ? "" : ", free move"}` : "Free move after this conversation", ".dim");
       } else if (name === "NextStoryScene") {
         pending.nextScene = true;
         log("Next story scene after this conversation", ".signal");
@@ -392,7 +425,7 @@ function openPlayer(ctx, opts) {
 
   let advance = null;
   const press = () => { const a = advance; advance = null; a?.(); };
-  stage.addEventListener("click", (e) => { if (!e.target.closest(".pl-choices, .pl-banner, .pl-hotspot, .pl-arrow")) press(); });
+  stage.addEventListener("click", (e) => { if (!e.target.closest(".pl-choices, .pl-banner, .pl-hotspot, .pl-arrow, .pl-thing")) press(); });
   dlg.addEventListener("keydown", (e) => {
     if ((e.key === " " || e.key === "Enter") && !e.target.closest("select, input, button")) { e.preventDefault(); press(); }
   });
@@ -623,6 +656,7 @@ function openPlayer(ctx, opts) {
     renderState();
     if (world.freeMove) {
       idle = true;
+      map?.camBack(0.4);
       drawRoom();
       return;
     }
@@ -634,6 +668,89 @@ function openPlayer(ctx, opts) {
       h("button.btn", { type: "button", "data-v": "scene" }, "Next story scene")], run).then((v) => {
       if (v === "free") { world.freeMove = true; freeMoveOrStuck(run); } else nextScene(run).catch(fail);
     }, (e) => { if (e !== "stop") fail(e); });
+  }
+
+  // ---- A topdown game's stages ----
+
+  // The player is put on a stage behind a short black. Its arrival rule plays when the caller says so.
+  async function goStage(id, run, at) {
+    log(`→ ${id}`);
+    if (!locationOf(id)) { log(`No stage ${id}`, ".bad"); return; }
+    await black(true, run, 0.25);
+    world.location = world.scene = id;
+    await showRoom(at);
+    renderState();
+    await black(false, run, 0.25);
+  }
+
+  async function arrive(run) {
+    const rule = firstRule(locationOf(world.location)?.arrivalRules);
+    if (rule && byName.get(rule.conversation)) return storyRun(byName.get(rule.conversation), run, `arrival in ${world.location}`);
+    freeMoveOrStuck(run);
+  }
+
+  async function startStage(id) {
+    const run = runId;
+    idle = false;
+    world.freeMove = true;     // a topdown game gives control back after every conversation
+    title.textContent = `▶ ${p.game}`;
+    try {
+      await goStage(id, run);
+      await arrive(run);
+    } catch (e) { if (e !== "stop") throw e; }
+  }
+
+  async function useThing(o, place) {
+    const run = runId;
+    idle = false;
+    drawRoom();
+    const s = locationOf(world.location);
+    const door = place.kind === "Door";
+    try {
+      const target = map.at(place.id), you = map.at(PLAYER);
+      // stands beside a thing, on a door or an area
+      const x = target.x + (place.kind === "Object" ? (you.x < target.x ? -1.4 : 1.4) : 0);
+      await later(map.walk(PLAYER, x, target.y) * 1000);
+      alive(run);
+      const pickUp = pickUpOf(o, place);
+      log(`${door ? "Door" : place.kind === "Area" ? "Walks into" : "Uses"} ${place.id}`, ".dim");
+      if (!o && !pickUp) {
+        log(`Nothing is written here for ${place.id}`, ".dim");
+        return freeMoveOrStuck(run);
+      }
+      if (o?.unity?.some((u) => u.includes("runs code"))) log(`${place.id} also runs code in the game`, ".dim");
+      const open = !o?.when || whenMet(o.when);
+      if (door) {
+        if (open && o.toDoor) {
+          const there = placesOf(data, s).find((q) => q.id === o.toDoor);
+          await black(true, run, 0.25);
+          if (there) map.movePlayer(there.x, there.y);
+          await black(false, run, 0.25);
+          return freeMoveOrStuck(run);
+        }
+        if (open && o.to) {
+          await goStage(o.to, run, { startPoint: o.startPoint ?? null });
+          return await arrive(run);
+        }
+        log(`${place.id} is closed`, ".dim");
+        if (o.locked && byName.get(o.locked)) return await storyRun(byName.get(o.locked), run, `${place.id} is closed`);
+        return freeMoveOrStuck(run);
+      }
+      if (!open) {
+        log(`${place.id}: its condition isn't met`, ".dim");
+        return freeMoveOrStuck(run);
+      }
+      if (pickUp) {
+        giveItem(pickUp.item, pickUp.amount || 1);
+        world.picked.add(`${s.id}/${place.id}`);
+        world.flags.add(`PickedUp_${s.id}_${place.id}`);
+      }
+      const rule = firstRule(o?.rules);
+      const name = rule?.conversation ?? o?.default;
+      if (name && byName.get(name)) return await storyRun(byName.get(name), run, place.kind === "Area" ? `area ${place.id}` : `use ${place.id}`);
+      if (name) log(`No conversation ${name}`, ".bad");
+      freeMoveOrStuck(run);
+    } catch (e) { if (e !== "stop") throw e; }
   }
 
   async function clickHotspot(l, hs) {
@@ -736,6 +853,10 @@ function openPlayer(ctx, opts) {
     if (story) {
       if (clear) clearWorld();
       fillRooms();
+      if (topdown) {
+        if (p.stages.length) startStage((clear ? null : world.location ?? opts.stage) ?? opts.stage ?? p.stages[0].id).catch(fail);
+        return;
+      }
       startScene(sceneSel?.value || p.storyScenes[0]?.id);
       return;
     }
@@ -756,7 +877,7 @@ function openPlayer(ctx, opts) {
     } }), id);
     const flags = p.flags.map((f) => f.name);
     statePanel.replaceChildren(...[
-      story ? h("p.dim", `${world.scene ?? "—"} · ${world.location ?? "no room"}${world.freeMove ? " · free move" : ""}`) : null,
+      story ? h("p.dim", topdown ? world.location ?? "no stage" : `${world.scene ?? "—"} · ${world.location ?? "no room"}${world.freeMove ? " · free move" : ""}`) : null,
       h("details", { open: true }, h("summary", "States"), p.states.length ? p.states.map((s) => h("label.pl-flag", s.category, " ",
         h("select.input.small", { onchange: (e) => { if (e.target.value) world.states[s.category] = e.target.value; else delete world.states[s.category]; if (idle) drawRoom(); } },
           h("option", { value: "" }, "—"), s.values.map((v) => h("option", { value: v, selected: world.states[s.category] === v }, v))))) : h("p.dim", "None")),
@@ -771,13 +892,21 @@ function openPlayer(ctx, opts) {
 
   if (story) {
     if (sceneSel && opts.scene) sceneSel.value = opts.scene;
-    restart(!opts.scene);
+    if (opts.stage) world.location = opts.stage;
+    restart(!(opts.scene || opts.stage));
   } else {
     // The room the conversation is likely played in (src/places.js: what starts it, or the conversation chaining to it)
-    const guess = conversationStarts(data).get(opts.entry.data.name)?.place.loc;
-    if (guess) world.location = guess;
+    let at;
+    if (topdown) {
+      const start = stageStarts(p).find((s) => s.name === opts.entry.data.name);
+      world.location = world.scene = start?.stage ?? [...stagesOfConversation(data, opts.entry.data.name)][0] ?? world.location;
+      at = { near: start?.object ?? null };
+    } else {
+      const guess = conversationStarts(data).get(opts.entry.data.name)?.place.loc;
+      if (guess) world.location = guess;
+    }
     fillRooms();
-    showRoom().catch(() => {});
+    showRoom(at).catch(() => {});
     restart();
   }
 }

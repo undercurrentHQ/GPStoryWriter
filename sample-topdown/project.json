@@ -177,6 +177,21 @@
               "once": false,
               "addToLog": true
             }
+          ],
+          "positions": [
+            {
+              "when": {
+                "match": "All",
+                "requirements": [
+                  {
+                    "kind": "Flag",
+                    "not": false,
+                    "value": "SawKite"
+                  }
+                ]
+              },
+              "at": "Window"
+            }
           ]
         },
         {
@@ -263,6 +278,16 @@
           ]
         },
         {
+          "id": "Berries",
+          "kind": "Object",
+          "pickUp": {
+            "item": "Berry",
+            "amount": 3,
+            "onTouch": false
+          },
+          "rules": []
+        },
+        {
           "id": "Lookout",
           "kind": "Area",
           "when": {
@@ -330,11 +355,26 @@
           "kind": "Door",
           "x": 7,
           "y": 1
+        },
+        {
+          "id": "Berries",
+          "kind": "Object",
+          "x": -3,
+          "y": 2,
+          "pickUp": {
+            "item": "Berry",
+            "amount": 3,
+            "onTouch": false
+          }
         }
       ]
     }
   ],
-  "items": [],
+  "items": [
+    {
+      "id": "Berry"
+    }
+  ],
   "miniGames": [],
   "sounds": [],
   "sprites": [],

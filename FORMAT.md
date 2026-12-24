@@ -140,6 +140,10 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
           "when": <condition> | null,        // Object: can be used; Door: can go through; Area: triggers. Absent: always
           "visibleWhen": <condition> | null, // Object: is there. Absent: always
           "rules": [ Rule ], "default": "ConversationName",   // Object, Area: first rule met, else default
+          "pickUp": { "item": "Phone", "amount": 1, "onTouch": false },   // Object: the item it gives once, then it is gone
+                                             // (onTouch: by walking over it). {}: gives none. Absent: as it is in Unity
+          "positions": [ { "when": <condition>, "at": "Kitchen" } ],   // Object: where it stands: first met, else where it is
+                                             // placed. at: the Id of a marker of the same stage. Absent: as it is in Unity
           "to": "Hallway", "startPoint": "HouseDoor",         // Door: the stage it leads to and where (absent: its first
                                              // start point). No "to" and no "toDoor": a way that stays closed
           "toDoor": "Id",                    // export only: a door of the same stage it leads to (set in Unity)
@@ -147,7 +151,7 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
           "unity": [ "runs code when used", ... ]   // export only: what only Unity changes (kept as it is)
       } ],
       "places": [ { "id": "Fridge", "kind": "Object" | "Door" | "Area" | "StartPoint" | "Spot", "name": "the object's name, if different",
-                    "x": -0.31, "y": 27.63, "facing": "Down", "walks": true } ]   // export only: where things are (y up); newer:
+                    "x": -0.31, "y": 27.63, "facing": "Down", "walks": true, "pickUp": { ... }, "positions": [ ... ] } ]   // export only: where things are (y up); newer:
                                              // stagePlaces in unity-report.json. facing: start points. walks: an NPC
   } ],
 
@@ -324,6 +328,8 @@ every sync and Content Check:
 }
 ```
 
+In a topdown game, `playthrough` names the stage as `location` (no `storyScene`), and so do the tests' findings.
+
 With `layout`, the tool wraps every line itself as you type (`src/fit.js`) and drops Unity's own "Text overflow"
 results; with `playthrough`, the Story map marks what the play-through played; `tests` show on Overview, the Story map
 and the conversation they're about.
@@ -355,3 +361,18 @@ tool's `--story-writer-export out.json --pages <pageId>,... [--text-page <pageId
 
 The tool assigns conversation ids and LineIds, skips names the project already has, adds a story scene per page at the
 end of the story (id from the page title, opening = the page's first conversation) and adds UI text keys it doesn't have.
+
+## unity-maps.json (topdown games)
+
+Pictures of the stages, for the Stages page and the player. Created empty (`{}`) by the tool like the report; Unity's sync
+sends it after the report when a stage changed, and never downloads it.
+
+```jsonc
+{ "format": 1,
+  "stages": { "House": {
+      "hash": "...",                                        // Unity's: made again when the stage's prefab changes
+      "x": -13.9, "y": 12.4, "w": 29.1, "h": 30.3,          // what the picture shows, in the stage's units (y up)
+      "image": "data:image/jpeg;base64,...",                // without the things below
+      "things": { "Mom": { "x": -1.1, "y": 0, "w": 2.2, "h": 2.5, "image": "data:image/png;base64,..." } }   // x, y: from its marker
+  } } }
+```

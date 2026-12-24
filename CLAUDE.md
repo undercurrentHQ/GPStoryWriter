@@ -31,7 +31,10 @@ instead of story scenes, locations and mini games, whose pages are hidden (`sect
 only says what doors, things and areas say and when, by their marker Ids. `#/p/sample-topdown` is a made-up one.
 Stage directions are signals (`Emote_`, `Walk_`, `CamTo_`, `CamBack_`, `GoStage_`) that name markers, NPCs and emotes
 (`src/markers.js`: from Unity's report, else the export); the picker and lint put the stages a conversation plays in first.
-Not there yet: playing stages in the browser, a story map for stages.
+Unity's pictures of the maps (`src/maps.js`, unity-maps.json) are shown on the Stages page and in the player. A thing's item and
+places by story: `pickUpOf` / `positionsOf` in markers.js (absent in project.json: Unity's own, from the report).
+Playing (`playStage` in views/player.js, the map in views/stage-view.js): things, doors, areas, pick-ups, arrival rules and stage
+directions; areas trigger when clicked, not when walked through. Story map for stages: views/stage-map.js.
 
 ## Phases (plan)
 1. Import from Unity, browse read-only, Unity auto-sync (done).

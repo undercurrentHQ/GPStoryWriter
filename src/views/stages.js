@@ -4,7 +4,9 @@ import { h, fail, toast } from "../dom.js";
 import { pick, menu, ask, confirm } from "../pickers.js";
 import { parseSignals } from "../project.js";
 import { walk } from "../lint.js";
-import { placesOf } from "../markers.js";
+import { placesOf, pickUpOf, positionsOf } from "../markers.js";
+import { mapOf } from "../maps.js";
+import { playStage } from "./player.js";
 import { ruleList, whenDialog, describeWhen } from "./world.js";
 import { soundButton } from "./media-ui.js";
 import { codeToggle, pickerButton, convLink, validId } from "./content.js";
@@ -45,6 +47,7 @@ export function stages(root, ctx) {
 
   root.append(
     h("div.section-head", h("p.hint", "The maps are made in Unity. Here: what things on them say, and when. A new game starts in the first stage."),
+      list.length ? h("button.btn.primary.small-btn", { type: "button", title: "Play the game in the browser from a new game", onclick: () => playStage(ctx) }, "▶ Play from the start") : null,
       h("button.btn.small-btn", { type: "button", onclick: () => addStage().catch(fail) }, "＋ Stage")),
     h("div.stage-tabs", { role: "tablist" }, list.map((s, i) => h(`button.chip${s === stage ? ".on" : ""}`, { type: "button", role: "tab", "aria-selected": String(s === stage), onclick: () => select(s.id) },
       `${i + 1}. ${s.id}`))),
@@ -91,6 +94,7 @@ function stageEditor(ctx, s, { change, select }) {
     stageMap(ctx, s, places, (id) => select(s.id, id)),
     h("section.card",
       h("div.card-head", h("h2", s.id), index === 0 ? h("span.chip", "a new game starts here") : null, h("span.spacer"),
+        h("button.btn.small-btn", { type: "button", title: "Play from this stage, with the flags and items of the last play", onclick: () => playStage(ctx, { stage: s.id }) }, "▶ Play from here"),
         h("button.mini", { type: "button", title: "More", "aria-label": `${s.id} menu`, onclick: (e) => menu(e.currentTarget, [
           index > 0 ? { icon: "↑", label: "Move earlier", run: () => move(-1) } : null,
           index < p.stages.length - 1 ? { icon: "↓", label: "Move later", run: () => move(1) } : null,
@@ -122,19 +126,27 @@ const newObject = (id, kind) => (kind === "Door" ? { id, kind } : { id, kind, ru
 
 function stageMap(ctx, s, places, onPick) {
   if (!places.length) return h("p.hint", "Unity's next sync shows here where things are on the map.");
+  const map = mapOf(ctx.data, s.id);
+  const chosen = places.find((q) => q.id === selected.object);
+  const goesTo = new Set(chosen ? positionsOf((s.objects ?? []).find((o) => o.id === chosen.id), chosen).map((r) => r.at) : []);
   const xs = places.map((q) => q.x), ys = places.map((q) => q.y);
   const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
   const w = Math.max(maxX - minX, 1), ht = Math.max(maxY - minY, 1);
   // the map's own proportions, within limits so a long corridor stays readable
-  const ratio = Math.min(4, Math.max(1.2, w / ht));
-  return h("div.stage-map", { style: { aspectRatio: String(ratio) }, role: "group", "aria-label": `Map of ${s.id}` },
+  const ratio = map ? map.w / map.h : Math.min(4, Math.max(1.2, w / ht));
+  const inside = (v) => Math.min(98, Math.max(2, v));
+  const at = (q) => (map ? { left: `${inside(((q.x - map.x) / map.w) * 100)}%`, top: `${inside((1 - (q.y - map.y) / map.h) * 100)}%` }
+    : { left: `${6 + ((q.x - minX) / w) * 88}%`, top: `${10 + ((maxY - q.y) / ht) * 78}%` });
+  const box = (q, t) => ({ left: `${((q.x + t.x - map.x) / map.w) * 100}%`, bottom: `${((q.y + t.y - map.y) / map.h) * 100}%`, width: `${(t.w / map.w) * 100}%`, height: `${(t.h / map.h) * 100}%` });
+  return h(`div.stage-map${map ? ".pictured" : ""}`, { style: map ? { aspectRatio: String(ratio), width: `min(100%, calc(62vh * ${ratio}))` } : { aspectRatio: String(ratio) }, role: "group", "aria-label": `Map of ${s.id}` },
+    map ? [h("img.stage-picture", { src: map.image, alt: "" }), places.map((q) => map.things?.[q.id] && h("img.stage-thing", { src: map.things[q.id].image, alt: "", style: box(q, map.things[q.id]) }))] : null,
     places.map((q) => {
       const o = (s.objects ?? []).find((x) => x.id === q.id);
-      const style = { left: `${6 + ((q.x - minX) / w) * 88}%`, top: `${10 + ((maxY - q.y) / ht) * 78}%` };
+      const style = at(q);
       const kind = KINDS[q.kind];
-      if (!kind) return h("span.stage-dot.point", { style, title: q.kind === "StartPoint" ? `Start point ${q.id}: the player arrives here, facing ${(q.facing ?? "down").toLowerCase()}` : `Spot ${q.id}: used by the stage's code` }, PLACE_ICONS[q.kind] ?? "·", h("span.stage-dot-name", q.id));
-      const says = o && (o.rules?.length || o.default || o.locked || o.to);
-      return h(`button.stage-dot${selected.object === q.id ? ".on" : ""}${says ? "" : ".silent"}`, { type: "button", style, title: `${kind.one} ${q.id}${q.name ? ` (${q.name})` : ""}`, onclick: () => onPick(q.id) },
+      if (!kind) return h(`span.stage-dot.point${goesTo.has(q.id) ? ".goes" : ""}`, { style, title: q.kind === "StartPoint" ? `Start point ${q.id}: the player arrives here, facing ${(q.facing ?? "down").toLowerCase()}` : `Spot ${q.id}: used by the stage's code` }, PLACE_ICONS[q.kind] ?? "·", h("span.stage-dot-name", q.id));
+      const says = (o && (o.rules?.length || o.default || o.locked || o.to || o.toDoor)) || pickUpOf(o, q);
+      return h(`button.stage-dot${goesTo.has(q.id) ? ".goes" : ""}${selected.object === q.id ? ".on" : ""}${says ? "" : ".silent"}`, { type: "button", style, title: `${kind.one} ${q.id}${q.name ? ` (${q.name})` : ""}`, onclick: () => onPick(q.id) },
         kind.icon, h("span.stage-dot-name", q.id));
     }));
 }
@@ -175,6 +187,7 @@ function objectCard(ctx, s, o, places, { change }) {
       ] : [
         kind === "Object" ? [h("dt", "There"), h("dd", whenButton("visibleWhen", "always"))] : null,
         h("dt", kind === "Area" ? "Triggers" : "Can be used"), h("dd", whenButton("when", "always")),
+        kind === "Object" ? [h("dt", "Gives"), h("dd", gives(ctx, o, place, change)), h("dt", "Stands"), h("dd", stands(ctx, o, place, places, change))] : null,
       ],
       o.unity?.length ? [h("dt", "In Unity"), h("dd.dim", o.unity.join(", "))] : null),
     isDoor ? null : [
@@ -186,6 +199,59 @@ function objectCard(ctx, s, o, places, { change }) {
     requestAnimationFrame(() => card.scrollIntoView({ block: "nearest", behavior: "smooth" }));
   }
   return card;
+}
+
+// The item it gives, once. Not written here: Unity's.
+function gives(ctx, o, place, change) {
+  const p = ctx.data.project;
+  const now = pickUpOf(o, place);
+  const set = (v) => {
+    if (v) o.pickUp = { amount: 1, ...now, ...v };
+    else if (place?.pickUp?.item) o.pickUp = {};    // takes Unity's away
+    else delete o.pickUp;
+    change();
+  };
+  return [
+    pickerButton(now?.item, "nothing", (a) => pick(a, {
+      title: "Gives (once, then it's gone)", items: [{ value: null, label: "Nothing", icon: "∅" }, ...p.items.map((i) => ({ value: i.id, label: i.id, hint: ctx.data.text(i.id, ctx.locale) || "", icon: "◇" }))],
+      current: now?.item ?? null, search: true, emptyText: "Add items on the Items page first.",
+    }).then((v) => { if (v !== undefined) set(v ? { item: v } : null); })),
+    now ? [" × ", numberField(now.amount ?? 1, (v) => set({ amount: Math.max(1, Math.round(v)) }), "How many"),
+      h("label.check", { title: "On: taken by walking over it (its collider in Unity must be a trigger). Off: by using it." },
+        h("input", { type: "checkbox", checked: !!now.onTouch, onchange: (e) => set({ onTouch: e.target.checked }) }), " by walking over it"),
+      p.items.some((i) => i.id === now.item) ? null : h("span.bad", ` no item called ${now.item}`)] : null];
+}
+
+// Where it is, by condition: the first met, else where Unity has it.
+function stands(ctx, o, place, places, change) {
+  const rules = positionsOf(o, place);
+  const edit = (fn) => {
+    const next = rules.map((r) => ({ ...r }));
+    fn(next);
+    if (next.length || place?.positions?.length) o.positions = next;
+    else delete o.positions;
+    change();
+  };
+  const spots = places.filter((q) => q.id !== o.id).sort((a, b) => (b.kind === "Spot") - (a.kind === "Spot"));
+  const pickSpot = (a, current) => pick(a, {
+    title: `Where ${o.id} stands`, items: spots.map((q) => ({ value: q.id, label: q.id, hint: q.kind === "Spot" ? "a spot" : q.kind === "StartPoint" ? "a start point" : q.kind.toLowerCase(), icon: PLACE_ICONS[q.kind] ?? KINDS[q.kind]?.icon })),
+    current, search: true, emptyText: "Place a Stage Marker of kind Spot in Unity; its next sync lists it here.",
+  });
+  return h("div.stage-stands",
+    rules.length ? h("ol.rules.edit", rules.map((r, i) => h("li.rule-row",
+      h("button.btn.cond-value", { type: "button", onclick: async () => { const v = await whenDialog(ctx, r.when); if (v) edit((n) => (n[i].when = v)); } }, `${i ? "else if" : "if"} ${describeWhen(r.when)}`),
+      h("span.dim", "at"), pickerButton(r.at, "pick a place…", (a) => pickSpot(a, r.at).then((v) => { if (v) edit((n) => (n[i].at = v)); })),
+      places.length && !places.some((q) => q.id === r.at) ? h("span.bad", "not on its map") : null,
+      h("span.spacer"),
+      i > 0 ? h("button.mini", { type: "button", title: "Check earlier", "aria-label": "Check earlier", onclick: () => edit((n) => n.splice(i - 1, 0, ...n.splice(i, 1))) }, "↑") : null,
+      h("button.mini", { type: "button", title: "Remove", "aria-label": "Remove", onclick: () => edit((n) => n.splice(i, 1)) }, "✕")))) : null,
+    h("span.dim", rules.length ? "otherwise where Unity has it " : "where Unity has it "),
+    h("button.btn.small-btn", { type: "button", onclick: async (e) => {
+      const spot = await pickSpot(e.currentTarget, null);
+      if (!spot) return;
+      const when = await whenDialog(ctx, null);
+      if (when) edit((n) => n.push({ when, at: spot }));
+    } }, "＋ Place by story"));
 }
 
 function destination(ctx, o, change) {

@@ -8,6 +8,11 @@ const GP_EMOTES = ["Surprise", "Question", "Dots"];   // GP's own Emote Set, for
 // Where things are on a stage's map.
 export const placesOf = (data, stage) => data.unity?.stagePlaces?.[stage.id] ?? stage.places ?? [];
 
+// What a thing gives and where the story moves it: the tool's word, else what Unity last reported. A pick-up without an
+// item is "none" in place of Unity's.
+export const pickUpOf = (o, place) => { const v = o?.pickUp ?? place?.pickUp; return v?.item ? v : null; };
+export const positionsOf = (o, place) => o?.positions ?? place?.positions ?? [];
+
 const emotesInUnity = (data) => data.unity?.emotes ?? data.project.emotes ?? null;
 export const emotesOf = (data) => emotesInUnity(data) ?? GP_EMOTES;
 

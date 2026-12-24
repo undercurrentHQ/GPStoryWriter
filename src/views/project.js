@@ -8,6 +8,7 @@ import { importFlow } from "../importer.js";
 import { conversationView } from "./conversation.js";
 import { contentView } from "./content.js";
 import { loadUnityReport, watchUnityReport } from "../unity.js";
+import { loadMaps } from "../maps.js";
 import { installJump } from "../jump.js";
 import { menu, ask, confirm } from "../pickers.js";
 import { recordProgress } from "../progress.js";
@@ -52,7 +53,7 @@ export const SECTIONS = [
 ];
 
 // The pages of this kind of game: a topdown game's story hangs on its stages, a visual novel's on story scenes and rooms.
-const VN_ONLY = new Set(["story", "map", "locations", "minigames"]);
+const VN_ONLY = new Set(["story", "locations", "minigames"]);
 export const sectionsOf = (project) => SECTIONS.filter(([id]) => (isTopdown(project) ? !VN_ONLY.has(id) : id !== "stages"));
 
 // Games opened on this computer (their copy is kept in IndexedDB): listed on the start page, openable offline.
@@ -105,6 +106,7 @@ export function projectView(root, { folderId, section = "conversations", item, l
       root.replaceChildren();
       render(root, current.data, section, item, line);
       loadUnityReport(data).then(() => dispatchEvent(new Event("gpsw:unity")), () => {});
+      loadMaps(data).then(() => data.maps && dispatchEvent(new Event("gpsw:unity")), () => {});
       watchUnityReport(data);
     }, (e) => {
       progress.replaceChildren(h("span.bad", e.message));

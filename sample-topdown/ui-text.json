@@ -7,6 +7,14 @@
     "Grandpa": {
       "en": "Grandpa",
       "ja": "おじいちゃん"
+    },
+    "Berry": {
+      "en": "Berries",
+      "ja": "木の実"
+    },
+    "Berry_desc": {
+      "en": "Sour, but they keep you going.",
+      "ja": "すっぱいけれど、元気が出る。"
     }
   }
 }

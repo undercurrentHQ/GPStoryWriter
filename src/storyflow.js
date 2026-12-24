@@ -25,13 +25,16 @@ export function conversationArgs(s, data) {
     .filter((name) => data.byName.has(name));
 }
 
-// A topdown game's stages: every place on them that starts a conversation, [{ stage, how, name, rule }].
+// A topdown game's stages: every place on them that starts a conversation, [{ stage, object, how, name, rule }]
+// (object: null for an arrival).
 export function stageStarts(project) {
   const out = [];
   for (const s of project.stages ?? []) {
-    const add = (name, how, rule = null) => name && out.push({ stage: s.id, how, name, rule });
+    let object = null;
+    const add = (name, how, rule = null) => name && out.push({ stage: s.id, object, how, name, rule });
     for (const r of s.arrivalRules ?? []) add(r.conversation, `arriving in ${s.id}`, r);
     for (const o of s.objects ?? []) {
+      object = o.id;
       const how = `${o.kind === "Area" ? "walking into" : "using"} ${o.id} in ${s.id}`;
       for (const r of o.rules ?? []) add(r.conversation, how, r);
       add(o.default, how);
@@ -47,7 +50,7 @@ export function stageConditions(project) {
   for (const s of project.stages ?? []) {
     for (const r of s.arrivalRules ?? []) out.push({ when: r.when, where: `arrival in ${s.id}` });
     for (const o of s.objects ?? []) {
-      for (const when of [o.when, o.visibleWhen, ...(o.rules ?? []).map((r) => r.when)]) if (when) out.push({ when, where: `${o.id} in ${s.id}` });
+      for (const when of [o.when, o.visibleWhen, ...(o.rules ?? []).map((r) => r.when), ...(o.positions ?? []).map((r) => r.when)]) if (when) out.push({ when, where: `${o.id} in ${s.id}` });
     }
   }
   return out;

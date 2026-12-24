@@ -850,3 +850,50 @@ button.badge { border: 0; cursor: pointer; font-family: inherit; }
 
 .picture-options { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
 .picture-options img.cut-in { max-width: 320px; max-height: 200px; }
+
+/* ---- Stages: Unity's picture of the map, and playing on it ---- */
+.stage-map.pictured { min-height: 0; max-height: none; background: #000; margin-inline: auto; }
+.stage-picture { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+.stage-thing { position: absolute; image-rendering: pixelated; pointer-events: none; }
+.stage-map.pictured .stage-dot { background: rgb(18 20 28 / 0.82); color: #fff; }
+.stage-map.pictured .stage-dot-name { color: #e8e8ee; }
+.stage-dot.goes { border-color: var(--warn); box-shadow: 0 0 0 2px var(--warn); }
+.stage-stands .rules { margin: 0 0 4px; }
+.pl-map { position: absolute; inset: 0; overflow: hidden; background: #000; }
+.pl-map[hidden], .pl-thing[hidden] { display: none; }
+.pl-map.free { cursor: crosshair; }
+.pl-world { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.pl-map-picture { position: absolute; image-rendering: pixelated; max-width: none; }
+.pl-map-picture.none { background: repeating-linear-gradient(0deg, #1b1f2a 0 1px, transparent 1px calc(var(--u) * 2)), repeating-linear-gradient(90deg, #1b1f2a 0 1px, transparent 1px calc(var(--u) * 2)), #12151d; border: 1px solid var(--line); }
+.pl-thing { position: absolute; padding: 0; border: 0; background: none; color: #fff; font: inherit; cursor: default; pointer-events: none; }
+.pl-thing img { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+.pl-thing.icon { transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; min-width: 28px; min-height: 28px; font-size: max(12px, 1.6cqw); opacity: 0.85; }
+.pl-thing.icon span { font-size: 10px; padding: 0 4px; border-radius: 4px; background: rgb(0 0 0 / 0.65); white-space: nowrap; }
+.pl-map.free .pl-thing { pointer-events: auto; cursor: pointer; }
+.pl-map.free .pl-thing:hover, .pl-thing:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.pl-thing.silent.icon { opacity: 0.4; }
+.pl-you { position: absolute; width: var(--u); height: calc(var(--u) * 2.1); border-radius: 999px 999px 30% 30%; background: var(--accent); border: 2px solid #fff; box-shadow: 0 0 0 2px #000; pointer-events: none; box-sizing: border-box; }
+.pl-emote { position: absolute; z-index: 9000; transform: translate(-50%, -100%); min-width: 1.6em; padding: 0 0.4em; text-align: center; font-size: max(14px, 2.4cqw); font-weight: 800; line-height: 1.5; color: #111; background: #fff; border: 2px solid #111; border-radius: 0.5em; pointer-events: none; animation: pl-pop 0.2s ease-out; }
+@keyframes pl-pop { from { transform: translate(-50%, -60%) scale(0.4); } }
+.pl-fade, .pl-portraits, .pl-box, .pl-choices, .pl-fulltext, .pl-banner { z-index: 1; }
+.map-tag.opens { color: var(--ok); }
+.map-when { color: var(--muted); font-size: 13px; }
+.stage-map.pictured .stage-dot { min-width: 24px; min-height: 24px; padding: 1px 3px; font-size: 12px; line-height: 1.2; }
+.stage-map.pictured .stage-dot-name { font-size: 10px; }
+.stage-map.pictured .point:not(.goes, :hover) .stage-dot-name { display: none; }
+.stage-map.pictured .point { opacity: 0.75; }
+@media (max-width: 760px) {
+  dialog.player { width: 100vw; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; }
+  .pl-head { flex-wrap: wrap; padding: 6px 8px; }
+  .pl-head b { flex: 1; }
+  .pl-head .grow { display: none; }
+  .pl-field select { max-width: 34vw; }
+  .pl-body { display: block; height: auto; }
+  dialog.player { overflow-y: auto; }
+  .pl-left { padding: 8px; }
+  .pl-side { border-left: 0; border-top: 1px solid var(--line); }
+  .pl-stage { font-size: 14px; }
+  .pl-box, .pl-choice { font-size: max(13px, 2.1cqw); }
+  .page-head, .section-head { flex-wrap: wrap; }
+  .page-head select { max-width: 100%; }
+}
