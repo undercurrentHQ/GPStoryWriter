@@ -201,7 +201,7 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
 
   "miniGames": [ {
       "id": "Dial", "startSignal": "StartDial", "playerControl": "FreeMove" | "UI" | "Custom",
-      "instructionKey": "", "playedAt": "LocationId" | null,
+      "instructionKey": "", "playedAt": "LocationId",   // the room it is played in: Unity makes its script (null only in old projects)
       "followUps": [ { "storyScene": "Id" | null, "conversation": "Name", "location": "Id" | null } ]
   } ],
 

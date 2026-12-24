@@ -288,7 +288,7 @@
       "startSignal": "StartDial",
       "playerControl": "UI",
       "instructionKey": "",
-      "playedAt": null,
+      "playedAt": "Kitchen",
       "followUps": [
         {
           "storyScene": null,

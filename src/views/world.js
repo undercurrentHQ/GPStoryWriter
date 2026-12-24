@@ -401,6 +401,16 @@ const CONTROLS = [
   ["Custom", "Its own input (not checked by tests)"],
 ];
 
+// Asks for the room a mini game is played in (every game has one). null: closed without choosing.
+export async function askGameRoom(anchor, p, current = null) {
+  if (!p.locations.length) {
+    toast("Make a location first: a mini game is played in one.", "bad");
+    return null;
+  }
+  const items = p.locations.map((l) => ({ value: l.id, label: l.id, icon: "📍" }));
+  return (await pick(anchor, { title: "Played at", items, current, search: true })) ?? null;
+}
+
 export function miniGames(root, ctx) {
   const p = ctx.data.project;
   const signalUses = (name) => {
@@ -423,12 +433,14 @@ export function miniGames(root, ctx) {
     ctx.redraw();
   };
 
-  async function addGame() {
-    const id = await ask({ title: "New mini game", label: "Id (letters and digits). Its game code is added in Unity.", validate: validId(p.miniGames.map((m) => m.id), "a mini game") });
+  async function addGame(anchor) {
+    const id = await ask({ title: "New mini game", label: "Id (letters and digits). Next: the location it is played in.", validate: validId(p.miniGames.map((m) => m.id), "a mini game") });
     if (!id) return;
     const signal = `Start${id}Game`;
     if (ctx.data.signals.has(signal)) return toast(`There is already a signal ${signal}.`, "bad");
-    p.miniGames.push({ id, startSignal: signal, playerControl: "FreeMove", followUps: [], code: true });
+    const playedAt = await askGameRoom(anchor, p);
+    if (!playedAt) return;
+    p.miniGames.push({ id, startSignal: signal, playerControl: "FreeMove", playedAt, followUps: [], code: true });
     p.signals.push({ name: signal, description: `Start mini game ${id}.`, source: "MiniGame" });
     change();
   }
@@ -488,8 +500,9 @@ export function miniGames(root, ctx) {
           if (!ctx.data.uiText.strings[m.instructionKey]) setText(ctx, m.instructionKey, p.sourceLocale, "");
           change();
         } }, "add")),
-      h("dt", "Played at"), h("dd", pickerButton(m.playedAt, "where it starts", (a) => pick(a, { title: "Played in its own room", items: locationItems("Where it starts"), current: m.playedAt ?? null, search: true })
-        .then((v) => { if (v === undefined) return; if (v) m.playedAt = v; else delete m.playedAt; change(); })))),
+      h("dt", "Played at"), h("dd", pickerButton(m.playedAt, "choose a location", (a) => askGameRoom(a, p, m.playedAt ?? null)
+        .then((v) => { if (!v) return; m.playedAt = v; change(); })),
+        m.playedAt ? null : h("span.bad", " needed: the game starts there"))),
     h("div.side-head", "Afterwards"),
     h("ol.rules.edit", (m.followUps ??= []).map((f, i) => h("li.rule-row",
       pickerButton(f.storyScene ? `in ${f.storyScene}` : null, "in any story scene", (a) => pick(a, {
@@ -506,7 +519,7 @@ export function miniGames(root, ctx) {
     m.followUps.length > 1 ? h("p.hint", "The story scene's own entry wins; “any story scene” is the fallback.") : null);
 
   root.append(
-    h("div.section-head", h("p.hint", "A conversation starts one with its start signal. The game itself is made in Unity."),
-      h("button.btn.small-btn", { type: "button", onclick: () => addGame().catch(fail) }, "＋ Mini game")),
+    h("div.section-head", h("p.hint", "A conversation starts one with its start signal. Unity makes a script for its location with a place for the game; until it is written, the story skips it."),
+      h("button.btn.small-btn", { type: "button", onclick: (e) => addGame(e.currentTarget).catch(fail) }, "＋ Mini game")),
     h("div.grid", p.miniGames.map(card)));
 }

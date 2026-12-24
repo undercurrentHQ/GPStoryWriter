@@ -11,7 +11,7 @@ import { ownActionNames, lookOfMarker, hasAction } from "../looks.js";
 import { PLAYER, markersOf, emotesOf, knowsWalkers, stagesOfConversation } from "../markers.js";
 import { conversationStarts, walkPlaces } from "../places.js";
 import { mediaUrl, cutInPath } from "../media.js";
-import { openRoom } from "./world.js";
+import { openRoom, askGameRoom } from "./world.js";
 import { reveal as revealOnPage } from "../jump.js";
 import { validId } from "./content.js";
 import { h, hue, branchHue, toast, fail, modal } from "../dom.js";
@@ -995,7 +995,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
           ...spriteArgs(s).map((name) => ({ icon: "👁", label: `Preview ${name}`, run: () => showCutIn(ctx, name) })),
           ...soundArgs(s).map((name) => ({ icon: "▶", label: `Play ${name}`, run: () => playSound(ctx, name).catch(fail) })),
           gameOf(s.name) ? { icon: "🎮", label: `Open mini game ${gameOf(s.name).id}`, hint: "Its settings: where it's played, what comes afterwards", run: () => openMiniGame(gameOf(s.name).id) } : null,
-          !translating && canBeGame(s) ? { icon: "🎮", label: "Make a mini game started by it…", hint: "A new mini game with this as its start signal; its game code is added in Unity", run: () => makeMiniGame(s.name).catch(fail) } : null,
+          !translating && canBeGame(s) ? { icon: "🎮", label: "Make a mini game started by it…", hint: "A new mini game with this as its start signal; you choose where it is played", run: () => makeMiniGame(s.name, anchor).catch(fail) } : null,
           translating ? null : { icon: "✎", label: "Change…", run: async () => {
             const changed = await chooseSignal(anchor, s);
             if (changed) edit(() => setSignals(holder, signals.map((x, j) => (j === k ? changed : x))));
@@ -1096,18 +1096,20 @@ export function conversationView(root, ctx, fileName, startLine = null) {
   const canBeGame = (s) => !gameOf(s.name) && /start/i.test(s.name) && /game/i.test(s.name) && !s.args.length &&
     (!s.spec || s.spec.source === "StoryWriter");
 
-  async function makeMiniGame(signal) {
+  async function makeMiniGame(signal, anchor) {
     const p = data.project;
     const guess = signal.replace(/start/i, "").replace(/game/i, "").replace(/^_+|_+$/g, "") || signal;
-    const id = await ask({ title: "New mini game", label: `Id (letters and digits). ${signal} starts it; its game code is added in Unity.`, value: guess,
+    const id = await ask({ title: "New mini game", label: `Id (letters and digits). ${signal} starts it. Next: the location it is played in.`, value: guess,
       validate: validId(p.miniGames.map((m) => m.id), "a mini game") });
     if (!id) return;
-    p.miniGames.push({ id, startSignal: signal, playerControl: "FreeMove", followUps: [], code: true });
+    const playedAt = await askGameRoom(anchor, p);
+    if (!playedAt) return;
+    p.miniGames.push({ id, startSignal: signal, playerControl: "FreeMove", playedAt, followUps: [], code: true });
     const declared = p.signals.find((x) => x.name === signal);
     if (declared) { declared.source = "MiniGame"; declared.description = `Start mini game ${id}.`; }
     else p.signals.push({ name: signal, description: `Start mini game ${id}.`, source: "MiniGame" });
     session.projectChanged();
-    toast(`Mini game ${id} made: set where it's played and what comes afterwards on its page.`);
+    toast(`Mini game ${id} made: set what comes afterwards on its page.`);
     render();
   }
 
