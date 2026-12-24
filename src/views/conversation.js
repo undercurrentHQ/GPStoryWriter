@@ -317,7 +317,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
   };
 
   // Buttons to the conversations this one leads to: Next_ (and other signals naming a conversation) and the next
-  // story scene's first conversation after NextStoryScene.
+  // story scene's first conversation after NextStoryScene, or the named one's after GoStoryScene_.
   function followsPanel() {
     const follows = whatFollows(data, conv);
     if (!follows.length) return null;
@@ -327,8 +327,10 @@ export function conversationView(root, ctx, fileName, startLine = null) {
       if (f.kind === "miniGame") return h("a.btn.small-btn", { href: convHref(f.name), title: `After the mini game ${f.game}${f.storyScene ? ` in ${f.storyScene}` : ""} (its Afterwards settings)` },
         `🎮 ${f.game} → ${f.name}${f.storyScene ? ` (in ${f.storyScene})` : ""}`);
       if (f.kind === "opening") return h("a.btn.small-btn", { href: convHref(f.name), title: `This is the preface of ${f.scene}: then the story scene starts with its opening conversation` }, `→ ${f.name} (opening of ${f.scene})`);
+      if (f.kind === "goScene" && !f.known) return h("span.btn.small-btn.disabled", { title: `GoStoryScene_${f.scene}: there is no such story scene` }, `⏭ ${f.scene} (not found)`);
       if (!f.scene) return h("span.btn.small-btn.disabled", { title: f.from ? `${f.from} is the last story scene` : "Not linked to a story scene: set it as a story scene's preface or opening, or chain to it" }, f.from ? "⏭ The end of the story" : "⏭ Next story scene (unknown)");
       if (!f.first) return h("span.btn.small-btn.disabled", { title: `${f.scene} has no preface or opening conversation` }, `⏭ ${f.scene}`);
+      if (f.kind === "goScene") return h("a.btn.small-btn", { href: convHref(f.first), title: `GoStoryScene_${f.scene}: that story scene starts with ${f.first}` }, `⏭ ${f.scene} (${f.first})`);
       return h("a.btn.small-btn", { href: convHref(f.first), title: `NextStoryScene: ${f.from} → ${f.scene}, which starts with ${f.first}` },
         `⏭ ${scenes > 1 ? `after ${f.from}: ` : ""}${f.scene} (${f.first})`);
     }));

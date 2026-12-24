@@ -39,7 +39,7 @@ function leadsTo(data, name) {
   const out = { next: [], games: [], nextScene: false };
   if (!conv) return out;
   for (const s of signalsIn(conv.body, data.signals)) {
-    if (s.name === "NextStoryScene") out.nextScene = true;
+    if (s.name === "NextStoryScene" || s.name === "GoStoryScene") out.nextScene = true;
     for (const n of conversationArgs(s, data)) if (!out.next.some((x) => x.name === n)) out.next.push({ name: n, signal: s.name });
     const game = p.miniGames.find((g) => g.startSignal === s.name);
     if (game && !out.games.includes(game)) out.games.push(game);

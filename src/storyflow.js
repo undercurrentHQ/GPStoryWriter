@@ -88,9 +88,21 @@ export function storyScenesOf(data) {
   return map;
 }
 
+// The story scene after this one (its other branches, of the same branch group, are skipped), or undefined at the end.
+export function sceneAfter(project, id) {
+  const list = project.storyScenes;
+  const i = list.findIndex((s) => s.id === id);
+  return list.slice(i + 1).find((s) => !list[i]?.branchGroup || s.branchGroup !== list[i].branchGroup);
+}
+// The first conversation of a story scene: its preface, else its opening (null: neither).
+const firstOf = (data, scene) => [scene?.preface, scene?.opening].find((n) => n && data.byName.has(n)) ?? null;
+// The story scene a GoStoryScene_ signal names, or null for another signal.
+export const goesToScene = (s) => (s.name === "GoStoryScene" ? s.args.join("_") || null : null);
+
 // What follows a conversation: [{ kind: "conversation", name }] for each conversation a signal starts,
 // { kind: "opening", name, scene } after a story scene's preface (the scene starts: its opening conversation),
-// { kind: "miniGame", name, game, storyScene } for each follow-up of a mini game a signal starts, and
+// { kind: "miniGame", name, game, storyScene } for each follow-up of a mini game a signal starts,
+// { kind: "goScene", scene, first } for each GoStoryScene_ signal, and
 // { kind: "scene", scene, first } for NextStoryScene (scene: the next story scene; first: its first conversation).
 export function whatFollows(data, conv) {
   const out = [];
@@ -103,6 +115,11 @@ export function whatFollows(data, conv) {
   let nextScene = false;
   for (const s of signalsIn(conv.body, data.signals)) {
     if (s.name === "NextStoryScene") nextScene = true;
+    const to = goesToScene(s);
+    if (to && !out.some((f) => f.kind === "goScene" && f.scene === to)) {
+      const scene = data.project.storyScenes.find((x) => x.id === to);
+      out.push({ kind: "goScene", scene: to, known: !!scene, first: firstOf(data, scene) });
+    }
     const game = (data.project.miniGames ?? []).find((g) => g.startSignal === s.name);
     for (const f of game?.followUps ?? []) {
       if (!f.conversation || !data.byName.has(f.conversation) || seen.has(f.conversation)) continue;
@@ -124,9 +141,8 @@ export function whatFollows(data, conv) {
     }
     const order = (id) => p.storyScenes.findIndex((s) => s.id === id);
     for (const id of scenes.sort((a, b) => order(a) - order(b))) {
-      const i = p.storyScenes.findIndex((s) => s.id === id);
-      const next = p.storyScenes[i + 1];
-      out.push({ kind: "scene", from: id, scene: next?.id ?? null, first: next ? [next.preface, next.opening].find((n) => n && data.byName.has(n)) ?? null : null });
+      const next = sceneAfter(p, id);
+      out.push({ kind: "scene", from: id, scene: next?.id ?? null, first: firstOf(data, next) });
     }
     if (!scenes.length) out.push({ kind: "scene", from: null, scene: null, first: null });
   }

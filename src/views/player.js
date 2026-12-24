@@ -12,7 +12,7 @@ import { mediaUrl, soundPath, cutInPath } from "../media.js";
 import { layersOf, portraitPreview } from "./media-ui.js";
 import { describeCondition, parsePicture, PICTURE_FADE } from "../markup.js";
 import { isTopdown } from "../project.js";
-import { stageStarts } from "../storyflow.js";
+import { stageStarts, sceneAfter } from "../storyflow.js";
 import { stagesOfConversation, pickUpOf } from "../markers.js";
 import { stageView } from "./stage-view.js";
 
@@ -484,6 +484,9 @@ function openPlayer(ctx, opts) {
         pending.freeMove = true;
         const mission = name === "Mission" ? strings[`mission${args.join("")}`.toLowerCase()] : null;
         log(name === "Mission" ? `Mission ${args[0] ?? ""}${mission ? `: ${mission[loc] || mission[src] || ""}` : ""}${topdown ? "" : ", free move"}` : "Free move after this conversation", ".dim");
+      } else if (name === "GoStoryScene" && args[0]) {
+        pending.goScene = args.join("_");
+        log(`Story scene ${pending.goScene} after this conversation`, ".signal");
       } else if (name === "NextStoryScene") {
         pending.nextScene = true;
         log("Next story scene after this conversation", ".signal");
@@ -712,6 +715,10 @@ function openPlayer(ctx, opts) {
         const follow = await miniGame(asked.miniGame, run);
         if (follow) { asked = follow; continue; }
       }
+      if (asked.goScene) {
+        if (p.storyScenes.some((s) => s.id === asked.goScene)) return startScene(asked.goScene);
+        log(`No story scene ${asked.goScene}`, ".bad");
+      }
       if (asked.nextScene) return nextScene(run);
       if (asked.moved) {
         const rule = firstRule(locationOf(world.location)?.arrivalRules);
@@ -878,8 +885,7 @@ function openPlayer(ctx, opts) {
   }
 
   async function nextScene(run) {
-    const i = p.storyScenes.findIndex((s) => s.id === world.scene);
-    const next = p.storyScenes[i + 1];
+    const next = sceneAfter(p, world.scene);
     if (!next) {
       idle = false;
       await endBanner([h("p", "The end of the story so far."), h("button.btn", { type: "button", "data-v": "again" }, "Play again")], run);
