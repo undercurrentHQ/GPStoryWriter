@@ -246,6 +246,8 @@ export function refreshIndex(data) {
   data.signals = new Map(project.signals.map((s) => [s.name, s]));
   // GP's own signals added since the game's list was made (a Unity export brings only what GP had then)
   const gpSources = new Set(project.signals.map((s) => s.source).filter((s) => GP_SOURCES.includes(s)));
+  // every genre has the screen signals; an export from before they had their own catalog calls them LevelManagerCommands
+  if (gpSources.size) gpSources.add("ScreenSignalCommands");
   for (const s of isTopdown(project) ? GP_TOPDOWN_SIGNALS : GP_SIGNALS) if (gpSources.has(s.source) && !data.signals.has(s.name)) data.signals.set(s.name, s);
   // and its own stage directions with the kinds of argument they have now: an older export calls them all Text
   if (isTopdown(project)) {
