@@ -36,6 +36,7 @@ export const PORTRAIT_MODES = [
   ["SideOneRight", "One portrait on the right"],
   ["SideTwoLeft", "Two portraits; a new speaker replaces the right one"],
   ["SideTwoRight", "Two portraits; a new speaker replaces the left one"],
+  ["HeadIconLeft", "A small head icon beside the dialogue box"],
 ];
 
 const COLOR_KEYS = { 1: "c1", 2: "c2", 3: "c3", 0: null };

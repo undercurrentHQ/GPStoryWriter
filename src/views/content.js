@@ -230,10 +230,8 @@ function overview(root, ctx) {
     })),
     h("div.row-actions", h("button.btn", { type: "button", onclick: (e) => addLanguage(ctx, e.currentTarget).catch(fail) }, "＋ Language")),
     h("p.hint", "Pick a conversation on the left to write in it, or make one with ＋ New."),
-    writingCard(ctx),
-    unityCard(ctx),
-    ...speakerLabels(ctx),
-    mediaImport(ctx),
+    // cards that have nothing to show are null, which append would print as text
+    ...[writingCard(ctx), unityCard(ctx), ...speakerLabels(ctx), mediaImport(ctx)].filter(Boolean),
   );
 }
 
