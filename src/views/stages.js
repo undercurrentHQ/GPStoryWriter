@@ -90,8 +90,19 @@ function stageEditor(ctx, s, { change, select }) {
     change();
   };
 
+  // what is picked on the map is shown right by it, not somewhere down the page
+  const picked = objects.find((o) => o.id === selected.object) ?? null;
+  const unwritten = missing.find((q) => q.id === selected.object) ?? null;
+  const add = (q) => { objects.push(newObject(q.id, q.kind)); ctx.session.projectChanged(); select(s.id, q.id); };
+  const close = () => select(s.id, null);
+
   return h("div",
-    stageMap(ctx, s, places, (id) => select(s.id, id)),
+    h("div.stage-top-room", h(`div.stage-top${picked || unwritten ? ".picked" : ""}${beside(mapOf(ctx.data, s.id)) ? ".beside" : ""}`,
+      stageMap(ctx, s, places, (id) => select(s.id, id === selected.object ? null : id)),
+      picked ? objectCard(ctx, s, picked, places, { change, close }) : null,
+      unwritten ? h("div.card.stage-object.on", h("div.card-head", h("h3", unwritten.id), h("span.spacer"), closeButton(close)),
+        h("p.hint", "In Unity, not written for yet. Unity keeps what it has until you add it here."),
+        h("button.btn", { type: "button", onclick: () => add(unwritten) }, `＋ Write for ${unwritten.id}`)) : null)),
     h("section.card",
       h("div.card-head", h("h2", s.id), index === 0 ? h("span.chip", "a new game starts here") : null, h("span.spacer"),
         h("button.btn.small-btn", { type: "button", title: "Play from this stage, with the flags and items of the last play", onclick: () => playStage(ctx, { stage: s.id }) }, "▶ Play from here"),
@@ -114,12 +125,15 @@ function stageEditor(ctx, s, { change, select }) {
     h("div.section-head", h("h2", "On the map"), h("span.spacer"), h("button.btn.small-btn", { type: "button", onclick: (e) => addObject(e.currentTarget).catch(fail) }, "＋ Add")),
     Object.entries(KINDS).map(([kind, k]) => {
       const own = objects.filter((o) => (o.kind ?? "Object") === kind);
-      return own.length ? h("section", h("h3", `${k.icon} ${k.label}`), h("div.grid.stage-objects", own.map((o) => objectCard(ctx, s, o, places, { change, select })))) : null;
+      const below = own.filter((o) => o !== picked);
+      return below.length ? h("section", h("h3", `${k.icon} ${k.label}`), h("div.grid.stage-objects", below.map((o) => objectCard(ctx, s, o, places, { change, select })))) : null;
     }),
     missing.length ? h("section.card", h("h3", "In Unity, not written for yet"), h("p.hint", "Unity keeps what these have until you add them here."),
-      h("div.stage-missing", missing.map((q) => h("button.chip.add", { type: "button", onclick: () => { objects.push(newObject(q.id, q.kind)); ctx.session.projectChanged(); select(s.id, q.id); } }, `＋ ${KINDS[q.kind].icon} ${q.id}`)))) : null);
+      h("div.stage-missing", missing.map((q) => h("button.chip.add", { type: "button", onclick: () => add(q) }, `＋ ${KINDS[q.kind].icon} ${q.id}`)))) : null);
 }
 
+const beside = (map) => !!map && map.w / map.h < 1.5;     // a wide map leaves no room next to it
+const closeButton = (close) => h("button.mini", { type: "button", title: "Close", "aria-label": "Close", onclick: close }, "✕");
 const newObject = (id, kind) => (kind === "Door" ? { id, kind } : { id, kind, rules: [] });
 
 // ---- The map: dots where Unity has things -------------------------------------------------------------
@@ -139,25 +153,56 @@ function stageMap(ctx, s, places, onPick) {
   const at = (q) => (map ? { left: `${inside(((q.x - map.x) / map.w) * 100)}%`, top: `${inside((1 - (q.y - map.y) / map.h) * 100)}%` }
     : { left: `${6 + ((q.x - minX) / w) * 88}%`, top: `${10 + ((maxY - q.y) / ht) * 78}%` });
   const box = (q, t) => ({ left: `${((q.x + t.x - map.x) / map.w) * 100}%`, bottom: `${((q.y + t.y - map.y) / map.h) * 100}%`, width: `${(t.w / map.w) * 100}%`, height: `${(t.h / map.h) * 100}%` });
-  const drawn = h(`div.stage-map${map ? ".pictured" : ""}`, { style: map ? { aspectRatio: String(ratio), width: `min(100%, calc(62vh * ${ratio}))` } : { aspectRatio: String(ratio) }, role: "group", "aria-label": `Map of ${s.id}` },
+  const drawn = h(`div.stage-map${map ? ".pictured" : ""}`, { style: map ? { aspectRatio: String(ratio), "--ratio": String(ratio) } : { aspectRatio: String(ratio) }, role: "group", "aria-label": `Map of ${s.id}` },
     map ? [h("img.stage-picture", { src: map.image, alt: "" }), places.map((q) => map.things?.[q.id] && h("img.stage-thing", { src: map.things[q.id].image, alt: "", style: box(q, map.things[q.id]) }))] : null,
     places.map((q) => {
       const o = (s.objects ?? []).find((x) => x.id === q.id);
-      const style = at(q);
+      // a thing's name goes under its own picture, not over it
+      const style = at(map?.things?.[q.id] ? { x: q.x, y: q.y + Math.min(0, map.things[q.id].y) } : q);
       const kind = KINDS[q.kind];
       if (!kind) return h(`span.stage-dot.point${goesTo.has(q.id) ? ".goes" : ""}`, { style, title: q.kind === "StartPoint" ? `Start point ${q.id}: the player arrives here, facing ${(q.facing ?? "down").toLowerCase()}` : `Spot ${q.id}: used by the stage's code` }, PLACE_ICONS[q.kind] ?? "·", h("span.stage-dot-name", q.id));
       const says = (o && (o.rules?.length || o.default || o.locked || o.to || o.toDoor)) || pickUpOf(o, q);
       return h(`button.stage-dot${goesTo.has(q.id) ? ".goes" : ""}${selected.object === q.id ? ".on" : ""}${says ? "" : ".silent"}`, { type: "button", style, title: `${kind.one} ${q.id}${q.name ? ` (${q.name})` : ""}`, onclick: () => onPick(q.id) },
         kind.icon, h("span.stage-dot-name", q.id));
     }));
+  if (map) spreadNames(drawn);
   return waiting ? [h("p.hint", "The map's picture comes from Unity: switch to the Unity editor for a moment, then back here."), drawn] : drawn;
+}
+
+// The names stand below their things, moved apart where they would cover each other (a line shows whose it is).
+function spreadNames(el) {
+  const spread = () => {
+    const w = el.clientWidth, ht = el.clientHeight;
+    if (!w) return;
+    const dots = [...el.querySelectorAll("button.stage-dot")].map((b) => ({ b, x: b.offsetLeft, y: b.offsetTop, w: b.offsetWidth, h: b.offsetHeight }));
+    const placed = [];
+    for (const d of dots.sort((a, b) => a.y - b.y)) {
+      const inside = (v, size, room) => Math.min(Math.max(v, size), room - size);
+      let best = null;
+      for (let row = -4; row <= 5; row++) for (const col of [0, -0.6, 0.6, -1.1, 1.1]) {
+        const x = inside(d.x + col * d.w, d.w / 2 + 2, w), y = Math.min(Math.max(d.y + 3 + row * (d.h + 2), 2), ht - d.h - 2);
+        if (placed.some((q) => Math.abs(q.x - x) < (q.w + d.w) / 2 + 1 && y < q.y + q.h + 1 && q.y < y + d.h + 1)) continue;
+        const far = Math.hypot(x - d.x, y - d.y - 3);
+        if (!best || far < best.far) best = { x, y, far };
+      }
+      best ??= { x: d.x, y: d.y + 3, far: 0 };
+      placed.push({ x: best.x, y: best.y, w: d.w, h: d.h });
+      const dx = best.x - d.x, dy = best.y - d.y;
+      d.b.style.translate = `${dx}px ${dy}px`;
+      const to = dy < -d.h / 2 ? d.h : 0;     // from the near edge of the name
+      d.b.style.setProperty("--line", best.far > 12 ? `${Math.max(0, Math.hypot(dx, dy + to) - 1)}px` : "0px");
+      d.b.style.setProperty("--turn", `${Math.atan2(-(dy + to), -dx)}rad`);
+      d.b.style.setProperty("--from", `${to}px`);
+    }
+  };
+  new ResizeObserver((_, o) => (el.isConnected ? spread() : o.disconnect())).observe(el);
 }
 
 // ---- One thing on the map -----------------------------------------------------------------------------
 
 const always = (when) => !when?.requirements?.length;
 
-function objectCard(ctx, s, o, places, { change }) {
+function objectCard(ctx, s, o, places, { change, close = null }) {
   const p = ctx.data.project;
   const kind = o.kind ?? "Object";
   const place = places.find((q) => q.id === o.id);
@@ -179,7 +224,7 @@ function objectCard(ctx, s, o, places, { change }) {
     h("div.card-head", h("h3", o.id), place?.name ? h("span.dim", place.name) : null, h("span.spacer"),
       h("button.mini", { type: "button", title: "More", "aria-label": `${o.id} menu`, onclick: (e) => menu(e.currentTarget, [
         { icon: "✕", label: place ? "Stop writing for it here" : "Remove", hint: place ? "Unity keeps what it has now" : undefined, danger: true, run: () => { s.objects.splice(s.objects.indexOf(o), 1); change(); } },
-      ]).catch(fail) }, "⋯")),
+      ]).catch(fail) }, "⋯"), close ? closeButton(close) : null),
     place || !places.length ? null : h("p.warn.small", "Not on the map yet: place it in Unity with a Stage Marker of this Id."),
     h("dl.facts.edit",
       isDoor ? [
@@ -196,7 +241,7 @@ function objectCard(ctx, s, o, places, { change }) {
       h("div.side-head", kind === "Area" ? "When the player walks in" : "When used"),
       ruleList(ctx, (o.rules ??= []), () => ctx.session.projectChanged()),
       h("p.stage-default", h("span.dim", "otherwise "), conversation("default", "nothing", "When no rule applies"))]);
-  if (selected.object === o.id && selected.scrolled !== o.id) {
+  if (close && selected.scrolled !== o.id) {
     selected.scrolled = o.id;
     requestAnimationFrame(() => card.scrollIntoView({ block: "nearest", behavior: "smooth" }));
   }

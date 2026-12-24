@@ -36,7 +36,11 @@ Unity's pictures of the maps (`src/maps.js`, unity-maps.json) are shown on the S
 places by story: `pickUpOf` / `positionsOf` in markers.js (absent in project.json: Unity's own, from the report).
 Characters' looks on the map (`src/looks.js`, `views/look-ui.js`): pictures for a shared animation set ("Person": Idle, Walk), from a
 sheet, named files or single pictures, with a moving preview; hand-made ones come in from unity-looks.json (loaded by maps.js).
-Planned next: walking around on a stage picture, then own actions with a cutscene command.
+"Try walking…" there (`views/try-walking.js`) puts the character on a stage of the game with the player's own stage view.
+Planned next: own actions with a cutscene command.
+On a stage people walk as in the game: `src/ground.js` has the walls and the way around them (GP's StagePathfinder rules), Unity
+sends the walls, trigger zones, footprint, reach and speed (FORMAT.md), and stage-view.js draws everyone every frame with their
+look (`personOf`, `playerLook`). Names of usable things are in their own layer over all pictures; new things on the map go under it.
 Playing (`playStage` in views/player.js, the map in views/stage-view.js): things, doors, areas, pick-ups, arrival rules and stage
 directions; areas trigger when clicked, not when walked through. Story map for stages: views/stage-map.js.
 

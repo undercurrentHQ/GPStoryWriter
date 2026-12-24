@@ -3,9 +3,10 @@ import { h, toast, fail, modal } from "../dom.js";
 import { menu, pick, ask, confirm } from "../pickers.js";
 import { mediaUrl } from "../media.js";
 import {
-  DIRECTIONS, ARROWS, FRAMES, ROW_ORDERS, ownSets, setOf, setsOf, slotKey, parseSlot, slotsOf, pathAt, setPath, hasPictures, missingOf, shownAt,
+  DIRECTIONS, ARROWS, FRAMES, ROW_ORDERS, ownSets, setOf, setsOf, slotKey, parseSlot, slotsOf, pathAt, setPath, hasPictures, missingOf, imagesOf,
   loadImage, imageOfFile, cut, cellsIn, isEmptyCell, fillSlots, mirrored, frameSize, readName, readFiles, byRows, inOrder, looksToBringIn, bringIn,
 } from "../looks.js";
+import { tryWalking } from "./try-walking.js";
 
 const ID = /^[A-Za-z][A-Za-z0-9]*$/;
 
@@ -51,25 +52,11 @@ function player(state, set, imageAt, cls = "") {
   return canvas;
 }
 
-// The images of a look, loaded as they are asked for.
-function imagesOf(ctx, look, set) {
-  const images = new Map();
-  return (action, dir, i) => {
-    const path = shownAt(look(), set(), action, dir, i);
-    if (!path) return null;
-    if (!images.has(path)) {
-      images.set(path, null);
-      mediaUrl(ctx.data, path).then((url) => url && loadImage(url)).then((img) => images.set(path, img ?? null)).catch(() => {});
-    }
-    return images.get(path);
-  };
-}
-
 // The character walking on the spot, for its card.
 export function lookThumb(ctx, c) {
   const set = setOf(ctx.data.project, c.topdown);
   const state = { action: set.actions.find((a) => a.frames > 1)?.id, dir: "Down", zoom: 1.6 };
-  return h("span.look-thumb", player(state, set, imagesOf(ctx, () => c.topdown, () => set)));
+  return h("span.look-thumb", player(state, set, imagesOf(ctx.data, () => c.topdown, () => set)));
 }
 
 // ---- The look ---------------------------------------------------------------------------------------------
@@ -82,7 +69,7 @@ export function lookDialog(ctx, c, changed) {
   let look = c.topdown ?? { set: setsOf(project)[0].id, frames: {} };
   const set = () => setOf(project, look);
   const body = h("div.look-editor");
-  const images = imagesOf(ctx, () => look, set);
+  const images = imagesOf(data, () => look, set);
   let busy = false;
 
   const save = () => {
@@ -217,7 +204,8 @@ export function lookDialog(ctx, c, changed) {
             h("button.btn", { type: "button", disabled: !hasPictures(look), onclick: (e) => menu(e.currentTarget, [
               { icon: "→", label: "Right = Left mirrored", run: () => mirror("Left", "Right") },
               { icon: "←", label: "Left = Right mirrored", run: () => mirror("Right", "Left") },
-            ]).catch(fail) }, "Mirror…")),
+            ]).catch(fail) }, "Mirror…"),
+            h("button.btn", { type: "button", disabled: !hasPictures(look), title: "Walk around on one of the game's stages", onclick: () => tryWalking(ctx, c.id, look).catch(fail) }, "▶ Try walking…")),
           h("p.hint", "Or drop files here: one sheet, or all the separate files together (named like walk_left_2.png)."),
           s.actions.map((a) => h("div.look-action",
             h("h3", a.id),

@@ -13,7 +13,7 @@ import { layersOf, portraitPreview } from "./media-ui.js";
 import { describeCondition } from "../markup.js";
 import { isTopdown } from "../project.js";
 import { stageStarts } from "../storyflow.js";
-import { stagesOfConversation, pickUpOf, placesOf, PLAYER } from "../markers.js";
+import { stagesOfConversation, pickUpOf } from "../markers.js";
 import { stageView } from "./stage-view.js";
 
 const CANVAS = { w: 512, h: 288 };
@@ -129,8 +129,7 @@ function openPlayer(ctx, opts) {
   const bg = h("img.pl-bg", { alt: "" });
   const map = topdown ? stageView(ctx, {
     later, whenMet, taken: (s, id) => world.picked.has(`${s}/${id}`),
-    use: (o, place) => useThing(o, place).catch(fail),
-    walkTo: (x, y) => { map.walk(PLAYER, x, y); },
+    use: (o, place) => useThing(o, place).catch(fail), tell: whatItDoes,
   }) : null;
   const room = h("div.pl-room");
   const arrows = h("div.pl-arrows");
@@ -158,16 +157,18 @@ function openPlayer(ctx, opts) {
     h("div.pl-head", title, h("span.grow"),
       sceneSel ? h("label.pl-field", "Story scene ", sceneSel) : null,
       topdown ? h("label.pl-field", h("input", { type: "checkbox", onchange: (e) => map.setWhole(e.target.checked) }), " Whole map") : null,
+      topdown && story ? h("label.pl-field", { title: "The names of the things to use, on the map" }, h("input", { type: "checkbox", checked: true, onchange: (e) => map.setNamed(e.target.checked) }), " Names") : null,
       h("label.pl-field", topdown ? "Stage " : "Room ", roomSel), h("label.pl-field", "Language ", localeSel),
       h("button.btn.small-btn", { type: "button", title: story ? "Clear the state and start again" : "Play again", onclick: () => restart(true) }, "↺ Restart"),
       h("button.btn.small-btn", { type: "button", onclick: () => close() }, "✕ Close")),
     h("div.pl-body", h("div.pl-left", stage, h("p.hint.small", story && topdown
-      ? "Click, Space or Enter: next line. Between conversations, click things to use them and the ground to walk there (Tab and Enter work too). Esc: close."
+      ? "Click, Space or Enter: next line. Between conversations, walk with the arrow keys or WASD and use what is in front of you with Enter, Space or E, or click things and the ground. Esc: close."
       : story ? "Click, Space or Enter: next line. In free move, click things in the room and the arrows at the edges. Esc: close."
       : "Click, Space or Enter: next line. Esc: close.")),
       h("div.pl-side", h("h3", "State"), statePanel, h("h3", "What happened"), logEl)));
   document.body.append(dlg);
   dlg.showModal();
+  if (topdown) { stage.tabIndex = -1; stage.focus(); }
   dlg.addEventListener("cancel", (e) => { e.preventDefault(); close(); });
   dlg.addEventListener("close", () => close());
 
@@ -426,7 +427,10 @@ function openPlayer(ctx, opts) {
   let advance = null;
   const press = () => { const a = advance; advance = null; a?.(); };
   stage.addEventListener("click", (e) => { if (!e.target.closest(".pl-choices, .pl-banner, .pl-hotspot, .pl-arrow, .pl-thing")) press(); });
+  dlg.addEventListener("keyup", (e) => map?.key(e));
   dlg.addEventListener("keydown", (e) => {
+    const own = e.target.closest("select, .pl-head, .pl-side, .pl-banner") || (e.target.closest("button") && !e.code.startsWith("Arrow") && !/^Key[WASD]$/.test(e.code));
+    if (story && idle && !own && map?.key(e)) { e.preventDefault(); return; }
     if ((e.key === " " || e.key === "Enter") && !e.target.closest("select, input, button")) { e.preventDefault(); press(); }
   });
   const waitPress = () => new Promise((ok) => (advance = ok));
@@ -700,6 +704,17 @@ function openPlayer(ctx, opts) {
     } catch (e) { if (e !== "stop") throw e; }
   }
 
+  // For its name on the map: what using it now does.
+  function whatItDoes(o, place) {
+    const pickUp = pickUpOf(o, place);
+    if (place.kind === "Door") {
+      if (whenMet(o?.when) && (o?.to || o?.toDoor)) return o.to ? `→ ${o.to}` : `→ door ${o.toDoor}`;
+      return `closed${o?.locked ? ` · ${o.locked}` : ""}`;
+    }
+    const says = firstRule(o?.rules)?.conversation ?? o?.default;
+    return [pickUp ? `gives ${nameOf(pickUp.item)}` : "", says ?? (pickUp ? "" : "nothing now")].filter(Boolean).join(" · ");
+  }
+
   async function useThing(o, place) {
     const run = runId;
     idle = false;
@@ -707,10 +722,7 @@ function openPlayer(ctx, opts) {
     const s = locationOf(world.location);
     const door = place.kind === "Door";
     try {
-      const target = map.at(place.id), you = map.at(PLAYER);
-      // stands beside a thing, on a door or an area
-      const x = target.x + (place.kind === "Object" ? (you.x < target.x ? -1.4 : 1.4) : 0);
-      await later(map.walk(PLAYER, x, target.y) * 1000);
+      await later(map.approach(place.id) * 1000);
       alive(run);
       const pickUp = pickUpOf(o, place);
       log(`${door ? "Door" : place.kind === "Area" ? "Walks into" : "Uses"} ${place.id}`, ".dim");
@@ -722,9 +734,8 @@ function openPlayer(ctx, opts) {
       const open = !o?.when || whenMet(o.when);
       if (door) {
         if (open && o.toDoor) {
-          const there = placesOf(data, s).find((q) => q.id === o.toDoor);
           await black(true, run, 0.25);
-          if (there) map.movePlayer(there.x, there.y);
+          map.arriveAt(o.toDoor);
           await black(false, run, 0.25);
           return freeMoveOrStuck(run);
         }

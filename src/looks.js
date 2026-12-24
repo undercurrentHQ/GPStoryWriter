@@ -69,6 +69,21 @@ export async function imageOfFile(file) {
   try { return await loadImage(url); } finally { URL.revokeObjectURL(url); }
 }
 
+// The images of a look, loaded as they are asked for: imageAt(action, dir, i) → image, or null (yet). look and set are read
+// on every call. A picture is a media path, or its data itself (Unity's looks, below).
+export function imagesOf(data, look, set) {
+  const images = new Map();
+  return (action, dir, i) => {
+    const path = shownAt(look(), set(), action, dir, i);
+    if (!path) return null;
+    if (!images.has(path)) {
+      images.set(path, null);
+      (path.startsWith("data:") ? Promise.resolve(path) : mediaUrl(data, path)).then((url) => url && loadImage(url)).then((img) => images.set(path, img ?? null)).catch(() => {});
+    }
+    return images.get(path);
+  };
+}
+
 const canvasOf = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h });
 
 export function cut(img, x, y, w, h, mirrored = false) {
@@ -236,3 +251,56 @@ export async function bringIn(data, c, found) {
   ownSets(data.project);
   c.topdown = look;
 }
+
+// ---- On a stage ---------------------------------------------------------------------------------------------
+
+const UNIT = 1 / 16;   // a pixel of GP's own people, in the stage's units
+
+const lowest = (img) => {
+  const w = img.naturalWidth, ht = img.naturalHeight;
+  const d = cut(img, 0, 0, w, ht).getContext("2d").getImageData(0, 0, w, ht).data;
+  for (let y = ht - 1; y >= 0; y--) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3]) return ht - 1 - y;
+  return 0;
+};
+
+// One of Unity's looks (unity-looks.json) as a character's.
+const asLook = (u) => ({ set: u.set, frames: Object.fromEntries(Object.entries(u.frames).map(([a, dirs]) => [a, Object.fromEntries(Object.entries(dirs).map(([d, row]) => [d, row.map((n) => u.pictures[n] ?? null)]))])) });
+
+// The look behind one of Unity's sprite libraries: the tool's own when a character has it, else Unity's; null: neither.
+export function lookOfLibrary(data, library) {
+  if (!library) return null;
+  const c = data.project.characters.find((x) => hasPictures(x.topdown) && (x.topdown.library === library || library.endsWith(`/topdown/${x.id}/${x.id}SpriteLibrary.spriteLib`)));
+  if (c) return c.topdown;
+  const u = data.unityLooks?.looks?.find((x) => x.library === library);
+  return u ? asLook(u) : null;
+}
+
+// Someone to draw on a stage: { imageAt, set, box() } where box is the place of their picture from their position (null
+// until it is loaded). standing: Unity's { library, x, y, w, h }. Pictures of any size stand on the same ground, as
+// Unity's import has it (CharacterLooks.PutFeetOnTheGround).
+export function personOf(data, look, standing, foot) {
+  if (!look) return null;
+  const set = setOf(data.project, look);
+  const imageAt = imagesOf(data, () => look, () => set);
+  const still = set.actions.find((a) => a.frames === 1)?.id ?? set.actions[0].id;
+  const own = data.unityLooks?.looks?.find((x) => x.library === standing?.library);
+  const theirs = own ? asLook(own) : null;
+  const model = own ? imagesOf(data, () => theirs, () => set) : null;
+  let box = null;
+  return { set, imageAt, still, moving: set.actions.find((a) => a.id === "Walk")?.id ?? set.actions.find((a) => a.frames > 1)?.id ?? still, box() {
+    if (box) return box;
+    const img = imageAt(still, "Down", 0), as = model ? model(still, "Down", 0) : img;
+    if (!img || !as) return null;
+    const isKnown = standing?.h > 0 && (own || standing.library);
+    const unit = isKnown ? standing.h / as.naturalHeight : UNIT;
+    const ground = isKnown ? standing.y + lowest(as) * unit : foot[1];
+    const w = img.naturalWidth * unit;
+    return (box = { x: (isKnown ? standing.x + standing.w / 2 : 0) - w / 2, y: ground - lowest(img) * unit, w, h: img.naturalHeight * unit });
+  } };
+}
+
+// Who the player is: the look Unity's Player prefab has. null: not known.
+export const playerLook = (data) => lookOfLibrary(data, data.unityLooks?.player?.library) ?? (() => {
+  const u = data.unityLooks?.looks?.find((x) => x.player);
+  return u ? lookOfLibrary(data, u.library) : null;
+})();

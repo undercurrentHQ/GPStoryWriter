@@ -397,7 +397,12 @@ sends it after the report when a stage changed, and never downloads it.
       "hash": "...",                                        // Unity's: made again when the stage's prefab changes
       "x": -13.9, "y": 12.4, "w": 29.1, "h": 30.3,          // what the picture shows, in the stage's units (y up)
       "image": "data:image/jpeg;base64,...",                // without the things below
-      "things": { "Mom": { "x": -1.1, "y": 0, "w": 2.2, "h": 2.5, "image": "data:image/png;base64,..." } }   // x, y: from its marker
+      "things": { "Mom": { "x": -1.1, "y": 0, "w": 2.2, "h": 2.5, "image": "data:image/png;base64,..." } },  // x, y: from its marker
+      // what is solid, as boxes [x, y, w, h]; files from before it have none of these four
+      "walls": [ [-13.9, 12.4, 0.8, 9.5], ... ],
+      "solids": { "Table": [ [-2.05, 0.3, 4.11, 1.74] ] },  // a thing's own, from its marker: it can move or be gone
+      "zones": { "ExitStageDoor": [ [-0.8, -0.38, 1.57, 1.33] ] },   // its trigger: where it is used or walked into
+      "doors": { "ExitStageDoor": "Up" }                    // the way one walks into it
   } } }
 ```
 
@@ -411,5 +416,9 @@ on the Characters page. Made and sent like unity-maps.json.
   "looks": [ { "name": "NpcGirlWalking", "library": "Assets/.../NpcGirlWalkingSpriteLibrary.spriteLib", "set": "Person", "player": true,   // the player's
       "pictures": [ "data:image/png;base64,...", ... ],
       "frames": { "Idle": { "Down": [ 0 ], ... }, "Walk": { "Down": [ 4, 5, 6, 7 ], ... } } } ]   // places in "pictures"
+  // who stands on the stages with these animations: their library, the place of the standing picture from their marker, and
+  // the way they face; and the player, with footprint, reach ([how far in front, radius]) and speed (units a second)
+  "people": { "House": { "Mom": { "library": "Assets/...", "x": -1.125, "y": -1.25, "w": 2.25, "h": 2.5, "facing": "Left" } } },
+  "player": { "library": "Assets/...", "x": -1.125, "y": -1.125, "w": 2.25, "h": 2.25, "foot": [-0.15, -1.063, 0.3, 0.692], "reach": [1.138, 0.2], "speed": 5.6 }
 }
 ```
