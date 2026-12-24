@@ -318,7 +318,7 @@ every sync and Content Check:
   "tests": { "Smoke Test": { "ranAt": "2026-12-19 10:00", "outcome": "1 failed", "failed": 1, "warnings": 0,
                              "findings": [ { "severity": "Error", "conversation": "SealWindow2", "storyScene": "...",
                                              "location": "...", "label": "SealWindow2 [option 2/2]", "message": "..." } ] },
-             "Resume Test": { ... } },              // last runs (Logs/*Findings.json); at most 1000 findings each
+             "Resume Test": { ... }, "Play-through": { ... } },  // last runs (Logs/*Findings.json); at most 1000 findings each
   "stagePlaces": { "House": [ { "id": "Fridge", "kind": "Object", "x": -0.31, "y": 27.63 } ] },   // topdown: as "places" above
   "emotes": [ "Surprise", "Question", "Dots" ],             // topdown: what an Emote signal can show (project.json's "emotes": the
                                                             // export's list). A report or export without it doesn't say who walks
