@@ -5,7 +5,9 @@ import { mediaUrl } from "../media.js";
 import {
   DIRECTIONS, ARROWS, FRAMES, ROW_ORDERS, ownSets, setOf, setsOf, slotKey, parseSlot, slotsOf, pathAt, setPath, hasPictures, missingOf, imagesOf,
   loadImage, imageOfFile, cut, cellsIn, isEmptyCell, fillSlots, mirrored, frameSize, readName, readFiles, byRows, inOrder, looksToBringIn, bringIn,
+  OWN_ACTION, ENDS, isOwnAction, ownActions, endOf, setEnd, hasAction,
 } from "../looks.js";
+import { signalsIn } from "../storyflow.js";
 import { tryWalking } from "./try-walking.js";
 
 const ID = /^[A-Za-z][A-Za-z0-9]*$/;
@@ -34,7 +36,8 @@ function player(state, set, imageAt, cls = "") {
     const s = typeof set === "function" ? set() : set;
     const a = s.actions.find((x) => x.id === state.action) ?? s.actions[0];
     const n = Math.floor(((now - start) / 1000) * a.speed);
-    const i = a.loop === false ? Math.min(n, a.frames - 1) : n % a.frames;
+    // an action that ends is played again after a moment
+    const i = a.loop ? n % a.frames : Math.min(n % (a.frames + Math.ceil(a.speed * 0.8)), a.frames - 1);
     const img = imageAt(a.id, state.dir, i);
     if (img !== shown || canvas.dataset.zoom !== String(state.zoom)) {
       shown = img;
@@ -58,6 +61,35 @@ export function lookThumb(ctx, c) {
   const state = { action: set.actions.find((a) => a.frames > 1)?.id, dir: "Down", zoom: 1.6 };
   return h("span.look-thumb", player(state, set, imagesOf(ctx.data, () => c.topdown, () => set)));
 }
+
+// ---- A game's own actions ------------------------------------------------------------------------------------
+
+// Asks for an action's name (a new one's), frames and ending. Resolves with { id, frames, end }, or null.
+async function actionDialog(set, action) {
+  const id = h("input.input", { value: action?.id ?? "", placeholder: "Wave", disabled: !!action, "aria-label": "Name" });
+  const frames = h("input.input.look-number", { type: "number", min: 1, max: 16, value: String(action?.frames ?? 2), "aria-label": "Frames" });
+  const end = h("select.input", { "aria-label": "At the end" }, ENDS.map(([value, label]) => h("option", { value, selected: value === (action ? endOf(action) : "stand") }, label)));
+  const problem = h("p.warn", { hidden: true });
+  const body = h("div.action-form",
+    h("label.field", h("span", "Name"), id),
+    h("p.hint", action ? "The name stays: conversations use it." : "Letters and digits. Conversations use it, as in Act_Mom_Wave."),
+    h("label.field", h("span", "Pictures in each direction"), frames),
+    h("label.field", h("span", "At the end"), end),
+    h("p.hint", `Every character with the ${set.id} animations can have this action, each with their own pictures.`), problem);
+  for (;;) {
+    const ok = await modal({ title: action ? action.id : "New action", body, actions: [{ label: "Cancel", value: false }, { label: action ? "Save" : "Add", kind: "primary", value: true }] });
+    if (!ok) return null;
+    const name = id.value.trim(), n = Math.round(+frames.value);
+    problem.textContent = action ? "" : !OWN_ACTION.test(name) ? "The name needs letters and digits only, starting with a letter."
+      : set.actions.some((a) => a.id.toLowerCase() === name.toLowerCase()) ? `There is already an action called ${name}.` : "";
+    if (!problem.textContent && !(n >= 1 && n <= 16)) problem.textContent = "Use 1 to 16 pictures.";
+    problem.hidden = !problem.textContent;
+    if (!problem.textContent) return { id: name, frames: n, end: end.value };
+  }
+}
+
+// The conversations that ask for an action.
+const usesOf = (data, id) => data.conversations.filter((c) => signalsIn(c.data.body, data.signals).some((s) => s.spec?.args?.some((a, i) => a.kind === "Action" && s.args[i] === id))).map((c) => c.data.name);
 
 // ---- The look ---------------------------------------------------------------------------------------------
 
@@ -167,6 +199,47 @@ export function lookDialog(ctx, c, changed) {
     return el;
   }
 
+  async function newAction() {
+    const made = await actionDialog(set());
+    if (!made) return;
+    ownSets(project);
+    const a = { id: made.id, frames: made.frames, speed: 6 };
+    setEnd(a, made.end);
+    set().actions.push(a);
+    view.action = a.id;
+    if (view.dir !== "Down") view.dir = "Down";
+    changed();
+    draw();
+    body.querySelector(`[data-slot="${slotKey(a.id, "Down", 0)}"]`)?.focus();
+  }
+
+  async function editAction(a) {
+    const made = await actionDialog(set(), a);
+    if (!made) return;
+    a.frames = made.frames;
+    setEnd(a, made.end);
+    changed();
+    draw();
+  }
+
+  async function removeAction(a) {
+    const s = set();
+    const uses = usesOf(data, a.id);
+    const others = project.characters.filter((x) => x !== c && setOf(project, x.topdown) === s && hasAction(x.topdown, a.id)).map((x) => x.id);
+    const text = [`Take ${a.id} out of the ${s.id} animations?`,
+      others.length ? `${others.join(", ")} ${others.length === 1 ? "has" : "have"} pictures for it, which go too.` : "",
+      uses.length ? `Still used in ${uses.slice(0, 4).join(", ")}${uses.length > 4 ? ` and ${uses.length - 4} more` : ""}: nothing will happen there.` : ""].filter(Boolean).join(" ");
+    if (!(await confirm("Remove the action", text, "Remove", true))) return;
+    s.actions.splice(s.actions.indexOf(a), 1);
+    for (const x of [look, ...project.characters.map((y) => y.topdown)]) {
+      if (!x || setOf(project, x) !== s) continue;
+      delete x.frames?.[a.id];
+      for (const k of Object.keys(x.sheet?.cells ?? {})) if (parseSlot(k).action === a.id) delete x.sheet.cells[k];
+    }
+    changed();
+    draw();
+  }
+
   const choice = (label, on, run, title) => h(`button.chip${on ? ".on" : ""}`, { type: "button", title, "aria-label": title, "aria-pressed": String(on), onclick: () => { run(); draw(); } }, label);
 
   function draw() {
@@ -175,7 +248,6 @@ export function lookDialog(ctx, c, changed) {
     if (!s.actions.some((a) => a.id === view.action)) view.action = s.actions[0].id;
     const action = s.actions.find((a) => a.id === view.action);
     const missing = missingOf(look, s).length;
-    const all = slotsOf(s).length;
     const speed = h("input", { type: "range", min: 1, max: 20, step: 1, value: String(action.speed), "aria-label": "Frames a second",
       oninput: (e) => {
         ownSets(project);
@@ -208,10 +280,16 @@ export function lookDialog(ctx, c, changed) {
             h("button.btn", { type: "button", disabled: !hasPictures(look), title: "Walk around on one of the game's stages", onclick: () => tryWalking(ctx, c.id, look).catch(fail) }, "▶ Try walking…")),
           h("p.hint", "Or drop files here: one sheet, or all the separate files together (named like walk_left_2.png)."),
           s.actions.map((a) => h("div.look-action",
-            h("h3", a.id),
+            h("h3", a.id, isOwnAction(a) ? h("button.link-btn.small", { type: "button", "aria-label": `Change ${a.id}`, onclick: (e) => menu(e.currentTarget, [
+              { icon: "✎", label: "Pictures and ending…", run: () => editAction(a) },
+              { icon: "✕", label: "Remove this action…", danger: true, run: () => removeAction(a) },
+            ], a.id).catch(fail) }, "Change…") : null),
+            isOwnAction(a) ? h("p.hint", `${ENDS.find(([v]) => v === endOf(a))[1]}. Down is enough: directions without pictures use the ones there are.`) : null,
             h("div.look-grid", { style: { gridTemplateColumns: `auto repeat(${a.frames}, auto)` } },
               DIRECTIONS.map((d) => [h("span.look-dir", `${ARROWS[d]} ${d}`), Array.from({ length: a.frames }, (_, i) => slot(slotKey(a.id, d, i)))])))),
-          hasPictures(look) && missing ? h("p.hint", `${missing} of ${all} pictures are missing: the game shows the nearest one instead.`) : null,
+          h("div.look-new", h("button.btn", { type: "button", onclick: () => newAction().catch(fail) }, "＋ New action…"),
+            ownActions(s).length ? null : h("span.hint", "Waving, sitting, sleeping…: a conversation plays it with the signal “Someone acts”.")),
+          hasPictures(look) && missing ? h("p.hint", `${missing} ${missing === 1 ? "picture is" : "pictures are"} missing: the game shows the nearest one instead.`) : null,
           look.library ? h("p.hint", `Unity's own character: changed pictures go into ${look.library.split("/").pop()}, so it changes wherever the game uses it.`) : null,
           c.topdown ? h("button.link-btn.small", { type: "button", onclick: async () => {
             if (!(await confirm("Remove the look", `Take ${c.id}'s topdown pictures out of the project? What Unity already made stays there.`, "Remove", true))) return;
@@ -254,7 +332,7 @@ function guessSize(img, size, hint) {
   const through = cutsThrough(img);
   // the fewest figures cut in two, then the squarest frames, at least 8 pixels
   const options = [];
-  const wrongCount = (o) => (o.cells === (hint.action === "Idle" ? 1 : 4) ? 0 : 1);
+  const wrongCount = (o) => (o.cells === (hint.frames ?? 4) ? 0 : 1);
   for (const rows of hint.dir ? [1, 2] : [4, 3, 1]) for (let cols = 1; cols <= 9; cols++) {
     const w = W / cols, ht = H / rows;
     if (!Number.isInteger(w) || !Number.isInteger(ht) || w < 8 || ht < 8) continue;
@@ -267,6 +345,7 @@ function guessSize(img, size, hint) {
 // Resolves with { cells: Map slot → canvas, sheet: { width, height, cells: { slot: [col, row] } } }, or null.
 async function sheetDialog(ctx, c, look, set, img, name) {
   const hint = readName(name, set);
+  hint.frames = set.actions.find((a) => a.id === hint.action)?.frames;
   const size = guessSize(img, look.sheet ? { w: look.sheet.width, h: look.sheet.height } : await frameSize(ctx.data, look, set), hint);
   const slots = slotsOf(set);
   const walking = set.actions.find((a) => a.frames > 1) ?? set.actions[0];
@@ -275,7 +354,7 @@ async function sheetDialog(ctx, c, look, set, img, name) {
   let cells = new Map();   // "col,row" → canvas
   let empty = new Set();
   const body = h("div.sheet-editor");
-  const state = { action: walking.id, dir: hint.dir ?? "Down", zoom: 3 };
+  const state = { action: hint.action ?? walking.id, dir: hint.dir ?? "Down", zoom: 3 };
 
   const cols = () => Math.floor(img.naturalWidth / size.w);
   const rows = () => Math.floor(img.naturalHeight / size.h);
@@ -288,11 +367,18 @@ async function sheetDialog(ctx, c, look, set, img, name) {
   };
   const suggest = () => {
     if (hint.dir) map = inOrder(set, hint.action ?? (full().length > 1 ? walking.id : set.actions.find((a) => a.frames === 1)?.id ?? walking.id), hint.dir, full());
+    else if (hint.action && isOwnAction({ id: hint.action })) map = rows() === 4 ? byRows(set, ROW_ORDERS[0], cols(), rows(), hint.action) : inOrder(set, hint.action, "Down", full());
     else if (rows() >= 3) map = byRows(set, rows() === 3 ? ["Down", "Left", "Up"] : ROW_ORDERS[0], cols(), rows());
     else map = {};
     map = inside(map);
-    current = slots.find((k) => !map[k]) ?? slots[0];
+    current = slots.find((k) => !map[k] && parseSlot(k).action === state.action) ?? slots.find((k) => !map[k]) ?? slots[0];
   };
+  // an own action's places only when it is the one looked at, or has something
+  const listed = () => slots.filter((k) => {
+    const { action } = parseSlot(k);
+    const own = isOwnAction({ id: action });
+    return map[k] || k === current || (own ? action === state.action : !isOwnAction({ id: state.action }));
+  });
   const label = (key) => { const s = parseSlot(key); return `${s.action} ${ARROWS[s.dir]}${set.actions.find((a) => a.id === s.action).frames > 1 ? ` ${s.i + 1}` : ""}`; };
 
   const copies = ctx.data.project.characters.filter((x) => x !== c && x.topdown?.sheet);
@@ -321,7 +407,7 @@ async function sheetDialog(ctx, c, look, set, img, name) {
       h("div.look-columns",
         h("div.look-preview",
           h("div.look-stage.small", canvases.size ? player(state, set, imageAt) : h("span.dim.small", "Nothing yet")),
-          h("div.chips.expr-tabs", set.actions.map((a) => h(`button.chip${a.id === state.action ? ".on" : ""}`, { type: "button", onclick: () => { state.action = a.id; draw(); } }, a.id))),
+          h("div.chips.expr-tabs", set.actions.map((a) => h(`button.chip${a.id === state.action ? ".on" : ""}`, { type: "button", onclick: () => { state.action = a.id; current = slotKey(a.id, state.dir, 0); draw(); } }, a.id))),
           h("div.chips.expr-tabs", ["Left", "Down", "Up", "Right"].map((d) => h(`button.chip${d === state.dir ? ".on" : ""}`, { type: "button", "aria-label": d, onclick: () => { state.dir = d; draw(); } }, ARROWS[d])))),
         h("div.sheet-scroll", tooMany ? h("p.warn", "That makes more than 400 frames. Set the size of one frame first.")
           : h("div.sheet", { style: { gridTemplateColumns: `repeat(${cols()}, ${size.w * zoom}px)`, gridAutoRows: `${size.h * zoom}px` } },
@@ -333,14 +419,15 @@ async function sheetDialog(ctx, c, look, set, img, name) {
                   map[current] = k.split(",").map(Number);
                   const s = parseSlot(current);
                   Object.assign(state, { action: s.action, dir: s.dir });
-                  current = slots[(slots.indexOf(current) + 1) % slots.length];
+                  const all = listed();
+                  current = all[(all.indexOf(current) + 1) % all.length];
                   draw();
                 },
               }, tags.length ? h("span.sheet-tag", tags.length > 2 ? `${label(tags[0])} +${tags.length - 1}` : tags.map(label).join(", ")) : null);
               el.prepend(canvas);
               return el;
             })))),
-      h("div.chips.sheet-slots", slots.map((k) => h(`button.chip${k === current ? ".on" : ""}${map[k] ? "" : ".dim"}`, {
+      h("div.chips.sheet-slots", listed().map((k) => h(`button.chip${k === current ? ".on" : ""}${map[k] ? "" : ".dim"}`, {
         type: "button", "aria-pressed": String(k === current), onclick: () => { current = k; draw(); },
       }, label(k), map[k] ? " ✓" : ""))));
     if (focused) body.querySelector(`[data-cell="${focused}"]`)?.focus();
@@ -349,8 +436,11 @@ async function sheetDialog(ctx, c, look, set, img, name) {
   async function layoutMenu(anchor) {
     await menu(anchor, [
       { icon: "▤", label: "A row for each direction…", hint: "Every direction in one sheet", run: async () => {
+        const own = ownActions(set);
+        const only = own.length ? await pick(anchor, { title: "This sheet is", items: [{ value: null, label: "Standing and walking" }, ...own.map((a) => ({ value: a.id, label: a.id }))] }) : null;
+        if (only === undefined) return;
         const order = await pick(anchor, { title: "The rows, from the top", items: ROW_ORDERS.map((o) => ({ value: o, label: o.join(", ") })) });
-        if (order) map = inside(byRows(set, order, cols(), rows()));
+        if (order) { map = inside(byRows(set, order, cols(), rows(), only)); if (only) state.action = only; }
       } },
       { icon: "▭", label: "One direction only…", hint: "Its frames in reading order", run: async () => {
         const to = await pick(anchor, { title: "This sheet is", items: set.actions.flatMap((a) => DIRECTIONS.map((d) => ({ value: [a.id, d], label: `${a.id} ${d.toLowerCase()}` }))) });
@@ -377,7 +467,7 @@ async function sheetDialog(ctx, c, look, set, img, name) {
   return {
     cells: new Map(Object.entries(map).map(([k, cell]) => [k, cells.get(cell.join(","))])),
     // one direction's strip isn't a layout another sheet could follow
-    sheet: new Set(Object.keys(map).map((k) => parseSlot(k).dir)).size > 1 ? { width: size.w, height: size.h, cells: { ...map } } : look.sheet,
+    sheet: new Set(Object.keys(map).filter((k) => !isOwnAction({ id: parseSlot(k).action })).map((k) => parseSlot(k).dir)).size > 1 ? { width: size.w, height: size.h, cells: { ...map } } : look.sheet,
   };
 }
 

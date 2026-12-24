@@ -4,6 +4,7 @@
 import { parseSignals } from "./project.js";
 import { toAtoms } from "./richtext.js";
 import { parsePicture } from "./markup.js";
+import { ownActionNames, lookOfMarker, hasAction } from "./looks.js";
 import { PLAYER, markersOf, emotesOf, knowsWalkers, stagesOfConversation } from "./markers.js";
 
 export function lintIndex(data) {
@@ -32,6 +33,8 @@ export function lintIndex(data) {
     stages: new Set((p.stages ?? []).map((s) => s.id)),
     markers: markersOf(data),
     emotes: new Set(emotesOf(data)),
+    actions: new Set(ownActionNames(p)),
+    lookOf: (id) => lookOfMarker(data, id),
     knowsWalkers: knowsWalkers(data),
     stagesOf: (name) => stagesOfConversation(data, name),
     conversations: new Set(data.conversations.map((c) => c.data.name)),
@@ -254,6 +257,12 @@ export function lintConversation(conv, ix) {
         const who = ix.markers.filter((m) => m.id === v);
         if (!who.length) return `nothing on any stage has the Id ${v}.`;
         return !ix.knowsWalkers || who.some((m) => m.walks) ? "" : `${v} can't walk (it isn't an NPC in Unity).`;
+      }
+      case "Action": {
+        if (v === "Idle") return "";
+        if (!ix.actions.has(v)) return `no action called ${v}.`;
+        const look = ix.lookOf(before);
+        return look && !hasAction(look, v) ? `${before} has no pictures for ${v}.` : "";
       }
       case "Emote": return ix.emotes.has(v) ? "" : `no emote called ${v}.`;
       case "Conversation": return ix.conversations.has((arg.prefix ?? "") + v) ? "" : `no conversation called ${(arg.prefix ?? "") + v}.`;

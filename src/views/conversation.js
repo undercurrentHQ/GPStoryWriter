@@ -7,6 +7,7 @@
 import { playConversation } from "./player.js";
 import { layersOf, portraitPreview, hoverPreview, cutInImage, showCutIn, playSound } from "./media-ui.js";
 import { whatFollows, conversationArgs, stageStarts } from "../storyflow.js";
+import { ownActionNames, lookOfMarker, hasAction } from "../looks.js";
 import { PLAYER, markersOf, emotesOf, knowsWalkers, stagesOfConversation } from "../markers.js";
 import { conversationStarts, walkPlaces } from "../places.js";
 import { mediaUrl, cutInPath } from "../media.js";
@@ -1128,6 +1129,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
   const STAGE_DIRECTIONS = [
     ["❕", "Show an emote…", "Emote", "pops up above someone's head"],
     ["🚶", "Someone walks…", "Walk", "to something on the map, while the story goes on"],
+    ["🎭", "Someone acts…", "Act", "one of the actions made on a character's topdown look, e.g. waving"],
     ["🎥", "Move the camera…", "CamTo", "to something on the map, and stay there"],
     ["↩", "Camera back to the player…", "CamBack", "also happens by itself once the player can move again"],
     ["🗺", "Go to a stage…", "GoStage", "the player arrives at one of its start points"],
@@ -1215,6 +1217,13 @@ export function conversationView(root, ctx, fileName, startLine = null) {
       case "StartPoint": return pickMarker(anchor, title, current, { player: false, only: (m) => m.stage === before && m.kind === "StartPoint" });
       case "Marker": return pickMarker(anchor, title, current);
       case "Walker": return pickMarker(anchor, title, current, { only: (m) => (knowsWalkers(data) ? m.walks : m.kind === "Object") });
+      case "Action": {
+        const look = lookOfMarker(data, before);
+        return pick(anchor, { title, current, search: true, items: [
+          ...ownActionNames(data.project).map((v) => ({ value: v, label: v, icon: "🎭", hint: look && !hasAction(look, v) ? `${before} has no pictures for it yet` : "" })),
+          { value: "Idle", label: "Idle", icon: "🧍", hint: "Stops the action: stands normally again" },
+        ] });
+      }
       case "Emote": return fromList(emotesOf(data), "❕");
       case "Sound": return fromList(data.project.sounds ?? [], "♪");
       case "Sprite": return fromList(data.project.sprites ?? [], "🖼");

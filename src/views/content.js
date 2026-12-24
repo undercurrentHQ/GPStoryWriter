@@ -36,6 +36,7 @@ const ARG_KINDS = [
 const TOPDOWN_ARG_KINDS = [
   ...ARG_KINDS.filter(([k]) => k !== "Location" && k !== "StoryScene"),
   ["Stage", "A stage"], ["StartPoint", "A start point of the stage before it"], ["Marker", "Someone or something on a map"], ["Walker", "Someone who can walk"], ["Emote", "An emote"],
+  ["Action", "One of the characters' own actions"],
 ];
 
 export function contentView(root, ctx) {

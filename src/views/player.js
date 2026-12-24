@@ -360,10 +360,11 @@ function openPlayer(ctx, opts) {
       } else if (topdown && name === "GoStage" && args[0]) {
         await goStage(args[0], run, { startPoint: args.slice(1).join("_") || null });
         pending.moved = true;
-      } else if (topdown && ["Emote", "Walk", "CamTo"].includes(name) && args[0]) {
+      } else if (topdown && ["Emote", "Walk", "Act", "CamTo"].includes(name) && args[0]) {
         const missing = [args[0], ...(name === "Walk" ? [args[1]] : [])].find((id) => !map.at(id));
         if (missing) log(`${s}: ${missing} isn't on ${world.location ?? "this stage"}`, ".bad");
         else if (name === "Emote") { log(`${args[0]}: ${args[1]}`, ".dim"); map.emote(args[0], args[1]).catch(() => {}); }
+        else if (name === "Act") map.act(args[0], args[1]) ? log(args[1] === "Idle" ? `${args[0]} stands normally` : `${args[0]}: ${args[1]}`, ".dim") : log(`${s}: ${args[0]} has no pictures for ${args[1]}`, ".bad");
         else if (name === "Walk") { log(`${args[0]} walks to ${args[1]}`, ".dim"); const to = map.at(args[1]); map.walk(args[0], to.x, to.y); }
         else { log(`Camera to ${args[0]}`, ".dim"); map.camTo(args[0], seconds(1, 0)); }
       } else if (topdown && name === "CamBack") {

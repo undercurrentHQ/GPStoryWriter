@@ -19,6 +19,24 @@ export function ownSets(project) {
   return project.animationSets;
 }
 
+// A game's own actions (Wave, Sit…) play when a conversation asks (Act_Mom_Wave); GP's own two play by themselves.
+export const OWN_ACTION = /^[A-Za-z][A-Za-z0-9]*$/;
+export const isOwnAction = (a) => a.id !== "Idle" && a.id !== "Walk";
+export const ownActions = (set) => set.actions.filter(isOwnAction);
+export const ownActionNames = (project) => [...new Set(setsOf(project).flatMap((s) => ownActions(s).map((a) => a.id)))];
+export const ENDS = [["stand", "Stands normally again"], ["loop", "Goes on until the next walk or action"], ["stay", "Stays on the last frame until the next walk or action"]];
+export const endOf = (a) => (a.loop ? "loop" : a.stay ? "stay" : "stand");
+export function setEnd(a, end) {
+  a.loop = end === "loop";
+  if (end === "stay") a.stay = true; else delete a.stay;
+}
+export const hasAction = (look, id) => Object.values(look?.frames?.[id] ?? {}).some((row) => row.some(Boolean));
+// The frame to show after so many seconds; null: it is over.
+export function frameAfter(a, seconds) {
+  const n = Math.floor(seconds * (a.speed || 7));
+  return a.loop ? n % a.frames : n < a.frames ? n : a.stay ? a.frames - 1 : null;
+}
+
 // ---- Slots: "Walk/Left/2" (action, direction, frame from 0) ------------------------------------------
 
 export const slotKey = (action, dir, i) => `${action}/${dir}/${i}`;
@@ -38,15 +56,24 @@ export function setPath(look, key, path) {
 }
 
 export const hasPictures = (look) => Object.values(look?.frames ?? {}).some((dirs) => Object.values(dirs).some((row) => row.some(Boolean)));
-export const missingOf = (look, set) => slotsOf(set).filter((k) => !pathAt(look, k));
+// Nobody has to have every action, or every direction of one: only what an own action's begun rows lack is missing.
+export const missingOf = (look, set) => slotsOf(set).filter((k) => {
+  const { action, dir } = parseSlot(k);
+  return !pathAt(look, k) && (!isOwnAction({ id: action }) || look?.frames?.[action]?.[dir]?.some(Boolean));
+});
 
 // What is shown for a slot, with the nearest picture standing in for a missing one. Unity's import has the same rule
-// (CharacterLooks.Shown): the frames before it, any of the row, standing the same way, then any picture at all.
+// (CharacterLooks.Shown): the frames before it, any of the row, standing the same way, then any picture at all. An own
+// action without this direction is shown from the first one it has (CharacterActionPlayer), or not at all.
 export function shownAt(look, set, action, dir, i) {
   const row = look?.frames?.[action]?.[dir] ?? [];
   for (let n = i; n >= 0; n--) if (row[n]) return row[n];
   const any = (r) => r?.find(Boolean) ?? null;
   if (any(row)) return any(row);
+  if (isOwnAction({ id: action })) {
+    const from = DIRECTIONS.find((d) => any(look?.frames?.[action]?.[d]));
+    return from ? shownAt(look, set, action, from, i) : null;
+  }
   for (const a of set.actions) { const p = any(look?.frames?.[a.id]?.[dir]); if (p) return p; }
   for (const a of set.actions) for (const d of DIRECTIONS) { const p = any(look?.frames?.[a.id]?.[d]); if (p) return p; }
   return null;
@@ -147,7 +174,9 @@ export function readName(name, set) {
   const words = name.replace(/\.[^.]+$/, "").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Za-z])(\d)/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   // the last word that fits, and a whole word before a single letter ("s_walk_left")
   const find = (map) => { const hits = words.filter((w) => map[w]); return map[hits.filter((w) => w.length > 1).pop() ?? hits.pop()] ?? null; };
-  const own = set.actions.find((a) => words.includes(a.id.toLowerCase()))?.id;
+  const joined = words.join("");
+  const own = set.actions.find((a) => words.includes(a.id.toLowerCase()))?.id
+    ?? ownActions(set).filter((a) => a.id.length > 3 && joined.includes(a.id.toLowerCase())).sort((a, b) => b.id.length - a.id.length)[0]?.id;
   const action = own ?? find(ACTION_WORDS);
   const last = words[words.length - 1];
   return { action: set.actions.some((a) => a.id === action) ? action : null, dir: find(DIR_WORDS), number: /^\d+$/.test(last ?? "") ? +last : null };
@@ -175,6 +204,7 @@ export async function readFiles(files, set, size) {
   for (const p of pictures) {
     const strip = fits(p) && (p.img.naturalWidth > w || p.img.naturalHeight > h);
     const action = p.action ?? (strip || p.number != null ? set.actions.find((a) => a.frames > 1) : set.actions.find((a) => a.frames === 1))?.id ?? set.actions[0].id;
+    if (!p.dir && isOwnAction({ id: action })) p.dir = "Down";
     if (!p.dir) { unknown.push(p.file.name); continue; }
     const canvases = strip ? cellsIn(p.img, w, h).map((c) => c.canvas).filter((c) => !isEmptyCell(c)) : [cut(p.img, 0, 0, p.img.naturalWidth, p.img.naturalHeight)];
     const key = `${action}/${p.dir}`;
@@ -209,12 +239,12 @@ export const ROW_ORDERS = [
 ];
 
 // Slot → cell for such a sheet. 3 columns: step, stand, step; 4: the walk, standing still on its first; more: standing, then the walk.
-export function byRows(set, order, cols, rows) {
+export function byRows(set, order, cols, rows, only = null) {
   const map = {};
   order.slice(0, rows).forEach((dir, row) => {
-    for (const a of set.actions) {
+    for (const a of set.actions.filter((x) => (only ? x.id === only : !isOwnAction(x)))) {
       const all = Array.from({ length: cols }, (_, c) => c);
-      const from = a.frames === 1 ? [cols === 3 ? 1 : 0] : cols > a.frames ? all.slice(1) : all;
+      const from = only ? all : a.frames === 1 ? [cols === 3 ? 1 : 0] : cols > a.frames ? all.slice(1) : all;
       spread(from, a.frames).forEach((col, i) => (map[slotKey(a.id, dir, i)] = [col, row]));
     }
   });
@@ -287,7 +317,7 @@ export function personOf(data, look, standing, foot) {
   const theirs = own ? asLook(own) : null;
   const model = own ? imagesOf(data, () => theirs, () => set) : null;
   let box = null;
-  return { set, imageAt, still, moving: set.actions.find((a) => a.id === "Walk")?.id ?? set.actions.find((a) => a.frames > 1)?.id ?? still, box() {
+  return { set, imageAt, has: (id) => hasAction(look, id), still, moving: set.actions.find((a) => a.id === "Walk")?.id ?? set.actions.find((a) => a.frames > 1)?.id ?? still, box() {
     if (box) return box;
     const img = imageAt(still, "Down", 0), as = model ? model(still, "Down", 0) : img;
     if (!img || !as) return null;
@@ -304,3 +334,10 @@ export const playerLook = (data) => lookOfLibrary(data, data.unityLooks?.player?
   const u = data.unityLooks?.looks?.find((x) => x.player);
   return u ? lookOfLibrary(data, u.library) : null;
 })();
+
+// The look of someone on a stage, by the marker signals name ("Player" too); null: not known here.
+export function lookOfMarker(data, id) {
+  if (id === "Player") return playerLook(data);
+  for (const people of Object.values(data.unityLooks?.people ?? {})) if (people[id]) return lookOfLibrary(data, people[id].library);
+  return null;
+}

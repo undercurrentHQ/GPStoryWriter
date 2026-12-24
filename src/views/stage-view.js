@@ -4,7 +4,7 @@
 import { h } from "../dom.js";
 import { placesOf, positionsOf, pickUpOf, PLAYER } from "../markers.js";
 import { mapOf } from "../maps.js";
-import { lookOfLibrary, playerLook, personOf } from "../looks.js";
+import { lookOfLibrary, playerLook, personOf, frameAfter } from "../looks.js";
 import { FOOT, moved, touches, step, findWay } from "../ground.js";
 
 const VIEW = 40;             // units across, as GP's camera shows (orthographic size 11.25, 16:9)
@@ -223,13 +223,25 @@ export function stageView({ data }, game, { look = null, preview = false } = {})
       a.el.classList.add("person");
       place(a);
     }
-    const action = p.set.actions.find((x) => x.id === (isMoving ? p.moving : p.still));
+    let action = p.set.actions.find((x) => x.id === (isMoving ? p.moving : p.still));
     if (!isMoving) a.since = null;
     else a.since ??= now;
-    const i = isMoving ? Math.floor(((now - a.since) / 1000) * action.speed) % action.frames : 0;
+    let i = isMoving ? Math.floor(((now - a.since) / 1000) * action.speed) % action.frames : 0;
+    // an action waits for the end of a walk (and its picture), and the next walk ends it
+    if (a.act && isMoving) { if (a.act.from != null) a.act = null; }
+    else if (a.act && p.imageAt(a.act.action.id, a.facing, 0)) {
+      a.act.from ??= now;
+      const frame = frameAfter(a.act.action, (now - a.act.from) / 1000);
+      if (frame == null) a.act = null;
+      else { action = a.act.action; i = frame; }
+    }
     const img = p.imageAt(action.id, a.facing, i);
     if (!img || img === a.shown) return;
     a.shown = img;
+    // a bigger picture is bigger on the map too: on the same ground, in the middle
+    const like = p.imageAt(p.still, "Down", 0) ?? img;
+    a.canvas.style.width = `${(img.naturalWidth / like.naturalWidth) * 100}%`;
+    a.canvas.style.height = `${(img.naturalHeight / like.naturalHeight) * 100}%`;
     a.canvas.width = img.naturalWidth;
     a.canvas.height = img.naturalHeight;
     a.canvas.getContext("2d").drawImage(img, 0, 0);
@@ -393,6 +405,17 @@ export function stageView({ data }, game, { look = null, preview = false } = {})
     bubble.remove();
   }
 
+  // One of the game's own actions; "Idle" ends it. False: they have no pictures for it.
+  function act(id, name) {
+    const a = at(id);
+    if (name === "Idle") { if (a) a.act = null; return true; }
+    const action = a?.person?.set.actions.find((x) => x.id === name);
+    if (!action || !a.person.has(name)) return false;
+    for (let i = 0; i < action.frames; i++) a.person.imageAt(name, a.facing, i);   // loads them
+    a.act = { action, from: null };
+    return true;
+  }
+
   function camTo(id, seconds) {
     if (!at(id)) return;
     glide(seconds);
@@ -427,6 +450,6 @@ export function stageView({ data }, game, { look = null, preview = false } = {})
     camera.on = camera.move = null;
   }
 
-  return { el, show, draw, at, walk, approach, emote, camTo, camBack, key, arriveAt,
+  return { el, show, draw, at, walk, approach, emote, act, camTo, camBack, key, arriveAt,
     setWhole(on) { whole = on; }, setNamed(on) { named = on; } };
 }

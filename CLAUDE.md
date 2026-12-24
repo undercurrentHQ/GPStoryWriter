@@ -30,14 +30,16 @@ A project with `stages` (`isTopdown` in project.js) is a topdown game (GP Topdow
 instead of story scenes, locations and mini games, whose pages are hidden (`sectionsOf`). Maps are made in Unity: the tool
 only says what doors, things and areas say and when, by their marker Ids. A project with `type: "other"` (`isOther`) is any
 other genre: no story scenes, places or map pages (`hasPage`). `#/p/sample-topdown` is a made-up one.
-Stage directions are signals (`Emote_`, `Walk_`, `CamTo_`, `CamBack_`, `GoStage_`) that name markers, NPCs and emotes
+Stage directions are signals (`Emote_`, `Walk_`, `Act_`, `CamTo_`, `CamBack_`, `GoStage_`) that name markers, NPCs and emotes
 (`src/markers.js`: from Unity's report, else the export); the picker and lint put the stages a conversation plays in first.
 Unity's pictures of the maps (`src/maps.js`, unity-maps.json) are shown on the Stages page and in the player. A thing's item and
 places by story: `pickUpOf` / `positionsOf` in markers.js (absent in project.json: Unity's own, from the report).
 Characters' looks on the map (`src/looks.js`, `views/look-ui.js`): pictures for a shared animation set ("Person": Idle, Walk), from a
 sheet, named files or single pictures, with a moving preview; hand-made ones come in from unity-looks.json (loaded by maps.js).
 "Try walking…" there (`views/try-walking.js`) puts the character on a stage of the game with the player's own stage view.
-Planned next: own actions with a cutscene command.
+A game's own actions (Wave, Sit: every action of a set but Idle and Walk; `ownActions` in looks.js) are made in the look editor,
+shared by the set's characters and played by `Act_Who_Action` (`act` in stage-view.js; Unity: GP's `CharacterActionPlayer`).
+Not there yet: sets of its own for bodies that don't walk like a person (they need animations made in Unity).
 On a stage people walk as in the game: `src/ground.js` has the walls and the way around them (GP's StagePathfinder rules), Unity
 sends the walls, trigger zones, footprint, reach and speed (FORMAT.md), and stage-view.js draws everyone every frame with their
 look (`personOf`, `playerLook`). Names of usable things are in their own layer over all pictures; new things on the map go under it.

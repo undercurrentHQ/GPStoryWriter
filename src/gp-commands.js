@@ -406,6 +406,15 @@ export const GP_TOPDOWN_SIGNALS = [
     "source": "TopdownCommands"
   },
   {
+    "name": "Act",
+    "description": "Someone (a marker Id, or Player) does one of the game's own actions. Idle: they stand normally again.",
+    "args": [
+      { "name": "who", "kind": "Walker", "allowList": false, "values": [] },
+      { "name": "action", "kind": "Action", "allowList": false, "values": [] }
+    ],
+    "source": "TopdownCommands"
+  },
+  {
     "name": "CamTo",
     "description": "The camera moves to a marker and stays there.",
     "args": [
