@@ -7,6 +7,7 @@
 import { playConversation } from "./player.js";
 import { layersOf, portraitPreview, hoverPreview, cutInImage, showCutIn, playSound } from "./media-ui.js";
 import { whatFollows, conversationArgs, stageStarts } from "../storyflow.js";
+import { PLAYER, markersOf, emotesOf, knowsWalkers, stagesOfConversation } from "../markers.js";
 import { conversationStarts, walkPlaces } from "../places.js";
 import { mediaUrl, cutInPath } from "../media.js";
 import { openRoom } from "./world.js";
@@ -1040,10 +1041,13 @@ export function conversationView(root, ctx, fileName, startLine = null) {
             const s = await pickWait();
             if (s) edit(() => setSignals(holder, [...signals, s]));
           } },
-          { icon: "📍", label: "Go to a location…", ...quickHint("Go", "Go_: the player moves there"), run: async () => {
+          ...(isTopdown(data.project) ? STAGE_DIRECTIONS.map(([icon, label, name, hint]) => ({ icon, label, ...quickHint(name, `${name}_: ${hint}`), run: async () => {
+            const s = await fillSignal(anchor, name);
+            if (s) edit(() => setSignals(holder, [...signals, s]));
+          } })) : [{ icon: "📍", label: "Go to a location…", ...quickHint("Go", "Go_: the player moves there"), run: async () => {
             const s = await pickGoTo(anchor);
             if (s) edit(() => setSignals(holder, [...signals, s]));
-          } },
+          } }]),
           { icon: "→", label: "Start the next conversation…", ...quickHint("Next", "Next_: starts after this one ends"), run: async () => {
             const s = await pickNext(anchor);
             if (s) edit(() => setSignals(holder, [...signals, s]));
@@ -1119,6 +1123,15 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     return { cmd: kind, param: pictureParam({ name, fade: fadeOut, pop: kind === "show" && popBox.checked, shake: kind === "showf" && shakeBox.checked }) };
   }
 
+  // Quick signals of a topdown game: what people and the camera do.
+  const STAGE_DIRECTIONS = [
+    ["❕", "Show an emote…", "Emote", "pops up above someone's head"],
+    ["🚶", "Someone walks…", "Walk", "to something on the map, while the story goes on"],
+    ["🎥", "Move the camera…", "CamTo", "to something on the map, and stay there"],
+    ["↩", "Camera back to the player…", "CamBack", "also happens by itself once the player can move again"],
+    ["🗺", "Go to a stage…", "GoStage", "the player arrives at one of its start points"],
+  ];
+
   // Quick signals: Go_<location> and Next_<conversation>_<seconds>, offered when the game declares them.
   const quickHint = (name, hint) => (data.signals.has(name) ? { hint } : { hint: `The game has no ${name} signal`, disabled: true });
 
@@ -1163,24 +1176,45 @@ export function conversationView(root, ctx, fileName, startLine = null) {
       .map((s) => ({ value: s.name, label: s.name, hint: (s.description ?? "") + (s.args?.length ? `  (${s.args.map((a) => a.name).join(", ")})` : ""), group: sourceGroup(s.source), icon: "⚡" }))
       .sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label));
     const name = await pick(anchor, { title: "Signal", items, current: current?.name, search: true });
-    if (!name) return null;
+    return name ? fillSignal(anchor, name, current) : null;
+  }
+
+  // Asks for a signal's arguments, one after the other.
+  async function fillSignal(anchor, name, current) {
     const spec = data.signals.get(name);
     const args = [];
     for (const [i, arg] of (spec.args ?? []).entries()) {
-      const v = await chooseArg(anchor, arg, current?.name === name ? current.args[i] : undefined, `${name}: ${arg.name}`);
+      const v = await chooseArg(anchor, arg, current?.name === name ? current.args[i] : undefined, `${name}: ${arg.name}`, args[i - 1]);
       if (v == null) return null;
       args.push(v);
     }
     return { name, args, spec };
   }
 
-  async function chooseArg(anchor, arg, current, title = arg.name) {
+  // Someone or something on a stage's map, the stages this conversation plays in first. Signals are split at "_".
+  const MARKER_ICONS = { Object: "💬", Door: "🚪", Area: "▦", StartPoint: "⚐", Spot: "＋" };
+  function pickMarker(anchor, title, current, { player = true, only = () => true } = {}) {
+    const here = stagesOfConversation(data, conv.name);
+    const found = markersOf(data).filter(only);
+    const items = [...found.filter((m) => here.has(m.stage)), ...found.filter((m) => !here.has(m.stage))].map((m) => ({
+      value: m.id, label: m.id, icon: m.walks ? "🚶" : MARKER_ICONS[m.kind] ?? "•", group: here.has(m.stage) ? `${m.stage} (plays here)` : m.stage,
+      hint: m.id.includes("_") ? "Signals can't name an Id with _ in it: change it in Unity" : m.name ?? "", disabled: m.id.includes("_") }));
+    if (player) items.unshift({ value: PLAYER, label: PLAYER, icon: "🙂", hint: "The one being played" });
+    return pick(anchor, { title, items, current, search: true, custom: (t) => (/[_%\s]/.test(t) ? undefined : t),
+      placeholder: "Pick, or type an Id", emptyText: "Nothing here has that Id. Press Enter to use it anyway." });
+  }
+
+  async function chooseArg(anchor, arg, current, title = arg.name, before = undefined) {
     const fromList = (values, icon) => pick(anchor, { title, items: values.map((v) => ({ value: v, label: v, icon })), current, search: true });
     if (arg.values?.length) return fromList(arg.values, "•");
     switch (arg.kind) {
       case "Location": return fromList((data.project.locations ?? []).map((l) => l.id), "📍");
       case "StoryScene": return fromList((data.project.storyScenes ?? []).map((s) => s.id), "🎬");
       case "Stage": return fromList((data.project.stages ?? []).map((s) => s.id), "🗺");
+      case "StartPoint": return pickMarker(anchor, title, current, { player: false, only: (m) => m.stage === before && m.kind === "StartPoint" });
+      case "Marker": return pickMarker(anchor, title, current);
+      case "Walker": return pickMarker(anchor, title, current, { only: (m) => (knowsWalkers(data) ? m.walks : m.kind === "Object") });
+      case "Emote": return fromList(emotesOf(data), "❕");
       case "Sound": return fromList(data.project.sounds ?? [], "♪");
       case "Sprite": return fromList(data.project.sprites ?? [], "🖼");
       case "Conversation": {

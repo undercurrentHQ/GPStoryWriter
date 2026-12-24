@@ -31,6 +31,10 @@ const ARG_KINDS = [
   ["Text", "Any text"], ["Number", "A number, e.g. 0.5"], ["WholeNumber", "A whole number"], ["Conversation", "A conversation"],
   ["Location", "A location"], ["StoryScene", "A story scene"], ["Sound", "A sound"], ["Sprite", "A picture"],
 ];
+const TOPDOWN_ARG_KINDS = [
+  ...ARG_KINDS.filter(([k]) => k !== "Location" && k !== "StoryScene"),
+  ["Stage", "A stage"], ["StartPoint", "A start point of the stage before it"], ["Marker", "Someone or something on a map"], ["Walker", "Someone who can walk"], ["Emote", "An emote"],
+];
 
 export function contentView(root, ctx) {
   const pages = { conversations: overview, stages, story, characters, locations, items, minigames: miniGames, flags, signals, sounds, cutins: cutIns, text: uiText, translate: translateView, search: searchView, marks: marksView, map: mapView };
@@ -855,7 +859,7 @@ function signals(root, ctx) {
   }
 
   async function addArg(s, anchor) {
-    const kind = await pick(anchor, { title: "What kind of argument?", items: ARG_KINDS.map(([value, hint]) => ({ value, label: value, hint })), search: false });
+    const kind = await pick(anchor, { title: "What kind of argument?", items: (isTopdown(p) ? TOPDOWN_ARG_KINDS : ARG_KINDS).map(([value, hint]) => ({ value, label: value, hint })), search: false });
     if (!kind) return;
     const name = await ask({ title: "Argument name", label: "Name, e.g. seconds", validate: (v) => (!v ? "Give it a name." : !ID.test(v) ? "Letters and digits only." : unique(s.args.map((a) => a.name), v, "an argument")) });
     if (!name) return;
@@ -874,7 +878,7 @@ function signals(root, ctx) {
   ], `${a.name} (${a.kind})`).catch(fail);
 
   const mine = p.signals.filter((s) => s.source === TOOL);
-  const theirs = p.signals.filter((s) => s.source !== TOOL);
+  const theirs = [...ctx.data.signals.values()].filter((s) => s.source !== TOOL).sort((a, b) => a.name.localeCompare(b.name));
 
   root.append(
     h("div.section-head", h("h2", "Signals made here"), h("button.btn.small-btn", { type: "button", onclick: () => addSignal().catch(fail) }, "＋ Signal")),

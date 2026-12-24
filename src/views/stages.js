@@ -4,6 +4,7 @@ import { h, fail, toast } from "../dom.js";
 import { pick, menu, ask, confirm } from "../pickers.js";
 import { parseSignals } from "../project.js";
 import { walk } from "../lint.js";
+import { placesOf } from "../markers.js";
 import { ruleList, whenDialog, describeWhen } from "./world.js";
 import { soundButton } from "./media-ui.js";
 import { codeToggle, pickerButton, convLink, validId } from "./content.js";
@@ -16,9 +17,6 @@ const KINDS = {
 const PLACE_ICONS = { StartPoint: "⚐", Spot: "＋" };
 
 let selected = { stage: null, object: null };
-
-// Where things are on the stage's map: Unity's last report, else what the export brought.
-const placesOf = (data, stage) => data.unity?.stagePlaces?.[stage.id] ?? stage.places ?? [];
 
 export function stages(root, ctx) {
   const p = ctx.data.project;

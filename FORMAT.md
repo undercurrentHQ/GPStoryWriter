@@ -66,7 +66,8 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
   "signals": [ {                             // declared signals (action chips)
       "name": "Go", "description": "...",
       "args": [ { "name": "location", "kind": "Location", "prefix": "", "allowList": false, "values": [] } ],
-      // kind: Text, Number, WholeNumber, Conversation, Location, StoryScene, Stage, Sound, Sprite (a value names one of those)
+      // kind: Text, Number, WholeNumber, Conversation, Location, StoryScene, Stage, Sound, Sprite (a value names one of those);
+      // topdown: StartPoint (of the stage before it), Marker (a place's id, or Player), Walker (one that walks), Emote
       "source": "LevelManagerCommands"       // catalog that declares it (GP's: CoreDialogueCommands, ScreenSignalCommands,
                                              // LevelManagerCommands (visual novels), TopdownCommands (topdown games)) ("MiniGame" for a mini game's start signal;
                                              // "StoryWriter" for one made in the tool: Unity generates its catalog
@@ -146,8 +147,8 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
           "unity": [ "runs code when used", ... ]   // export only: what only Unity changes (kept as it is)
       } ],
       "places": [ { "id": "Fridge", "kind": "Object" | "Door" | "Area" | "StartPoint" | "Spot", "name": "the object's name, if different",
-                    "x": -0.31, "y": 27.63, "facing": "Down" } ]   // export only: where things are (y up); newer: stagePlaces in
-                                             // unity-report.json. facing: start points
+                    "x": -0.31, "y": 27.63, "facing": "Down", "walks": true } ]   // export only: where things are (y up); newer:
+                                             // stagePlaces in unity-report.json. facing: start points. walks: an NPC
   } ],
 
   "miniGames": [ {
@@ -315,6 +316,8 @@ every sync and Content Check:
                                              "location": "...", "label": "SealWindow2 [option 2/2]", "message": "..." } ] },
              "Resume Test": { ... } },              // last runs (Logs/*Findings.json); at most 1000 findings each
   "stagePlaces": { "House": [ { "id": "Fridge", "kind": "Object", "x": -0.31, "y": 27.63 } ] },   // topdown: as "places" above
+  "emotes": [ "Surprise", "Question", "Dots" ],             // topdown: what an Emote signal can show (project.json's "emotes": the
+                                                            // export's list). A report or export without it doesn't say who walks
   "playthrough": { "recordedAt": "...",                     // from StoryPlaythroughMap.json, when the game has one
                    "conversations": { "Intro1": { "storyScene": "BedroomIntro", "location": "Bedroom",
                                                   "freeMove": false, "chained": false } } }

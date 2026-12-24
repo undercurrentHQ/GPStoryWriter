@@ -374,7 +374,8 @@ export const GP_INLINE_COMMANDS = [
   }
 ];
 
-// A topdown game (GP Topdown): the dialogue's and the screen's signals, and going to another stage.
+// A topdown game (GP Topdown): the dialogue's and the screen's signals, going to another
+// stage, and stage directions (emotes, walks, the camera).
 export const GP_TOPDOWN_SIGNALS = [
   ...GP_SIGNALS.filter((s) => s.source !== "LevelManagerCommands"),
   {
@@ -382,7 +383,42 @@ export const GP_TOPDOWN_SIGNALS = [
     "description": "Go to another stage.",
     "args": [
       { "name": "stage", "kind": "Stage", "allowList": false, "values": [] },
-      { "name": "startPoint", "kind": "Text", "allowList": false, "values": [] }
+      { "name": "startPoint", "kind": "StartPoint", "allowList": false, "values": [] }
+    ],
+    "source": "TopdownCommands"
+  },
+  {
+    "name": "Emote",
+    "description": "An emote pops up above someone's head (a marker Id, or Player).",
+    "args": [
+      { "name": "who", "kind": "Marker", "allowList": false, "values": [] },
+      { "name": "emote", "kind": "Emote", "allowList": false, "values": [] }
+    ],
+    "source": "TopdownCommands"
+  },
+  {
+    "name": "Walk",
+    "description": "Someone (a marker Id, or Player) walks to a marker, around what is in the way.",
+    "args": [
+      { "name": "who", "kind": "Walker", "allowList": false, "values": [] },
+      { "name": "spot", "kind": "Marker", "allowList": false, "values": [] }
+    ],
+    "source": "TopdownCommands"
+  },
+  {
+    "name": "CamTo",
+    "description": "The camera moves to a marker and stays there.",
+    "args": [
+      { "name": "spot", "kind": "Marker", "allowList": false, "values": [] },
+      { "name": "seconds", "kind": "Number", "allowList": false, "values": [] }
+    ],
+    "source": "TopdownCommands"
+  },
+  {
+    "name": "CamBack",
+    "description": "The camera moves back to the player.",
+    "args": [
+      { "name": "seconds", "kind": "Number", "allowList": false, "values": [] }
     ],
     "source": "TopdownCommands"
   }

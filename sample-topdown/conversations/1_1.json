@@ -11,7 +11,8 @@
       "speaker": "",
       "text": {
         "en": "Morning. The kite is gone from its hook."
-      }
+      },
+      "signal": "Emote_Player_Surprise"
     },
     {
       "kind": "line",
@@ -19,7 +20,8 @@
       "speaker": "Grandpa",
       "text": {
         "en": "The wind took it. Try the hill."
-      }
+      },
+      "signal": "Walk_Grandpa_Window%CamTo_Window_1"
     }
   ]
 }

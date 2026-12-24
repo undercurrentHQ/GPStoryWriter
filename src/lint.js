@@ -4,6 +4,7 @@
 import { parseSignals } from "./project.js";
 import { toAtoms } from "./richtext.js";
 import { parsePicture } from "./markup.js";
+import { PLAYER, markersOf, emotesOf, knowsWalkers, stagesOfConversation } from "./markers.js";
 
 export function lintIndex(data) {
   const p = data.project;
@@ -29,6 +30,10 @@ export function lintIndex(data) {
     locations: new Set((p.locations ?? []).map((l) => l.id)),
     storyScenes: new Set((p.storyScenes ?? []).map((s) => s.id)),
     stages: new Set((p.stages ?? []).map((s) => s.id)),
+    markers: markersOf(data),
+    emotes: new Set(emotesOf(data)),
+    knowsWalkers: knowsWalkers(data),
+    stagesOf: (name) => stagesOfConversation(data, name),
     conversations: new Set(data.conversations.map((c) => c.data.name)),
     lineIds,
   };
@@ -190,8 +195,9 @@ export function lintConversation(conv, ix) {
         continue;
       }
       s.spec.args?.forEach((arg, i) => {
-        const problem = argProblem(arg, s.args[i]);
+        const problem = argProblem(arg, s.args[i], s.args[i - 1]);
         if (problem) add(node, "error", `${s.name}: ${problem}`);
+        else if (arg.kind === "Marker" || arg.kind === "Walker") elsewhere(node, s.name, s.args[i]);
       });
     }
     if (holder.flag && !knownFlag(holder.flag)) add(node, "error", `No flag or state called ${holder.flag}.`);
@@ -219,7 +225,16 @@ export function lintConversation(conv, ix) {
     return false;
   }
 
-  function argProblem(arg, value) {
+  // A marker of a stage this conversation isn't known to play in. Someone who walks may have come along with the player.
+  let here = null;
+  function elsewhere(node, signal, id) {
+    const on = ix.markers.filter((m) => m.id === id);
+    if (id === PLAYER || !on.length || on.some((m) => m.walks)) return;
+    here ??= ix.stagesOf(conv.name);
+    if (here.size && !on.some((m) => here.has(m.stage))) add(node, "warn", `${signal}: ${id} is in ${on.map((m) => m.stage).join(", ")}, but this conversation plays in ${[...here].join(", ")}.`);
+  }
+
+  function argProblem(arg, value, before) {
     const v = value ?? "";
     if (arg.values?.length && !arg.allowList && !arg.values.includes(v)) return `“${v}” is not one of ${arg.values.join(", ")}.`;
     switch (arg.kind) {
@@ -228,6 +243,19 @@ export function lintConversation(conv, ix) {
       case "Location": return ix.locations.has(v) ? "" : `no location called ${v}.`;
       case "StoryScene": return ix.storyScenes.has(v) ? "" : `no story scene called ${v}.`;
       case "Stage": return ix.stages.has(v) ? "" : `no stage called ${v}.`;
+      // markers are made in Unity: with none known yet there is nothing to check against
+      case "StartPoint": {
+        const points = ix.markers.filter((m) => m.stage === before && m.kind === "StartPoint");
+        return !points.length || points.some((m) => m.id === v) ? "" : `${before} has no start point called ${v}.`;
+      }
+      case "Marker": return v === PLAYER || !ix.markers.length || ix.markers.some((m) => m.id === v) ? "" : `nothing on any stage has the Id ${v}.`;
+      case "Walker": {
+        if (v === PLAYER || !ix.markers.length) return "";
+        const who = ix.markers.filter((m) => m.id === v);
+        if (!who.length) return `nothing on any stage has the Id ${v}.`;
+        return !ix.knowsWalkers || who.some((m) => m.walks) ? "" : `${v} can't walk (it isn't an NPC in Unity).`;
+      }
+      case "Emote": return ix.emotes.has(v) ? "" : `no emote called ${v}.`;
       case "Conversation": return ix.conversations.has((arg.prefix ?? "") + v) ? "" : `no conversation called ${(arg.prefix ?? "") + v}.`;
       case "Sound": return ix.sounds.has(v) ? "" : `no sound called ${v}.`;
       case "Sprite": {

@@ -1,0 +1,42 @@
+// What stage directions can name (topdown games): the markers on each stage's map, who of them can walk, and the emotes.
+// All of it is made in Unity: its last report says what there is, else what the export brought.
+import { signalsIn, conversationArgs, stageStarts } from "./storyflow.js";
+
+export const PLAYER = "Player";
+const GP_EMOTES = ["Surprise", "Question", "Dots"];   // GP's own Emote Set, for a game Unity hasn't reported on yet
+
+// Where things are on a stage's map.
+export const placesOf = (data, stage) => data.unity?.stagePlaces?.[stage.id] ?? stage.places ?? [];
+
+const emotesInUnity = (data) => data.unity?.emotes ?? data.project.emotes ?? null;
+export const emotesOf = (data) => emotesInUnity(data) ?? GP_EMOTES;
+
+// Whether Unity says who can walk: a report or export from before it did has neither this nor the emotes.
+export const knowsWalkers = (data) => emotesInUnity(data) != null;
+
+// Every marker of every stage: [{ stage, id, kind, name, walks }].
+export const markersOf = (data) => (data.project.stages ?? []).flatMap((s) => placesOf(data, s).map((q) => ({ ...q, stage: s.id })));
+
+// The stages a conversation can play in, as far as the data says: where it starts, where a conversation that leads to it
+// does, and the stages it goes to itself.
+export function stagesOfConversation(data, name) {
+  const before = new Map();   // conversation → the ones that start it
+  const goesTo = new Map();
+  for (const c of data.conversations) {
+    const signals = signalsIn(c.data.body, data.signals);
+    goesTo.set(c.data.name, signals.flatMap((s) => (s.spec?.args ?? []).flatMap((a, i) => (a.kind === "Stage" && s.args[i] ? [s.args[i]] : []))));
+    for (const s of signals) for (const next of conversationArgs(s, data)) (before.get(next) ?? before.set(next, []).get(next)).push(c.data.name);
+  }
+  const starts = stageStarts(data.project);
+  const stages = new Set();
+  const seen = new Set();
+  const visit = (n) => {
+    if (seen.has(n)) return;
+    seen.add(n);
+    for (const s of starts) if (s.name === n) stages.add(s.stage);
+    for (const id of goesTo.get(n) ?? []) stages.add(id);
+    for (const b of before.get(n) ?? []) visit(b);
+  };
+  visit(name);
+  return stages;
+}

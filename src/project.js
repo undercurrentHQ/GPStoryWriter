@@ -206,6 +206,14 @@ export function refreshIndex(data) {
   // GP's own signals added since the game's list was made (a Unity export brings only what GP had then)
   const gpSources = new Set(project.signals.map((s) => s.source).filter((s) => GP_SOURCES.includes(s)));
   for (const s of isTopdown(project) ? GP_TOPDOWN_SIGNALS : GP_SIGNALS) if (gpSources.has(s.source) && !data.signals.has(s.name)) data.signals.set(s.name, s);
+  // and its own stage directions with the kinds of argument they have now: an older export calls them all Text
+  if (isTopdown(project)) {
+    for (const s of GP_TOPDOWN_SIGNALS) {
+      const mine = data.signals.get(s.name);
+      if (mine?.source !== "TopdownCommands" || mine.args?.length !== s.args.length) continue;
+      data.signals.set(s.name, { ...mine, args: mine.args.map((a, i) => (a.kind === "Text" ? { ...a, kind: s.args[i].kind } : a)) });
+    }
+  }
   data.characters = new Map(project.characters.map((c) => [c.id, c]));
   data.sceneNames = new Map(project.scenes.map((s) => [s.value, s.name]));
   data.usage = null;
