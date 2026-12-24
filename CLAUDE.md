@@ -79,6 +79,7 @@ directions; areas trigger when clicked, not when walked through. Story map for s
    Each conversation starts on no branch. Game-code signals and code on click are only logged.
 11. Done 2026-12-19: translation CSV export/import (csv.js, translate.js), Unity's Smoke/Resume Test findings in the
    report (Overview, Story map, conversation), offline: games opened before open from IndexedDB without signing in
+   (pictures too: media.js keeps the media list and every picture there, sounds once played)
    (views/project.js recentGames; `navigator` is shadowed there by the sidebar function: use window.navigator),
    "Install app" button (beforeinstallprompt), conversation groups renamed or deleted (empty only) from the sidebar ⋯.
 12. Done 2026-12-19: spell check in each text's language (richField `lang`), Ctrl+Enter (same speaker) and Alt+S (speaker

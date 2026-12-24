@@ -55,6 +55,10 @@ export async function readText(fileId) {
   return (await call(`${API}/files/${fileId}?alt=media`)).text();
 }
 
+export async function readBlob(fileId) {
+  return (await call(`${API}/files/${fileId}?alt=media`)).blob();
+}
+
 export async function readJson(fileId) {
   return JSON.parse(await readText(fileId));
 }

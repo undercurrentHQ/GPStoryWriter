@@ -2,14 +2,18 @@
 // media/covers/, media/backgrounds/, media/chat-icons/, media/sounds/). project.json names them by path ("media/covers/Bedroom.png").
 // Unity's sync downloads them and assigns them (see FORMAT.md, Media).
 import * as drive from "./drive.js";
-import { getCached, putCached } from "./store.js";
-import { token } from "./google.js";
+import { getCached, putCached, deleteCached } from "./store.js";
+import { isSignedIn } from "./google.js";
 
-const urls = new Map();   // path → object URL (this session)
+const urlsOf = (data) => (data.mediaUrls ??= new Map());   // path → object URL (this session)
 
-// path → Drive file, for the whole media tree. Built once per opened project, kept up to date by uploads.
+// path → Drive file, for the whole media tree. Built once per opened project (shared by everyone who asks meanwhile),
+// kept up to date by uploads.
 export async function mediaIndex(data) {
   if (data.media) return data.media;
+  return (data.mediaLoading ??= readIndex(data).finally(() => (data.mediaLoading = null)));
+}
+async function readIndex(data) {
   if (data.sample) {
     const index = await (await fetch(`${data.folder.id}/index.json`)).json();
     data.media = new Map((index.media ?? []).map((path) => [path, { id: path, name: path.split("/").pop() }]));
@@ -35,38 +39,91 @@ export async function mediaIndex(data) {
       } else if (map.has(p) && map.get(p).md5Checksum === f.md5Checksum) await drive.trash(f.id);
       else if (!map.has(p)) map.set(p, f);
     }
-    for (const [p, list] of subfolders) await walk(oldestFirst(list), p);
+    await drive.pool([...subfolders], 6, ([p, list]) => walk(oldestFirst(list), p));
   };
   const top = await drive.children(data.folder.id);
   const media = top.filter((f) => f.name === "media" && f.mimeType === drive.FOLDER);
   if (media.length) await walk(oldestFirst(media), "media");
   data.media = map;
   data.mediaFolders = folders;
+  saveIndex(data, map).catch(() => {});
   return map;
 }
 
-// The same at once, when it was loaded before; else undefined.
-export const mediaUrlNow = (path) => urls.get(path);
+// The list as this computer last saw it, for showing pictures at once; Drive's is read behind it. A path it doesn't have
+// is looked up in Drive's (find).
+async function savedIndex(data) {
+  if (data.media || data.sample) return mediaIndex(data);
+  data.mediaSaved ??= getCached("media-index:" + data.folder.id).catch(() => null).then((list) => (list ? new Map(list) : null));
+  const saved = await data.mediaSaved;
+  if (!saved) return mediaIndex(data);
+  if (isSignedIn()) mediaIndex(data).catch(() => {});
+  return data.media ?? saved;
+}
+async function find(data, get) {
+  const index = await savedIndex(data);
+  const found = get(index) ?? null;
+  // not signed in: never ask for it just to look for a picture
+  return found || index === data.media || !isSignedIn() ? found : get(await mediaIndex(data)) ?? null;
+}
 
-// An object URL for a media path (cached in the browser by file id + checksum), or null when there is no such file.
+// Drive's list is in: remembers it, forgets the copies of files that are gone, and lets a changed picture load again.
+async function saveIndex(data, map) {
+  const key = "media-index:" + data.folder.id;
+  const before = new Map((await getCached(key).catch(() => null)) ?? []);
+  await putCached(key, [...map].map(([path, f]) => [path, { id: f.id, name: f.name, md5Checksum: f.md5Checksum }]));
+  const ids = new Set([...map.values()].map((f) => f.id));
+  for (const [path, f] of before) {
+    if (map.get(path)?.md5Checksum !== f.md5Checksum) urlsOf(data).delete(path);
+    if (!ids.has(f.id)) await deleteCached(`media:${f.id}`);
+  }
+}
+
+// The same at once, when it was loaded before; else undefined.
+export const mediaUrlNow = (data, path) => urlsOf(data).get(path);
+
+const downloads = new Map();   // file id → the download running now
+// A media file's content: the copy on this computer while its checksum still fits, else from Drive.
+async function contentOf(file, path) {
+  const key = `media:${file.id}`;
+  const cached = await getCached(key).catch(() => null);
+  if (cached?.md5 === file.md5Checksum) return cached.blob;
+  if (!downloads.has(key)) {
+    downloads.set(key, drive.readBlob(file.id).then((blob) => {
+      putCached(key, { md5: file.md5Checksum, blob }).catch(() => {});
+      return blob;
+    }).catch((e) => { throw new Error(`Couldn't load ${path}: ${e.message}`); }).finally(() => downloads.delete(key)));
+  }
+  return downloads.get(key);
+}
+
+// An object URL for a media path (its content kept on this computer), or null when there is no such file.
 export async function mediaUrl(data, path) {
   if (!path) return null;
+  const urls = urlsOf(data);
   if (urls.has(path)) return urls.get(path);
-  const index = await mediaIndex(data);
-  const file = index.get(path);
+  const file = await find(data, (index) => index.get(path));
   if (!file) return null;
   if (data.sample) { urls.set(path, `${data.folder.id}/${path}`); return urls.get(path); }
-  const key = `media:${file.id}`;
-  let cached = await getCached(key).catch(() => null);
-  if (!cached || cached.md5 !== file.md5Checksum) {
-    const r = await fetch(`https://www.googleapis.com/drive/v3/files/${file.id}?alt=media`, { headers: { Authorization: `Bearer ${await token()}` } });
-    if (!r.ok) throw new Error(`Couldn't load ${path}: ${r.status}`);
-    cached = { md5: file.md5Checksum, blob: await r.blob() };
-    putCached(key, cached).catch(() => {});
-  }
-  const url = URL.createObjectURL(cached.blob);
-  urls.set(path, url);
-  return url;
+  const blob = await contentOf(file, path);
+  if (!urls.has(path)) urls.set(path, URL.createObjectURL(blob));
+  return urls.get(path);
+}
+
+// Copies every picture of the game to this computer, in the background after it opens, so they show at once from then
+// on. Sounds are many times bigger: each is kept once it has been played.
+export async function keepPictures(data) {
+  if (data.sample || !isSignedIn() || !navigator.onLine || navigator.connection?.saveData) return;
+  const index = await mediaIndex(data);
+  navigator.storage?.persist?.().catch(() => {});   // asks the browser not to clear them when space runs low
+  const pictures = [...index].filter(([path]) => mimeOf(path).startsWith("image/"));
+  await drive.pool(pictures, 4, async ([path, file]) => { if (isSignedIn()) await contentOf(file, path).catch(() => {}); });
+}
+
+// Forgets the copies kept on this computer.
+export async function dropMedia(folderId) {
+  const list = (await getCached("media-index:" + folderId).catch(() => null)) ?? [];
+  await Promise.all([deleteCached("media-index:" + folderId), ...list.map(([, f]) => deleteCached(`media:${f.id}`))]);
 }
 
 const MIME = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", wav: "audio/wav", ogg: "audio/ogg", mp3: "audio/mpeg" };
@@ -102,12 +159,12 @@ export async function uploadMedia(data, folder, file, name = file.name) {
   for (let n = 2; index.has(path); n++) path = `${folder}/${stem}_${n}${ext}`;
   if (data.sample) {
     index.set(path, { id: path, name: path.split("/").pop() });
-    urls.set(path, URL.createObjectURL(file));
+    urlsOf(data).set(path, URL.createObjectURL(file));
     return path;
   }
   const meta = await drive.createFile(path.split("/").pop(), await folderFor(data, folder), file, mimeOf(name));
   index.set(path, meta);
-  urls.set(path, URL.createObjectURL(file));
+  urlsOf(data).set(path, URL.createObjectURL(file));
   return path;
 }
 
@@ -195,12 +252,11 @@ export async function adoptCutIns(data) {
   return (p.cutIns = map);
 }
 
-async function namedPath(data, folder, name) {
-  const index = await mediaIndex(data);
+const namedPath = (data, folder, name) => find(data, (index) => {
   for (const path of index.keys()) {
     if (!path.startsWith(folder)) continue;
     const file = path.split("/").pop();
     if (file.slice(0, file.lastIndexOf(".")) === name) return path;
   }
   return null;
-}
+});

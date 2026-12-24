@@ -1,6 +1,7 @@
 // Loading a game's project folder from Drive (with the local cache), and importing a Unity export into a new one.
 import * as drive from "./drive.js";
 import { getCached, putCached, deleteCached } from "./store.js";
+import { dropMedia } from "./media.js";
 import { GP_SIGNALS, GP_TOPDOWN_SIGNALS, GP_INLINE_COMMANDS, GP_SOURCES } from "./gp-commands.js";
 import { GP_UI_TEXT } from "./gp-ui-text.js";
 import { sourceHash } from "./hash.js";
@@ -215,6 +216,7 @@ export async function folderType(folder) {
 
 // Forgets the copy kept on this computer.
 export async function dropCached(folderId) {
+  await dropMedia(folderId);
   const index = await getCached("index:" + folderId).catch(() => null);
   if (!index) return;
   const files = [index.project, index.uiText, index.unityMaps, index.unityLooks, ...index.conversations].filter(Boolean);

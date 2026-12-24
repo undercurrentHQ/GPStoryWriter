@@ -1,6 +1,7 @@
 // A game's project: the navigator on the left, the chosen page on the right.
 import { h, $, fail, setCrumbs } from "../dom.js";
 import * as google from "../google.js";
+import { keepPictures } from "../media.js";
 import { loadProject, indexProject, isSample, typeOf, hasPage } from "../project.js";
 import * as drive from "../drive.js";
 import { createSession } from "../session.js";
@@ -118,6 +119,7 @@ export function projectView(root, { folderId, section = "conversations", item, l
       loadUnityReport(data).then(() => dispatchEvent(new Event("gpsw:unity")), () => {});
       loadMaps(data).then(() => (data.maps || data.unityLooks) && dispatchEvent(new Event("gpsw:unity")), () => {});
       watchUnityReport(data);
+      keepPictures(data).catch(() => {});
     }, (e) => {
       progress.replaceChildren(h("span.bad", e.message));
       fail(e);

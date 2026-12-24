@@ -80,7 +80,7 @@ export const frameOf = (data, stage) => mapOf(data, stage.id) ?? frameAround(pla
 
 // Puts a picture ({ image } or { path }) into an element, now or once it is loaded.
 export function showPicture(data, el, pic, attr = "src") {
-  const now = pic.image ?? mediaUrlNow(pic.path);
+  const now = pic.image ?? mediaUrlNow(data, pic.path);
   if (now) el.setAttribute(attr, now);
   else mediaUrl(data, pic.path).then((url) => url && el.setAttribute(attr, url)).catch(() => {});
   return el;
