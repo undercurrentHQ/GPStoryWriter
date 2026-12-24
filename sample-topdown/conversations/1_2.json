@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "scene": 1,
+  "id": 2,
+  "name": "GrandpaHello",
+  "startsMiniGame": false,
+  "body": [
+    {
+      "kind": "line",
+      "lineId": 3,
+      "speaker": "Grandpa",
+      "text": {
+        "en": "Did you look on the hill?"
+      }
+    }
+  ]
+}

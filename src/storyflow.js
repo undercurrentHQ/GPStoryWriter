@@ -25,6 +25,34 @@ export function conversationArgs(s, data) {
     .filter((name) => data.byName.has(name));
 }
 
+// A topdown game's stages: every place on them that starts a conversation, [{ stage, how, name, rule }].
+export function stageStarts(project) {
+  const out = [];
+  for (const s of project.stages ?? []) {
+    const add = (name, how, rule = null) => name && out.push({ stage: s.id, how, name, rule });
+    for (const r of s.arrivalRules ?? []) add(r.conversation, `arriving in ${s.id}`, r);
+    for (const o of s.objects ?? []) {
+      const how = `${o.kind === "Area" ? "walking into" : "using"} ${o.id} in ${s.id}`;
+      for (const r of o.rules ?? []) add(r.conversation, how, r);
+      add(o.default, how);
+      add(o.locked, `${o.id} in ${s.id} is closed`);
+    }
+  }
+  return out;
+}
+
+// Every condition on a stage's objects and rules: [{ when, where }].
+export function stageConditions(project) {
+  const out = [];
+  for (const s of project.stages ?? []) {
+    for (const r of s.arrivalRules ?? []) out.push({ when: r.when, where: `arrival in ${s.id}` });
+    for (const o of s.objects ?? []) {
+      for (const when of [o.when, o.visibleWhen, ...(o.rules ?? []).map((r) => r.when)]) if (when) out.push({ when, where: `${o.id} in ${s.id}` });
+    }
+  }
+  return out;
+}
+
 // Conversation name → the story scenes it is played in, as far as the data says: a scene's preface and opening, the
 // conversations they chain to, rules that require the story scene, and mini-game follow-ups for it.
 export function storyScenesOf(data) {

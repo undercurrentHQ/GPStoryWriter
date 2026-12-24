@@ -11,7 +11,7 @@ const urls = new Map();   // path → object URL (this session)
 export async function mediaIndex(data) {
   if (data.media) return data.media;
   if (data.sample) {
-    const index = await (await fetch("sample/index.json")).json();
+    const index = await (await fetch(`${data.folder.id}/index.json`)).json();
     data.media = new Map((index.media ?? []).map((path) => [path, { id: path, name: path.split("/").pop() }]));
     return data.media;
   }
@@ -52,7 +52,7 @@ export async function mediaUrl(data, path) {
   const index = await mediaIndex(data);
   const file = index.get(path);
   if (!file) return null;
-  if (data.sample) return "sample/" + path;
+  if (data.sample) return `${data.folder.id}/${path}`;
   const key = `media:${file.id}`;
   let cached = await getCached(key).catch(() => null);
   if (!cached || cached.md5 !== file.md5Checksum) {

@@ -1,6 +1,7 @@
 // Renaming a flag or a state everywhere it is written: the Flag fields of lines and options, the conditions of
 // condition options, and location arrival rules. Uses of names, for the "used in" counts and delete checks.
 import { walk } from "./lint.js";
+import { stageConditions } from "./storyflow.js";
 
 // map(token) returns the new name for a flag / "Category.Value", or null to leave it.
 export function renameNames(data, session, map) {
@@ -45,6 +46,14 @@ export function renameNames(data, session, map) {
           q.value = map(q.value);
           rules++;
         }
+      }
+    }
+  }
+  for (const { when } of stageConditions(data.project)) {
+    for (const q of when.requirements ?? []) {
+      if ((q.kind === "Flag" || q.kind === "State") && map(q.value)) {
+        q.value = map(q.value);
+        rules++;
       }
     }
   }

@@ -1,0 +1,335 @@
+{
+  "format": 1,
+  "game": "Lost Kite",
+  "sourceLocale": "en",
+  "locales": [
+    {
+      "code": "en",
+      "name": "English"
+    },
+    {
+      "code": "ja",
+      "name": "日本語"
+    }
+  ],
+  "scenes": [
+    {
+      "value": 1,
+      "name": "Village"
+    }
+  ],
+  "nextLineId": {
+    "1": 20
+  },
+  "nextConversationId": {
+    "1": 7
+  },
+  "characters": [
+    {
+      "id": "Grandpa",
+      "hasPortrait": false,
+      "defaultExpression": "Normal",
+      "hasChatIcon": false,
+      "expressions": []
+    }
+  ],
+  "flags": [
+    {
+      "name": "SawKite",
+      "note": "The player saw the kite in the tree."
+    },
+    {
+      "name": "GotLadder"
+    }
+  ],
+  "states": [],
+  "signals": [
+    {
+      "name": "GoStage",
+      "description": "Go to another stage.",
+      "args": [
+        {
+          "name": "stage",
+          "kind": "Stage",
+          "allowList": false,
+          "values": []
+        },
+        {
+          "name": "startPoint",
+          "kind": "Text",
+          "allowList": false,
+          "values": []
+        }
+      ],
+      "source": "TopdownCommands"
+    }
+  ],
+  "inlineCommands": [
+    {
+      "name": "play",
+      "description": "Play a sound.",
+      "args": [
+        {
+          "name": "clip",
+          "kind": "Sound",
+          "allowList": false,
+          "values": []
+        }
+      ],
+      "source": "CoreDialogueCommands"
+    },
+    {
+      "name": "show",
+      "description": "Show a cut-in image.",
+      "args": [
+        {
+          "name": "sprite",
+          "kind": "Sprite",
+          "allowList": false,
+          "values": []
+        }
+      ],
+      "source": "CoreDialogueCommands"
+    },
+    {
+      "name": "showf",
+      "description": "Show a fullscreen image.",
+      "args": [
+        {
+          "name": "sprite",
+          "kind": "Sprite",
+          "allowList": false,
+          "values": []
+        }
+      ],
+      "source": "CoreDialogueCommands"
+    },
+    {
+      "name": "showi",
+      "description": "Show a cut-in icon.",
+      "args": [
+        {
+          "name": "sprite",
+          "kind": "Sprite",
+          "allowList": false,
+          "values": []
+        }
+      ],
+      "source": "CoreDialogueCommands"
+    },
+    {
+      "name": "wait",
+      "description": "Pause the typewriter.",
+      "args": [
+        {
+          "name": "seconds",
+          "kind": "Number",
+          "allowList": false,
+          "values": []
+        }
+      ],
+      "source": "CoreDialogueCommands"
+    }
+  ],
+  "storyScenes": [],
+  "locations": [],
+  "stages": [
+    {
+      "id": "Home",
+      "arrivalRules": [
+        {
+          "when": {
+            "match": "All",
+            "requirements": []
+          },
+          "conversation": "Intro",
+          "once": true,
+          "addToLog": true
+        }
+      ],
+      "arrivalDelay": 1,
+      "objects": [
+        {
+          "id": "Grandpa",
+          "kind": "Object",
+          "rules": [
+            {
+              "when": {
+                "match": "All",
+                "requirements": [
+                  {
+                    "kind": "Flag",
+                    "not": false,
+                    "value": "SawKite"
+                  }
+                ]
+              },
+              "conversation": "GrandpaLadder",
+              "once": false,
+              "addToLog": true
+            },
+            {
+              "when": {
+                "match": "All",
+                "requirements": []
+              },
+              "conversation": "GrandpaHello",
+              "once": false,
+              "addToLog": true
+            }
+          ]
+        },
+        {
+          "id": "FrontDoor",
+          "kind": "Door",
+          "to": "Hill",
+          "startPoint": "Path"
+        }
+      ],
+      "places": [
+        {
+          "id": "Bed",
+          "kind": "StartPoint",
+          "x": -4,
+          "y": 2,
+          "facing": "Right"
+        },
+        {
+          "id": "Grandpa",
+          "kind": "Object",
+          "x": 1,
+          "y": 1
+        },
+        {
+          "id": "FrontDoor",
+          "kind": "Door",
+          "x": 4,
+          "y": -2
+        },
+        {
+          "id": "Porch",
+          "kind": "StartPoint",
+          "x": 4,
+          "y": -1,
+          "facing": "Up"
+        },
+        {
+          "id": "Clock",
+          "kind": "Object",
+          "x": -1,
+          "y": 3
+        }
+      ]
+    },
+    {
+      "id": "Hill",
+      "arrivalRules": [],
+      "objects": [
+        {
+          "id": "Tree",
+          "kind": "Object",
+          "rules": [
+            {
+              "when": {
+                "match": "All",
+                "requirements": [
+                  {
+                    "kind": "Flag",
+                    "not": false,
+                    "value": "GotLadder"
+                  }
+                ]
+              },
+              "conversation": "KiteDown",
+              "once": false,
+              "addToLog": true
+            },
+            {
+              "when": {
+                "match": "All",
+                "requirements": []
+              },
+              "conversation": "KiteStuck",
+              "once": false,
+              "addToLog": true
+            }
+          ]
+        },
+        {
+          "id": "Lookout",
+          "kind": "Area",
+          "when": {
+            "match": "All",
+            "requirements": [
+              {
+                "kind": "Flag",
+                "not": true,
+                "value": "SawKite"
+              }
+            ]
+          },
+          "rules": [
+            {
+              "when": {
+                "match": "All",
+                "requirements": []
+              },
+              "conversation": "KiteStuck",
+              "once": true,
+              "addToLog": true
+            }
+          ]
+        },
+        {
+          "id": "HomeGate",
+          "kind": "Door",
+          "to": "Home",
+          "startPoint": "Porch"
+        },
+        {
+          "id": "ForestGate",
+          "kind": "Door",
+          "locked": "GateClosed"
+        }
+      ],
+      "places": [
+        {
+          "id": "Path",
+          "kind": "StartPoint",
+          "x": -6,
+          "y": -2,
+          "facing": "Right"
+        },
+        {
+          "id": "HomeGate",
+          "kind": "Door",
+          "x": -7,
+          "y": -2
+        },
+        {
+          "id": "Lookout",
+          "kind": "Area",
+          "x": 0,
+          "y": 0
+        },
+        {
+          "id": "Tree",
+          "kind": "Object",
+          "x": 3,
+          "y": 2
+        },
+        {
+          "id": "ForestGate",
+          "kind": "Door",
+          "x": 7,
+          "y": 1
+        }
+      ]
+    }
+  ],
+  "items": [],
+  "miniGames": [],
+  "sounds": [],
+  "sprites": [],
+  "media": true
+}

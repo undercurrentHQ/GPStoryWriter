@@ -5,6 +5,7 @@
 // What only the game's code does (its own signals, code on click) is listed in the log, not played.
 import { conversationStarts } from "../places.js";
 import { h, fail } from "../dom.js";
+import { GP_SOURCES } from "../gp-commands.js";
 import { mediaUrl, soundPath } from "../media.js";
 import { layersOf, portraitPreview } from "./media-ui.js";
 import { describeCondition } from "../markup.js";
@@ -381,7 +382,7 @@ function openPlayer(ctx, opts) {
           log(`🎮 Starts mini game ${game.id}`, ".signal");
         } else {
           const known = p.signals.find((x) => x.name === name);
-          log(`Signal ${s}${known && !["LevelManagerCommands", "CoreDialogueCommands"].includes(known.source) ? " (the game's code)" : ""}`, ".signal");
+          log(`Signal ${s}${known && !GP_SOURCES.includes(known.source) ? " (the game's code)" : ""}`, ".signal");
         }
       }
     }

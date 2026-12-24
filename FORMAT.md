@@ -21,7 +21,7 @@ shared with the Unity project's service account as Editor.
 A local export from Unity (`Tools > GP Tools > Story Writer > Export Project`) has the same layout, in
 `StoryWriterExport/` in the Unity project folder. The tool imports it once to create the Drive folder. A game started in
 the tool ("Start a new game") begins with one conversation group, one story scene `Chapter1` starting in the room `Room1`
-and opening with the conversation `Opening`, and the signals of GP's own catalogs (`src/gp-commands.js`); Unity's `Set Up New Game` makes
+and opening with the conversation `Opening` (a topdown game: one stage `Stage1` with that conversation on arrival), and the signals of GP's own catalogs (`src/gp-commands.js`); Unity's `Set Up New Game` makes
 what the sync needs in a fresh project. Conversation groups are added in the tool (New conversation → New group).
 
 All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (forward compatibility).
@@ -66,8 +66,9 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
   "signals": [ {                             // declared signals (action chips)
       "name": "Go", "description": "...",
       "args": [ { "name": "location", "kind": "Location", "prefix": "", "allowList": false, "values": [] } ],
-      // kind: Text, Number, WholeNumber, Conversation, Location, StoryScene, Sound, Sprite (a value names one of those)
-      "source": "LevelManagerCommands"       // catalog that declares it ("MiniGame" for a mini game's start signal;
+      // kind: Text, Number, WholeNumber, Conversation, Location, StoryScene, Stage, Sound, Sprite (a value names one of those)
+      "source": "LevelManagerCommands"       // catalog that declares it (GP's: CoreDialogueCommands, ScreenSignalCommands,
+                                             // LevelManagerCommands (visual novels), TopdownCommands (topdown games)) ("MiniGame" for a mini game's start signal;
                                              // "StoryWriter" for one made in the tool: Unity generates its catalog
                                              // entry and a handler stub in the game's code)
   } ],
@@ -124,6 +125,31 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
 
   "items": [ { "id": "Phone", "icon": "media/item-icons/..." } ],            // name / description: ui-text keys "<id>" and "<id>_desc"
 
+  "stages": [ {                              // topdown games only (GP Topdown): the maps the player walks in. A project with
+                                             // "stages" is a topdown game: storyScenes, locations and miniGames are empty.
+                                             // Unity owns each map and where things are; the tool owns what they say and when.
+                                             // The first stage is where a new game starts.
+      "id": "House", "code": true,
+      "prefab": "Assets/.../Stage_House.prefab",   // export only
+      "ambience": "clipName" | null,
+      "arrivalRules": [ Rule ], "arrivalDelay": 5,   // seconds before the arrival conversation (absent: 0)
+      "objects": [ {                         // by the Id of their Stage Marker in Unity. One not listed keeps what it has in
+                                             // Unity; one Unity doesn't have yet is reported by the sync until it is placed
+          "id": "Fridge", "kind": "Object" | "Door" | "Area",
+          "when": <condition> | null,        // Object: can be used; Door: can go through; Area: triggers. Absent: always
+          "visibleWhen": <condition> | null, // Object: is there. Absent: always
+          "rules": [ Rule ], "default": "ConversationName",   // Object, Area: first rule met, else default
+          "to": "Hallway", "startPoint": "HouseDoor",         // Door: the stage it leads to and where (absent: its first
+                                             // start point). No "to" and no "toDoor": a way that stays closed
+          "toDoor": "Id",                    // export only: a door of the same stage it leads to (set in Unity)
+          "locked": "ConversationName",      // Door: said when they can't go through
+          "unity": [ "runs code when used", ... ]   // export only: what only Unity changes (kept as it is)
+      } ],
+      "places": [ { "id": "Fridge", "kind": "Object" | "Door" | "Area" | "StartPoint" | "Spot", "name": "the object's name, if different",
+                    "x": -0.31, "y": 27.63, "facing": "Down" } ]   // export only: where things are (y up); newer: stagePlaces in
+                                             // unity-report.json. facing: start points
+  } ],
+
   "miniGames": [ {
       "id": "Dial", "startSignal": "StartDial", "playerControl": "FreeMove" | "UI" | "Custom",
       "instructionKey": "", "playedAt": "LocationId" | null,
@@ -164,7 +190,7 @@ there (not more than 5 at once).
 ```
 
 Requirement: `{ "kind": "Flag" | "State" | "ConversationRead" | "Item" | "StoryScene", "not": false, "value": "..." }`
-(value: flag name, `Category.Value`, conversation name, item id or story scene id).
+(value: flag name, `Category.Value`, conversation name, item id, or story scene id; in a topdown game a stage id).
 
 ## ui-text.json
 
@@ -288,6 +314,7 @@ every sync and Content Check:
                              "findings": [ { "severity": "Error", "conversation": "SealWindow2", "storyScene": "...",
                                              "location": "...", "label": "SealWindow2 [option 2/2]", "message": "..." } ] },
              "Resume Test": { ... } },              // last runs (Logs/*Findings.json); at most 1000 findings each
+  "stagePlaces": { "House": [ { "id": "Fridge", "kind": "Object", "x": -0.31, "y": 27.63 } ] },   // topdown: as "places" above
   "playthrough": { "recordedAt": "...",                     // from StoryPlaythroughMap.json, when the game has one
                    "conversations": { "Intro1": { "storyScene": "BedroomIntro", "location": "Bedroom",
                                                   "freeMove": false, "chained": false } } }

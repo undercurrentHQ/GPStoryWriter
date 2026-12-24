@@ -3,7 +3,7 @@
 // Unity's sync builds the assets from them.
 import { playStory } from "./player.js";
 import { h, hue, fail, toast } from "../dom.js";
-import { parseSignals, gpUiText } from "../project.js";
+import { parseSignals, gpUiText, isTopdown } from "../project.js";
 import { pick, menu, ask, confirm } from "../pickers.js";
 import { renameNames, portraitUses } from "../rename.js";
 import { localePicker, SECTIONS } from "./project.js";
@@ -11,9 +11,10 @@ import { imageSlot, portraitDialog, portraitPreview, layersOf, soundButton, choo
 import { importMedia, uploadMedia, adoptCutIns, cutInPath } from "../media.js";
 import * as drive from "../drive.js";
 import { locations, miniGames } from "./world.js";
+import { stages } from "./stages.js";
 import { translateView, addLanguage, moveLanguage, removeLanguage } from "./translate.js";
 import { searchView } from "./search.js";
-import { storyScenesOf } from "../storyflow.js";
+import { storyScenesOf, stageConditions } from "../storyflow.js";
 import { walk } from "../lint.js";
 import { marksView } from "./marks.js";
 import { mapView } from "./map.js";
@@ -32,7 +33,7 @@ const ARG_KINDS = [
 ];
 
 export function contentView(root, ctx) {
-  const pages = { conversations: overview, story, characters, locations, items, minigames: miniGames, flags, signals, sounds, cutins: cutIns, text: uiText, translate: translateView, search: searchView, marks: marksView, map: mapView };
+  const pages = { conversations: overview, stages, story, characters, locations, items, minigames: miniGames, flags, signals, sounds, cutins: cutIns, text: uiText, translate: translateView, search: searchView, marks: marksView, map: mapView };
   const title = SECTIONS.find(([id]) => id === ctx.section)?.[1] ?? "Overview";
   const draw = () => {
     const scroll = document.scrollingElement.scrollTop;
@@ -146,6 +147,7 @@ function usage(ctx) {
   for (const loc of ctx.data.project.locations) {
     for (const r of loc.arrivalRules ?? []) for (const q of r.when?.requirements ?? []) if (q.kind === "Flag" || q.kind === "State") bump(u.flagsRead, q.value, "arrival at " + loc.id);
   }
+  for (const { when, where } of stageConditions(ctx.data.project)) for (const q of when.requirements ?? []) if (q.kind === "Flag" || q.kind === "State") bump(u.flagsRead, q.value, where);
   return (ctx.data.usage = u);
 }
 
@@ -211,8 +213,7 @@ function overview(root, ctx) {
       stat(words.toLocaleString(), `${unit(p.sourceLocale)} of text`),
       h("div.stat", { title: "At 400 characters or 230 words a minute" }, h("b", readingTime(words, p.sourceLocale)), h("span.muted", "to read")),
       stat(p.characters.length, "characters"),
-      stat(p.locations.length, "locations"),
-      stat(p.storyScenes.length, "story scenes")),
+      ...(isTopdown(p) ? [stat(p.stages.length, "stages")] : [stat(p.locations.length, "locations"), stat(p.storyScenes.length, "story scenes")])),
     h("h2", "Translation"),
     h("div.progress-list", p.locales.map((l, i) => {
       const done = u.translated.get(l.code) ?? 0;

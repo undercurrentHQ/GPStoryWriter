@@ -3,7 +3,7 @@
 import { h, fail, toast } from "../dom.js";
 import { pick, menu, ask, confirm } from "../pickers.js";
 import { describeCondition } from "../markup.js";
-import { parseSignals } from "../project.js";
+import { parseSignals, isTopdown } from "../project.js";
 import { mediaUrl } from "../media.js";
 import { imageSlot, soundButton } from "./media-ui.js";
 import { textField, setText, toggle, codeToggle, pickerButton, convLink, validId } from "./content.js";
@@ -172,12 +172,14 @@ function flagItems(p) {
   return items;
 }
 
+const kindsOf = (ctx) => (isTopdown(ctx.data.project) ? KINDS.map(([k, label]) => [k, k === "StoryScene" ? "in the stage" : label]) : KINDS);
+
 function valueItems(ctx, kind) {
   const p = ctx.data.project;
   switch (kind) {
     case "ConversationRead": return [...ctx.data.byName.keys()].sort().map((n) => ({ value: n, label: n, icon: "💬" }));
     case "Item": return p.items.map((i) => ({ value: i.id, label: i.id, icon: "◇" }));
-    case "StoryScene": return p.storyScenes.map((s) => ({ value: s.id, label: s.id, icon: "🎬" }));
+    case "StoryScene": return isTopdown(p) ? p.stages.map((s) => ({ value: s.id, label: s.id, icon: "🗺" })) : p.storyScenes.map((s) => ({ value: s.id, label: s.id, icon: "🎬" }));
     default: return flagItems(p);
   }
 }
@@ -199,9 +201,9 @@ export function whenDialog(ctx, when) {
           h("select.input", { onchange: (e) => (r.not = e.target.value === "not") },
             h("option", { value: "is", selected: !r.not }, "is"), h("option", { value: "not", selected: r.not }, "is not")),
           h("select.input", { onchange: (e) => { r.kind = e.target.value; r.value = ""; draw(); } },
-            KINDS.map(([k, label]) => h("option", { value: k, selected: r.kind === k }, label))),
+            kindsOf(ctx).map(([k, label]) => h("option", { value: k, selected: r.kind === k }, label))),
           h(`button.btn.cond-value${r.value ? "" : ".faint"}`, { type: "button", onclick: async (e) => {
-            const v = await pick(e.currentTarget, { title: KINDS.find(([k]) => k === r.kind)[1], items: valueItems(ctx, r.kind), current: r.value, search: true });
+            const v = await pick(e.currentTarget, { title: kindsOf(ctx).find(([k]) => k === r.kind)[1], items: valueItems(ctx, r.kind), current: r.value, search: true });
             if (v) { r.value = v; draw(); }
           } }, r.value || "Pick…"),
           h("button.mini", { type: "button", title: "Remove", onclick: () => { rows.splice(i, 1); draw(); } }, "✕"))),
@@ -244,13 +246,13 @@ export function ruleList(ctx, rules, onChange) {
       r.conversation && ctx.data.byName.has(r.conversation) ? convLink(ctx, r.conversation) : null,
       toggle("once", r.once !== false, (v) => { r.once = v; change(); }, "Only while the conversation is unread"),
       toggle("log", r.addToLog !== false, (v) => { r.addToLog = v; change(); }, "Its lines go to the dialogue log"),
-      r.presentation ? h("span.chip", { title: "Staged by the location's script" }, "🎭 ", r.presentation) : null,
+      r.presentation ? h("span.chip", { title: `Staged by the ${isTopdown(ctx.data.project) ? "stage" : "location"}'s script` }, "🎭 ", r.presentation) : null,
       h("span.spacer"),
       h("button.mini", { type: "button", title: "More", onclick: (e) => menu(e.currentTarget, [
         i > 0 ? { icon: "↑", label: "Check earlier", run: () => { [rules[i - 1], rules[i]] = [rules[i], rules[i - 1]]; change(); } } : null,
         i < rules.length - 1 ? { icon: "↓", label: "Check later", run: () => { [rules[i + 1], rules[i]] = [rules[i], rules[i + 1]]; change(); } } : null,
         { icon: "🎭", label: r.presentation ? "Change the presentation key…" : "Presentation key…", run: async () => {
-          const v = await ask({ title: "Presentation key", label: "Staged by the location's script (PresentConversation). Empty: none.", value: r.presentation ?? "" });
+          const v = await ask({ title: "Presentation key", label: `Staged by the ${isTopdown(ctx.data.project) ? "stage" : "location"}'s script (PresentConversation). Empty: none.`, value: r.presentation ?? "" });
           if (v == null) return;
           if (v.trim()) r.presentation = v.trim();
           else delete r.presentation;

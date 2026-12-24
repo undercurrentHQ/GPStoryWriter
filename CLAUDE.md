@@ -6,7 +6,7 @@ owner. Data lives in Google Drive (one folder per game, format in `FORMAT.md`); 
 
 ## Rules
 - `FORMAT.md` is the contract with Unity. A change to the data shape changes both sides in the same piece of work:
-  the C# model (`StoryProjectModel.cs`), converter and applier, and this app. Bump `format` for breaking changes.
+  the C# model (`StoryProjectModel.cs`), converter and applier (topdown: `GP Topdown/Integrations/StoryWriter/`), and this app. Bump `format` for breaking changes.
 - Keep unknown JSON keys when rewriting a file (the C# side does the same with `[JsonExtensionData]`).
 - The tool is the only writer of the story. It assigns LineIds (`project.nextLineId`, per scene) and conversation ids;
   a LineId is never reused or changed (it is the translation key).
@@ -24,6 +24,12 @@ owner. Data lives in Google Drive (one folder per game, format in `FORMAT.md`); 
 - `views/conversation.js` edits the tree in place; every structural change goes through `edit()` (undo + save + redraw).
   Text is a `richtext.js` field (atoms model; markup in, markup out). `lint.js` mirrors the Content Check's checks.
 - Groups nest: rows carry dotted branch paths (FORMAT.md, Rows); option values stay local and dot-free.
+
+## Topdown games
+A project with `stages` (`isTopdown` in project.js) is a topdown game (GP Topdown): its story hangs on stages (views/stages.js)
+instead of story scenes, locations and mini games, whose pages are hidden (`sectionsOf`). Maps are made in Unity: the tool
+only says what doors, things and areas say and when, by their marker Ids. `#/p/sample-topdown` is a made-up one.
+Not there yet: playing stages in the browser, a story map for stages, stage directions (walk to, face) as actions.
 
 ## Phases (plan)
 1. Import from Unity, browse read-only, Unity auto-sync (done).

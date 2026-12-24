@@ -28,6 +28,7 @@ export function lintIndex(data) {
     sprites: new Set(p.sprites ?? []),
     locations: new Set((p.locations ?? []).map((l) => l.id)),
     storyScenes: new Set((p.storyScenes ?? []).map((s) => s.id)),
+    stages: new Set((p.stages ?? []).map((s) => s.id)),
     conversations: new Set(data.conversations.map((c) => c.data.name)),
     lineIds,
   };
@@ -226,6 +227,7 @@ export function lintConversation(conv, ix) {
       case "WholeNumber": return /^-?\d+$/.test(v) ? "" : `${arg.name} should be a whole number, not “${v}”.`;
       case "Location": return ix.locations.has(v) ? "" : `no location called ${v}.`;
       case "StoryScene": return ix.storyScenes.has(v) ? "" : `no story scene called ${v}.`;
+      case "Stage": return ix.stages.has(v) ? "" : `no stage called ${v}.`;
       case "Conversation": return ix.conversations.has((arg.prefix ?? "") + v) ? "" : `no conversation called ${(arg.prefix ?? "") + v}.`;
       case "Sound": return ix.sounds.has(v) ? "" : `no sound called ${v}.`;
       case "Sprite": {

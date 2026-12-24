@@ -6,7 +6,7 @@
 // Ctrl+Z / Ctrl+Y undo outside a text field.
 import { playConversation } from "./player.js";
 import { layersOf, portraitPreview, hoverPreview, cutInImage, showCutIn, playSound } from "./media-ui.js";
-import { whatFollows, conversationArgs } from "../storyflow.js";
+import { whatFollows, conversationArgs, stageStarts } from "../storyflow.js";
 import { conversationStarts, walkPlaces } from "../places.js";
 import { mediaUrl, cutInPath } from "../media.js";
 import { openRoom } from "./world.js";
@@ -14,7 +14,7 @@ import { reveal as revealOnPage } from "../jump.js";
 import { validId } from "./content.js";
 import { h, hue, branchHue, toast, fail, modal } from "../dom.js";
 import { renderText, describeCondition, parsePicture, pictureParam, pictureLabel, PICTURE_FADE } from "../markup.js";
-import { parseSignals } from "../project.js";
+import { parseSignals, isTopdown } from "../project.js";
 import { richField } from "../richtext.js";
 import { pick, menu, ask, confirm, closePopover } from "../pickers.js";
 import { lintIndex, lintConversation, walk } from "../lint.js";
@@ -230,6 +230,11 @@ export function conversationView(root, ctx, fileName, startLine = null) {
   const noPlace = { loc: null, pic: null, black: false };
 
   function startBadge() {
+    if (isTopdown(data.project)) {
+      const s = stageStarts(data.project).find((x) => x.name === conv.name);
+      if (s) return h("a.badge.place-badge", { href: `#/p/${ctx.folderId ?? data.folder.id}/stages/${s.stage}`, title: `Starts when ${s.how}. Click to open the stage.` }, `📍 ${s.how}`);
+      return h("span.badge.place-unknown", { title: "Give it to a door, a thing or an area on the Stages page, or start it from another conversation (Next_)." }, start ? `📍 ${start.why}` : "📍 nothing starts it yet");
+    }
     if (!start) {
       return h("span.badge.place-unknown", { title: "Nothing says where it starts yet: make it a story scene's opening, a room's arrival rule or hotspot click, a mini game's follow-up, or start it from another conversation (Next_)." }, "📍 place unknown");
     }
@@ -1174,6 +1179,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     switch (arg.kind) {
       case "Location": return fromList((data.project.locations ?? []).map((l) => l.id), "📍");
       case "StoryScene": return fromList((data.project.storyScenes ?? []).map((s) => s.id), "🎬");
+      case "Stage": return fromList((data.project.stages ?? []).map((s) => s.id), "🗺");
       case "Sound": return fromList(data.project.sounds ?? [], "♪");
       case "Sprite": return fromList(data.project.sprites ?? [], "🖼");
       case "Conversation": {

@@ -1,6 +1,7 @@
 // Ctrl+K: one box to jump to any conversation, line, character, flag, state, location, item, mini game, story scene,
 // signal or page by name (or a line by its id or its text).
 import { h } from "./dom.js";
+import { isTopdown } from "./project.js";
 
 let getCtx = null;
 let installed = false;
@@ -17,7 +18,8 @@ export function installJump(ctxGetter) {
   });
 }
 
-const PAGES = [["conversations", "Overview"], ["search", "Search"], ["marks", "Marks"], ["story", "Story scenes"], ["map", "Story map"],
+const VN_ONLY = new Set(["story", "map", "locations", "minigames"]);
+const PAGES = [["conversations", "Overview"], ["search", "Search"], ["marks", "Marks"], ["stages", "Stages"], ["story", "Story scenes"], ["map", "Story map"],
   ["characters", "Characters"], ["locations", "Locations"], ["items", "Items"], ["minigames", "Mini games"], ["flags", "Flags & states"],
   ["signals", "Signals"], ["sounds", "Sounds"], ["text", "UI text"], ["translate", "Translation"]];
 
@@ -27,12 +29,16 @@ function entries(ctx) {
   const name = (key) => data.text(key, locale) ?? data.text(key, p.sourceLocale);
   const page = (section, find) => ({ href: `${base}/${section}`, find });
   const list = [];
-  for (const [id, label] of PAGES) list.push({ kind: "Page", label, ...page(id) });
+  for (const [id, label] of PAGES) if (isTopdown(p) ? !VN_ONLY.has(id) : id !== "stages") list.push({ kind: "Page", label, ...page(id) });
   for (const c of data.conversations) list.push({ kind: "Conversation", label: c.data.name, sub: data.sceneNames.get(c.data.scene), href: `${base}/conversations/${encodeURIComponent(c.file.name)}` });
   for (const c of p.characters) list.push({ kind: "Character", label: c.id, sub: name(c.id), ...page("characters", c.id) });
   for (const f of p.flags) list.push({ kind: "Flag", label: f.name, ...page("flags", f.name) });
   for (const s of p.states) list.push({ kind: "State", label: s.category, sub: s.values.join(", "), ...page("flags", s.category) });
   for (const l of p.locations ?? []) list.push({ kind: "Location", label: l.id, ...page("locations", l.id) });
+  for (const s of p.stages ?? []) {
+    list.push({ kind: "Stage", label: s.id, href: `${base}/stages/${s.id}` });
+    for (const o of s.objects ?? []) list.push({ kind: o.kind ?? "Object", label: o.id, sub: s.id, href: `${base}/stages/${s.id}` });
+  }
   for (const i of p.items ?? []) list.push({ kind: "Item", label: i.id, ...page("items", i.id) });
   for (const g of p.miniGames ?? []) list.push({ kind: "Mini game", label: g.id, ...page("minigames", g.id) });
   for (const s of p.storyScenes ?? []) list.push({ kind: "Story scene", label: s.id, ...page("story", s.id) });

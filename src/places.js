@@ -6,6 +6,7 @@
 // play-through played it. Inside a conversation, Go_ signals (any "Go…" signal with a Location argument) move it,
 // [$showf:…] and ShowF_ (its last picture, when several are joined by &) put a picture over it until HideImage or
 // HideF_, also in the conversations it goes on to, and the stay-black / stay-white fades hide it until a fade in.
+import { stageStarts } from "./storyflow.js";
 import { parseSignals } from "./project.js";
 import { parsePicture } from "./markup.js";
 
@@ -110,6 +111,7 @@ export function conversationStarts(data) {
       add(hs.default, at(l.id), `clicking ${hs.id} in ${l.id}`);
     }
   }
+  for (const s of stageStarts(p)) add(s.name, at(null), s.how);
   for (const g of p.miniGames ?? []) {
     for (const f of g.followUps ?? []) if (f.location ?? g.playedAt) add(f.conversation, at(f.location ?? g.playedAt), `after the mini game ${g.id}`);
   }

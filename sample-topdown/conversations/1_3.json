@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "scene": 1,
+  "id": 3,
+  "name": "GrandpaLadder",
+  "startsMiniGame": false,
+  "body": [
+    {
+      "kind": "line",
+      "lineId": 4,
+      "speaker": "Grandpa",
+      "text": {
+        "en": "In the tree, eh? Take the ladder."
+      },
+      "flag": "GotLadder"
+    }
+  ]
+}

@@ -5,6 +5,7 @@ import { deleteCached } from "./store.js";
 import { ask, confirm } from "./pickers.js";
 import { parseSignals, refreshIndex } from "./project.js";
 import { walk } from "./lint.js";
+import { stageStarts } from "./storyflow.js";
 import { renderReadOnly } from "./views/readonly.js";
 import { diffConversation, renderDiff } from "./diff.js";
 
@@ -39,6 +40,7 @@ export function references(data, name) {
     if (s.opening === name) unity.push(`story scene ${s.id} (opening)`);
   }
   for (const l of p.locations ?? []) if ((l.arrivalRules ?? []).some((r) => r.conversation === name)) unity.push(`arriving at ${l.id}`);
+  for (const how of new Set(stageStarts(p).filter((x) => x.name === name).map((x) => x.how))) unity.push(how);
   for (const m of p.miniGames ?? []) if ((m.followUps ?? []).some((f) => f.conversation === name)) unity.push(`after the mini game ${m.id}`);
   return { signals, unity };
 }

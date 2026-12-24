@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "scene": 1,
+  "id": 6,
+  "name": "GateClosed",
+  "startsMiniGame": false,
+  "body": [
+    {
+      "kind": "line",
+      "lineId": 9,
+      "speaker": "",
+      "text": {
+        "en": "The gate to the forest is closed."
+      }
+    }
+  ]
+}

@@ -11,7 +11,7 @@ const UNITY_ONLY = new Set(["Text overflow", "Fonts"]);
 
 export async function loadUnityReport(data) {
   if (data.sample) {
-    try { const r = await fetch("sample/" + REPORT_FILE); data.unity = r.ok ? await r.json() : null; } catch { data.unity = null; }
+    try { const r = await fetch(`${data.folder.id}/${REPORT_FILE}`); data.unity = r.ok ? await r.json() : null; } catch { data.unity = null; }
     return;
   }
   if (data.offline) return;

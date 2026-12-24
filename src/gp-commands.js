@@ -1,11 +1,11 @@
-// The signals and inline commands GP's own catalogs declare (CoreDialogueCommands, LevelManagerCommands), for a game
+// The signals and inline commands GP's own catalogs declare (CoreDialogueCommands, ScreenSignalCommands, LevelManagerCommands), for a game
 // made in the tool: a Unity export brings its own list. Copied from an export; update it when GP's catalogs change.
 export const GP_SIGNALS = [
   {
     "name": "BlackFlash",
     "description": "Flash the screen black.",
     "args": [],
-    "source": "LevelManagerCommands"
+    "source": "ScreenSignalCommands"
   },
   {
     "name": "BlackIn",
@@ -18,7 +18,7 @@ export const GP_SIGNALS = [
         "values": []
       }
     ],
-    "source": "LevelManagerCommands"
+    "source": "ScreenSignalCommands"
   },
   {
     "name": "BlackOut",
@@ -31,7 +31,7 @@ export const GP_SIGNALS = [
         "values": []
       }
     ],
-    "source": "LevelManagerCommands"
+    "source": "ScreenSignalCommands"
   },
   {
     "name": "BlackOutStay",
@@ -44,7 +44,7 @@ export const GP_SIGNALS = [
         "values": []
       }
     ],
-    "source": "LevelManagerCommands"
+    "source": "ScreenSignalCommands"
   },
   {
     "name": "CamShake",
@@ -62,7 +62,7 @@ export const GP_SIGNALS = [
     "name": "ClearPortraits",
     "description": "Remove all portraits.",
     "args": [],
-    "source": "LevelManagerCommands"
+    "source": "ScreenSignalCommands"
   },
   {
     "name": "EndMission",
@@ -169,7 +169,7 @@ export const GP_SIGNALS = [
         "values": []
       }
     ],
-    "source": "LevelManagerCommands"
+    "source": "ScreenSignalCommands"
   },
   {
     "name": "HideIcon",
@@ -219,7 +219,7 @@ export const GP_SIGNALS = [
         "values": []
       }
     ],
-    "source": "LevelManagerCommands"
+    "source": "ScreenSignalCommands"
   },
   {
     "name": "NextStoryScene",
@@ -244,7 +244,7 @@ export const GP_SIGNALS = [
         "values": []
       }
     ],
-    "source": "LevelManagerCommands"
+    "source": "ScreenSignalCommands"
   },
   {
     "name": "Wait",
@@ -263,7 +263,7 @@ export const GP_SIGNALS = [
     "name": "WhiteFlash",
     "description": "Flash the screen white.",
     "args": [],
-    "source": "LevelManagerCommands"
+    "source": "ScreenSignalCommands"
   },
   {
     "name": "WhiteIn",
@@ -276,7 +276,7 @@ export const GP_SIGNALS = [
         "values": []
       }
     ],
-    "source": "LevelManagerCommands"
+    "source": "ScreenSignalCommands"
   },
   {
     "name": "WhiteOut",
@@ -289,7 +289,7 @@ export const GP_SIGNALS = [
         "values": []
       }
     ],
-    "source": "LevelManagerCommands"
+    "source": "ScreenSignalCommands"
   },
   {
     "name": "WhiteOutStay",
@@ -302,7 +302,7 @@ export const GP_SIGNALS = [
         "values": []
       }
     ],
-    "source": "LevelManagerCommands"
+    "source": "ScreenSignalCommands"
   }
 ];
 
@@ -373,3 +373,20 @@ export const GP_INLINE_COMMANDS = [
     "source": "CoreDialogueCommands"
   }
 ];
+
+// A topdown game (GP Topdown): the dialogue's and the screen's signals, and going to another stage.
+export const GP_TOPDOWN_SIGNALS = [
+  ...GP_SIGNALS.filter((s) => s.source !== "LevelManagerCommands"),
+  {
+    "name": "GoStage",
+    "description": "Go to another stage.",
+    "args": [
+      { "name": "stage", "kind": "Stage", "allowList": false, "values": [] },
+      { "name": "startPoint", "kind": "Text", "allowList": false, "values": [] }
+    ],
+    "source": "TopdownCommands"
+  }
+].sort((a, b) => (a.name < b.name ? -1 : 1));
+
+// The catalogs GP itself declares (any other source is the game's own code).
+export const GP_SOURCES = ["CoreDialogueCommands", "ScreenSignalCommands", "LevelManagerCommands", "TopdownCommands"];

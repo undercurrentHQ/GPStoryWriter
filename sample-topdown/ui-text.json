@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "strings": {
+    "game_title": {
+      "en": "Lost Kite"
+    },
+    "Grandpa": {
+      "en": "Grandpa",
+      "ja": "おじいちゃん"
+    }
+  }
+}

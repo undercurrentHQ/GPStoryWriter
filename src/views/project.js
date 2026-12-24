@@ -1,7 +1,7 @@
 // A game's project: the navigator on the left, the chosen page on the right.
 import { h, $, fail, setCrumbs } from "../dom.js";
 import * as google from "../google.js";
-import { loadProject, indexProject, SAMPLE } from "../project.js";
+import { loadProject, indexProject, isTopdown, isSample } from "../project.js";
 import { createSession } from "../session.js";
 import { newConversation } from "../conversations.js";
 import { importFlow } from "../importer.js";
@@ -36,6 +36,7 @@ export const SECTIONS = [
   ["conversations", "Overview"],
   ["search", "Search"],
   ["marks", "Marks"],
+  ["stages", "Stages"],
   ["story", "Story scenes"],
   ["map", "Story map"],
   ["characters", "Characters"],
@@ -50,12 +51,16 @@ export const SECTIONS = [
   ["translate", "Translation"],
 ];
 
+// The pages of this kind of game: a topdown game's story hangs on its stages, a visual novel's on story scenes and rooms.
+const VN_ONLY = new Set(["story", "map", "locations", "minigames"]);
+export const sectionsOf = (project) => SECTIONS.filter(([id]) => (isTopdown(project) ? !VN_ONLY.has(id) : id !== "stages"));
+
 // Games opened on this computer (their copy is kept in IndexedDB): listed on the start page, openable offline.
 const RECENT_KEY = "gpsw:recent";
 const offlineOk = new Set();
 export const recentGames = () => { try { return JSON.parse(localStorage.getItem(RECENT_KEY)) ?? []; } catch { return []; } };
 function rememberGame(id, name) {
-  if (id === SAMPLE) return;
+  if (isSample(id)) return;
   const list = recentGames().filter((g) => g.id !== id);
   list.unshift({ id, name, at: Date.now() });
   localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 12)));
@@ -63,7 +68,7 @@ function rememberGame(id, name) {
 
 export function projectView(root, { folderId, section = "conversations", item, line }) {
   // offline (or choosing to): the copy kept on this computer opens without signing in; edits save once online again
-  if (folderId !== SAMPLE && !google.isSignedIn() && !(current?.folderId === folderId) && window.navigator.onLine && !offlineOk.has(folderId)) {
+  if (!isSample(folderId) && !google.isSignedIn() && !(current?.folderId === folderId) && window.navigator.onLine && !offlineOk.has(folderId)) {
     const recent = recentGames().find((g) => g.id === folderId);
     root.append(h("section.card.narrow", h("p", "Sign in to open this game."),
       h("button.btn.primary", { type: "button", onclick: () => google.signInByButton().then(() => dispatchEvent(new HashChangeEvent("hashchange")), fail) }, "Sign in with Google"),
@@ -133,8 +138,8 @@ function render(root, data, section, item, line) {
 function navigator(ctx) {
   const { data, base, section, item } = ctx;
   const nav = h("nav.side");
-  for (const [id, label] of SECTIONS) {
-    nav.append(h(`a.side-link${section === id && !item ? ".active" : ""}`, { href: `${base}/${id}` }, label));
+  for (const [id, label] of sectionsOf(data.project)) {
+    nav.append(h(`a.side-link${section === id && !(item && id === "conversations") ? ".active" : ""}`, { href: `${base}/${id}` }, label));
   }
 
   // conversations, grouped by scene

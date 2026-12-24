@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "scene": 1,
+  "id": 1,
+  "name": "Intro",
+  "startsMiniGame": false,
+  "body": [
+    {
+      "kind": "line",
+      "lineId": 1,
+      "speaker": "",
+      "text": {
+        "en": "Morning. The kite is gone from its hook."
+      }
+    },
+    {
+      "kind": "line",
+      "lineId": 2,
+      "speaker": "Grandpa",
+      "text": {
+        "en": "The wind took it. Try the hill."
+      }
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 // Loading a game's project folder from Drive (with the local cache), and importing a Unity export into a new one.
 import * as drive from "./drive.js";
 import { getCached, putCached } from "./store.js";
-import { GP_SIGNALS, GP_INLINE_COMMANDS } from "./gp-commands.js";
+import { GP_SIGNALS, GP_TOPDOWN_SIGNALS, GP_INLINE_COMMANDS, GP_SOURCES } from "./gp-commands.js";
 import { GP_UI_TEXT } from "./gp-ui-text.js";
 import { sourceHash } from "./hash.js";
 
@@ -11,7 +11,7 @@ export const FORMAT = 1;
 
 // Returns { folder, project, uiText, conversations: [{ file, data }], offline }.
 export async function loadProject(folderId, onProgress, { cacheOnly = false } = {}) {
-  if (folderId === SAMPLE) return loadSample();
+  if (isSample(folderId)) return loadSample(folderId);
   let index;
   let offline = false;
   try {
@@ -42,18 +42,19 @@ export async function loadProject(folderId, onProgress, { cacheOnly = false } = 
 }
 
 // A made-up game shipped with the app (sample/), to try the Story Writer without signing in.
-export const SAMPLE = "sample";
+export const SAMPLE = "sample", SAMPLE_TOPDOWN = "sample-topdown";
+export const isSample = (id) => id === SAMPLE || id === SAMPLE_TOPDOWN;
 
-async function loadSample() {
+async function loadSample(id) {
   const get = async (path) => {
-    const r = await fetch("sample/" + path);
-    if (!r.ok) throw new Error(`sample/${path}: ${r.status}`);
+    const r = await fetch(`${id}/${path}`);
+    if (!r.ok) throw new Error(`${id}/${path}: ${r.status}`);
     return r.json();
   };
   const index = await get("index.json");
   const project = await get("project.json");
   const conversations = await Promise.all(index.conversations.map(async (name) => ({ file: { id: name, name }, data: await get("conversations/" + name) })));
-  return { folder: { id: SAMPLE, name: project.game + " (sample)" }, files: {}, project, uiText: await get("ui-text.json"), conversations, offline: false, sample: true };
+  return { folder: { id, name: project.game + " (sample)" }, files: {}, project, uiText: await get("ui-text.json"), conversations, offline: false, sample: true };
 }
 
 async function listProjectFiles(folderId) {
@@ -134,7 +135,7 @@ export function gpUiText(game, sourceLocale, localeCodes, existing = {}) {
   return { strings, translatedFrom };
 }
 
-export function newProjectFiles(game, sourceLocale, locales) {
+export function newProjectFiles(game, sourceLocale, locales, { topdown = false } = {}) {
   const scene = 1;
   const text = (s) => ({ [sourceLocale]: s });
   const project = {
@@ -152,8 +153,14 @@ export function newProjectFiles(game, sourceLocale, locales) {
     items: [], miniGames: [], sounds: [], sprites: [],
     media: true,
   };
+  if (topdown) {
+    Object.assign(project, {
+      signals: structuredClone(GP_TOPDOWN_SIGNALS), storyScenes: [], locations: [],
+      stages: [{ id: "Stage1", arrivalRules: [{ when: { match: "All", requirements: [] }, conversation: "Opening", once: true, addToLog: true }], objects: [] }],
+    });
+  }
   const gp = gpUiText(game, sourceLocale, locales.map((l) => l.code));
-  const uiText = { format: FORMAT, strings: { ...gp.strings, scene_Chapter1: text("Chapter 1"), location_room1: text("Room 1") }, translatedFrom: gp.translatedFrom };
+  const uiText = { format: FORMAT, strings: topdown ? gp.strings : { ...gp.strings, scene_Chapter1: text("Chapter 1"), location_room1: text("Room 1") }, translatedFrom: gp.translatedFrom };
   const opening = {
     format: FORMAT, scene, id: 1, name: "Opening", startsMiniGame: false,
     body: [{ kind: "line", lineId: 1, speaker: "", text: text("") }],
@@ -171,6 +178,9 @@ export async function createProject(files) {
   for (const c of files.conversations) await drive.createFile(c.name, convFolder.id, json(c.data));
   return folder;
 }
+
+// A topdown game has stages (walked maps made in Unity) in place of story scenes, locations and mini games.
+export const isTopdown = (project) => Array.isArray(project.stages);
 
 // ---- Lookups used by the views --------------------------------------------------------------
 
@@ -194,8 +204,8 @@ export function refreshIndex(data) {
   data.conversations.sort((a, b) => a.data.scene - b.data.scene || a.data.id - b.data.id);
   data.signals = new Map(project.signals.map((s) => [s.name, s]));
   // GP's own signals added since the game's list was made (a Unity export brings only what GP had then)
-  const gpSources = new Set(project.signals.map((s) => s.source).filter((s) => s === "LevelManagerCommands" || s === "CoreDialogueCommands"));
-  for (const s of GP_SIGNALS) if (gpSources.has(s.source) && !data.signals.has(s.name)) data.signals.set(s.name, s);
+  const gpSources = new Set(project.signals.map((s) => s.source).filter((s) => GP_SOURCES.includes(s)));
+  for (const s of isTopdown(project) ? GP_TOPDOWN_SIGNALS : GP_SIGNALS) if (gpSources.has(s.source) && !data.signals.has(s.name)) data.signals.set(s.name, s);
   data.characters = new Map(project.characters.map((c) => [c.id, c]));
   data.sceneNames = new Map(project.scenes.map((s) => [s.value, s.name]));
   data.usage = null;

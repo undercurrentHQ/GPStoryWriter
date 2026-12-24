@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "scene": 1,
+  "id": 5,
+  "name": "KiteDown",
+  "startsMiniGame": false,
+  "body": [
+    {
+      "kind": "line",
+      "lineId": 7,
+      "speaker": "",
+      "text": {
+        "en": "The ladder is just long enough."
+      }
+    },
+    {
+      "kind": "action",
+      "lineId": 8,
+      "signal": "GoStage_Home_Porch"
+    }
+  ]
+}

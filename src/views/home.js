@@ -91,6 +91,7 @@ function newGameCard() {
   });
   source.addEventListener("change", sync);
   sync();
+  const kind = h("select.input", h("option", { value: "vn" }, "Visual novel (rooms, story scenes)"), h("option", { value: "topdown" }, "Topdown (stages the player walks in)"));
   const email = serviceAccountInput();
   const button = h("button.btn.primary", { type: "button", onclick: create }, "Create the game");
 
@@ -102,7 +103,7 @@ function newGameCard() {
     button.disabled = true;
     status.textContent = "Creating…";
     try {
-      const folder = await createProject(newProjectFiles(game, source.value, locales));
+      const folder = await createProject(newProjectFiles(game, source.value, locales, { topdown: kind.value === "topdown" }));
       const shared = await shareWithUnity(folder, email);
       status.replaceChildren(...connectUnity(folder, shared, true), " ", h("a", { href: `#/p/${folder.id}` }, "Open it and start writing →"));
       toast("Game created");
@@ -116,9 +117,10 @@ function newGameCard() {
 
   return h("section.card",
     h("h2", "Start a new game"),
-    h("p.hint", "Write the story here first; make the Unity project whenever you're ready. The game starts with one story scene, in the room “Room1”, that opens with the conversation “Opening”."),
+    h("p.hint", "Write the story here first; make the Unity project whenever you're ready. The game starts with one place (a visual novel's room “Room1”, a topdown game's stage “Stage1”) and the conversation “Opening”."),
     h("div.form-grid",
       h("label", "Name"), name,
+      h("label", "Kind"), kind,
       h("label", "Written in"), source,
       h("label", "Languages"), h("div.checks", boxes.map((b) => b.label)),
       h("label", "Unity's service account"), h("div", email, h("p.hint.small", "Optional: the ", h("code", "client_email"), " in the Unity project's key file, so Unity can read the story."))),
@@ -164,7 +166,7 @@ function importCard() {
   );
 }
 
-const sampleLink = () => h("p.hint", h("a", { href: "#/p/sample" }, "Look around a sample game"), " (no sign-in needed).");
+const sampleLink = () => h("p.hint", h("a", { href: "#/p/sample" }, "Look around a sample game"), " or ", h("a", { href: "#/p/sample-topdown" }, "a topdown one"), " (no sign-in needed).");
 
 export function copyable(text) {
   return h("button.copy", { type: "button", title: "Copy", onclick: () => navigator.clipboard.writeText(text).then(() => toast("Copied")) }, h("code", text), " ⧉");

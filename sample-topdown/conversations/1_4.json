@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "scene": 1,
+  "id": 4,
+  "name": "KiteStuck",
+  "startsMiniGame": false,
+  "body": [
+    {
+      "kind": "line",
+      "lineId": 5,
+      "speaker": "",
+      "text": {
+        "en": "There it is, high in the branches."
+      }
+    },
+    {
+      "kind": "line",
+      "lineId": 6,
+      "speaker": "",
+      "text": {
+        "en": "You can't reach it."
+      },
+      "flag": "SawKite"
+    }
+  ]
+}
