@@ -965,6 +965,7 @@ function openPlayer(ctx, opts) {
     renderState();
     if (startAt?.pic) showPicture(full, startAt.pic, 0);     // already on screen when it starts here
     if (startAt?.cut) showPicture(cut, startAt.cut, 0);
+    if (startAt?.icon) showPicture(icon, startAt.icon, 0);
     conversationMode(runId).catch((e) => { if (e !== "stop") fail(e); });
   }
 

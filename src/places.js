@@ -6,20 +6,22 @@
 // play-through played it. Inside a conversation, Go_ signals (any "Go…" signal with a Location argument) move it,
 // [$showf:…] and ShowF_ (its last picture, when several are joined by &) put a picture over it until
 // HideF_, also in the conversations it goes on to, and the stay-black / stay-white fades hide it until a fade in.
-// [$show:…] puts a cut-in in front until HideImage or the conversation's end. As in the game, a line's signals run when
+// [$show:…] puts a cut-in in front until HideImage or the conversation's end, [$showi:…] an icon until HideIcon or the end. As in the game, a line's signals run when
 // it appears (the line itself is already in the new place), its pictures while its text types.
 import { stageStarts, storyScenesOf, conversationArgs } from "./storyflow.js";
 import { parseSignals } from "./project.js";
 import { parsePicture } from "./markup.js";
 
-const PICTURE = /\[\$(showf?):([^\]]*)\]/g;
+const PICTURE = /\[\$(show[fi]?):([^\]]*)\]/g
+const SHOWS = { show: "cut", showi: "icon", showf: "pic" };;
 const COVER = new Set(["BlackOutStay", "WhiteOutStay"]);
 const UNCOVER = new Set(["BlackIn", "WhiteIn"]);
 
-// A place: { loc, pic, black, cut } (pic: the fullscreen picture's name; black: a full-screen fade covers the room;
-// cut: the cut-in in front, null for none). The cut-in isn't part of where the line is, so it never makes a place fresh.
+// A place: { loc, pic, black, cut, icon } (pic: the fullscreen picture's name; black: a full-screen fade covers the room;
+// cut, icon: the cut-in and icon in front, null for none). These two aren't part of where the line is, so they never
+// make a place fresh.
 const same = (a, b) => a.loc === b.loc && a.pic === b.pic && a.black === b.black;
-const copy = (s) => ({ loc: s.loc, pic: s.pic, black: s.black, cut: s.cut ?? null });
+const copy = (s) => ({ loc: s.loc, pic: s.pic, black: s.black, cut: s.cut ?? null, icon: s.icon ?? null });
 
 function movesTo(s) {
   if (!s.name.startsWith("Go")) return null;
@@ -30,7 +32,7 @@ function movesTo(s) {
 // Runs a conversation's body from `start`. onLine(key, place, fresh): each line and choice header in story
 // order (fresh: the place differs from the line before it). onStart(name, place, why): a conversation this one
 // starts. Branches go from the place before them; after them the story goes on from the place they all reach; what
-// they differ in (location, picture, fade, cut-in) stays as it was before them.
+// they differ in (location, picture, fade, cut-in, icon) stays as it was before them.
 // onLine(key, place, fresh, before): before is the place without the line's own signals and pictures.
 export function walkPlaces(data, body, start, onLine, onStart = () => {}) {
   const p = data.project;
@@ -39,18 +41,19 @@ export function walkPlaces(data, body, start, onLine, onStart = () => {}) {
     for (const s of parseSignals(raw, data.signals)) {
       const to = movesTo(s);
       if (to) { place.loc = to; place.black = false; }
-      else if (s.name === "HideImage") place.cut = null;    // cut-ins only: a fullscreen picture stays until HideF_
+      else if (s.name === "HideImage") place.cut = null;    // the cut-in only: a fullscreen picture stays until HideF_
+      else if (s.name === "HideIcon") place.icon = null;
       else if (s.name === "HideF") place.pic = null;
       else if (s.name === "ShowF" && s.args[0]) place.pic = s.args[0].split("&").pop() || place.pic;
       else if (COVER.has(s.name)) place.black = true;
       else if (UNCOVER.has(s.name)) place.black = false;
     }
   };
-  // the conversations its signals start: they go on from here, without the cut-in
+  // the conversations its signals start: they go on from here, without the cut-in and icon
   const starts = (raw, place) => {
     for (const s of parseSignals(raw, data.signals)) {
       for (const [i, a] of (s.spec?.args ?? []).entries()) {
-        if (a.kind === "Conversation" && s.args[i]) onStart((a.prefix ?? "") + s.args[i], { ...copy(place), cut: null }, `chained from this conversation`);
+        if (a.kind === "Conversation" && s.args[i]) onStart((a.prefix ?? "") + s.args[i], { ...copy(place), cut: null, icon: null }, `chained from this conversation`);
       }
       const game = (p.miniGames ?? []).find((g) => g.startSignal === s.name);
       for (const f of game?.followUps ?? []) {
@@ -62,7 +65,7 @@ export function walkPlaces(data, body, start, onLine, onStart = () => {}) {
   const record = (key, holder, place, last, before) => {
     for (const [, cmd, param] of (holder.text?.[src] ?? "").matchAll(PICTURE)) {
       const name = parsePicture(param).name;
-      if (name) place[cmd === "showf" ? "pic" : "cut"] = name;
+      if (name) place[SHOWS[cmd]] = name;
     }
     onLine(key, copy(place), !last.place || !same(last.place, place), before);
     last.place = copy(place);
@@ -98,7 +101,7 @@ export function walkPlaces(data, body, start, onLine, onStart = () => {}) {
       starts(arm.signal, inner);
       if (!list(arm.body, inner, innerLast)) ends.push(inner);
     }
-    if (ends.length) for (const k of ["loc", "pic", "black", "cut"]) if (ends.every((e) => e[k] === ends[0][k])) place[k] = ends[0][k];
+    if (ends.length) for (const k of ["loc", "pic", "black", "cut", "icon"]) if (ends.every((e) => e[k] === ends[0][k])) place[k] = ends[0][k];
     last.place = copy(place);
   };
   list(body, copy(start), { place: null });

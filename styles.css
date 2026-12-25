@@ -158,10 +158,12 @@ h1 .badge.type { margin-left: 12px; vertical-align: middle; font-weight: 500; }
 .place-chip { margin-left: auto; font: inherit; font-size: 12px; color: var(--muted); background: rgb(0 0 0 / 0.45); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; cursor: pointer; }
 button.place-chip:hover { color: var(--text); border-color: var(--accent); }
 .place-chip + .mini.more { margin-left: 0; }
-/* the cut-in on screen during the line */
+/* the cut-in and the icon on screen during the line */
 .cut-frame { flex: none; align-self: center; display: grid; place-items: center; min-width: 48px; max-width: 112px; height: 60px; padding: 3px; overflow: hidden; font: inherit; font-size: 11px; background: rgb(0 0 0 / 0.6); border: 1px solid rgb(255 255 255 / 0.35); border-radius: 4px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.5); cursor: pointer; }
 .cut-frame:hover { border-color: var(--accent); }
 .cut-frame img { display: block; max-width: 104px; height: 52px; object-fit: contain; }
+.cut-frame.icon { min-width: 40px; max-width: 76px; height: 40px; }
+.cut-frame.icon img { max-width: 68px; height: 32px; }
 .place-badge { cursor: pointer; }
 .place-unknown { opacity: 0.6; }
 .speaker { font-weight: 650; color: var(--text); }

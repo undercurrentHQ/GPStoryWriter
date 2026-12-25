@@ -266,9 +266,9 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     return h("button.place-chip", { type: "button", title: `In ${place.loc}. Click to open the location.`, onclick: () => openRoom(ctx, place.loc) }, `📍 ${place.loc}`);
   }
 
-  // The cut-in on screen during a line, in a small frame at the right of its card.
-  function cutInFrame(name) {
-    const el = h("button.cut-frame", { type: "button", title: `Cut-in ${name} (shown until HideImage or the end of the conversation). Click to see it.`, onclick: () => showCutIn(ctx, name) },
+  // The cut-in and the icon (kind: "cut" / "icon") on screen during a line, in small frames at the right of its card.
+  function cutInFrame(kind, name) {
+    const el = h(`button.cut-frame.${kind}`, { type: "button", title: `${kind === "icon" ? "Icon" : "Cut-in"} ${name} (shown until ${kind === "icon" ? "HideIcon" : "HideImage"} or the end of the conversation). Click to see it.`, onclick: () => showCutIn(ctx, name) },
       h("span.dim", `🖼 ${name}`));
     placeUrl({ pic: name }).then((url) => { if (url) el.replaceChildren(h("img", { src: url, alt: name })); });
     return el;
@@ -282,15 +282,15 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     walkPlaces(data, conv.body, start?.place ?? noPlace, (key, place, fresh) => at.set(String(key), { place, fresh }));
     for (const card of root.querySelectorAll(".card.line[data-line]")) {
       const found = at.get(card.dataset.line);
-      const frame = card.querySelector(".cut-frame");
-      const cut = found?.place.cut ?? "";
-      if ((frame?.dataset.name ?? "") !== cut) {
+      for (const kind of ["cut", "icon"]) {
+        const frame = card.querySelector(`.cut-frame.${kind}`);
+        const name = found?.place[kind] ?? "";
+        if ((frame?.dataset.name ?? "") === name) continue;
         frame?.remove();
-        if (cut) {
-          const el = cutInFrame(cut);
-          el.dataset.name = cut;
-          card.querySelector(".line-body").after(el);
-        }
+        if (!name) continue;
+        const el = cutInFrame(kind, name);
+        el.dataset.name = name;
+        ((kind === "icon" && card.querySelector(".cut-frame.cut")) || card.querySelector(".line-body")).after(el);
       }
       const { place, fresh } = found ?? { place: noPlace };
       if (place.black || (!place.loc && !place.pic)) card.classList.remove("has-place");
