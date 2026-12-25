@@ -263,6 +263,12 @@ export function refreshIndex(data) {
 }
 
 // "Go_Hall%Wait_1" → [{ name: "Go", args: ["Hall"], spec }, ...]
+// Only a sound's name may contain "_" (StopSound_loop_rain_2), as in GP's DialogueCommandSpec.SplitArgs.
+function joinSound(args, spec) {
+  const extra = args.length - (spec.args?.length ?? 0);
+  const k = spec.args?.findIndex((a) => a.kind === "Sound") ?? -1;
+  return extra > 0 && k >= 0 ? [...args.slice(0, k), args.slice(k, k + extra + 1).join("_"), ...args.slice(k + extra + 1)] : args;
+}
 export function parseSignals(value, signals) {
   if (!value) return [];
   return value.split("%").filter(Boolean).map((one) => {
@@ -274,7 +280,7 @@ export function parseSignals(value, signals) {
       const name = parts.slice(0, n).join("_");
       const spec = signals.get(name);
       if (!spec) continue;
-      const found = { name, args: parts.slice(n), spec };
+      const found = { name, args: joinSound(parts.slice(n), spec), spec };
       if ((spec.args?.length ?? 0) === found.args.length) return found;
       loose ??= found;
     }

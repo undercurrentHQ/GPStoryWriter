@@ -9,9 +9,9 @@ import { conversationStarts, walkPlaces } from "../places.js";
 import { h, fail } from "../dom.js";
 import { GP_SOURCES } from "../gp-commands.js";
 import { mediaUrl, soundPath, cutInPath } from "../media.js";
-import { layersOf, portraitPreview } from "./media-ui.js";
+import { layersOf, portraitPreview, isLoop } from "./media-ui.js";
 import { describeCondition, parsePicture, PICTURE_FADE } from "../markup.js";
-import { isTopdown } from "../project.js";
+import { isTopdown, parseSignals } from "../project.js";
 import { stageStarts, sceneAfter } from "../storyflow.js";
 import { stagesOfConversation, pickUpOf } from "../markers.js";
 import { stageView } from "./stage-view.js";
@@ -181,7 +181,7 @@ function openPlayer(ctx, opts) {
     runId++;
     timers.forEach(clearTimeout);
     timers.clear();
-    sounds.forEach((a) => a.pause());
+    for (const s of sounds) { s.stopped = true; s.audio?.pause(); }
     sounds.clear();
     advance = null;
     fadeNumber++;
@@ -359,13 +359,34 @@ function openPlayer(ctx, opts) {
     return path ? mediaUrl(data, path).catch(() => null) : null;
   }
   async function play(name) {
+    const loop = isLoop(name);
+    if (loop) stopSound(name);     // the game starts the same sound again
+    const s = { name, audio: null, stopped: false };
+    sounds.add(s);
     const url = await soundUrl(name);
-    if (!url) return log(`♪ ${name} (no sound file)`, ".dim");
-    const a = new Audio(url);
-    sounds.add(a);
-    a.onended = () => sounds.delete(a);
+    if (!url) { sounds.delete(s); return log(`♪ ${name} (no sound file)`, ".dim"); }
+    if (s.stopped) return;
+    const a = s.audio = new Audio(url);
+    a.loop = loop;
+    a.onended = () => sounds.delete(s);
     a.play().catch(() => {});
-    log(`♪ ${name}`, ".dim");
+    log(`♪ ${name}${loop ? " (loops until it is stopped)" : ""}`, ".dim");
+  }
+  function stopSound(name, seconds = 0) {
+    let found = false;
+    for (const s of [...sounds]) {
+      if (s.name !== name) continue;
+      found = s.stopped = true;
+      sounds.delete(s);
+      const a = s.audio;
+      if (!a) continue;
+      const step = seconds > 0 ? 0.05 / seconds : 1;
+      const timer = setInterval(() => {
+        a.volume = Math.max(0, a.volume - step);
+        if (a.volume <= 0 || closed) { a.pause(); clearInterval(timer); }
+      }, 50);
+    }
+    return found;
   }
   let ambienceName = null;
   async function playAmbience(name) {
@@ -552,6 +573,9 @@ function openPlayer(ctx, opts) {
         hidePicture(icon);
       } else if (name === "ClearPortraits") {
         clearPortraits();
+      } else if (name === "StopSound" && args.length > 1) {
+        const [sound, fade] = parseSignals(s, data.signals)[0].args;
+        log(stopSound(sound, Number(fade) || 0) ? `♪ ${sound} stops` : `StopSound: ${sound} isn't playing`, ".dim");
       } else if (name === "Wait") {
         wait = number(0, 0);
       } else if (name === "FreeMove" || name === "Mission") {

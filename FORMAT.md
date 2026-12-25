@@ -84,7 +84,7 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
   "signals": [ {                             // declared signals (action chips)
       "name": "Go", "description": "...",
       "args": [ { "name": "location", "kind": "Location", "prefix": "", "allowList": false, "values": [] } ],
-      // kind: Text, Number, WholeNumber, Conversation, Location, StoryScene, Stage, Sound, Sprite (a value names one of those);
+      // kind: Text, Number, WholeNumber, Conversation, Location, StoryScene, Stage, Sound, Sprite (a value names one of those; only a Sound's may contain "_");
       // topdown: StartPoint (of the stage before it), Marker (a place's id, or Player), Walker (one that walks), Emote,
       // Action (an own action in animationSets, or Idle: ends one)
       "location": "Hall",                    // optional, for one made in the tool: the location (topdown: "stage") whose own

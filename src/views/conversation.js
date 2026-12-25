@@ -5,7 +5,7 @@
 // removes it, Alt+↑/↓ moves it, Ctrl+C / Ctrl+V with nothing selected copies the line / pastes it below, Ctrl+1/2/3 colors the selection red/green/blue, Ctrl+0 makes it plain,
 // Ctrl+Z / Ctrl+Y undo outside a text field.
 import { playConversation } from "./player.js";
-import { layersOf, portraitPreview, hoverPreview, cutInImage, showCutIn, playSound } from "./media-ui.js";
+import { layersOf, portraitPreview, hoverPreview, cutInImage, showCutIn, playSound, isLoop } from "./media-ui.js";
 import { whatFollows, conversationArgs, stageStarts } from "../storyflow.js";
 import { ownActionNames, lookOfMarker, hasAction } from "../looks.js";
 import { PLAYER, markersOf, emotesOf, knowsWalkers, stagesOfConversation } from "../markers.js";
@@ -1252,7 +1252,7 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
     if (holder.sfx) out.push(drags(h("span.chip.sfx.split",
       h("button.chip-play", { type: "button", title: "Play", onclick: () => playSound(ctx, holder.sfx).catch(fail) }, "▶"),
       h("button.chip-label", {
-      type: "button", title: "Plays a sound", disabled: translating,
+      type: "button", title: isLoop(holder.sfx) ? "Plays a sound that loops until StopSound_ or the game's code stops it" : "Plays a sound", disabled: translating,
       onclick: (e) => {
         const anchor = e.currentTarget;
         menu(anchor, [
@@ -1296,6 +1296,10 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
           } } : null,
           { icon: "⏳", label: "Wait…", ...quickHint("Wait", "Wait_: hides the text box for some seconds before this line"), run: async () => {
             const s = await pickWait();
+            if (s) edit(() => setSignals(holder, [...signals, s]));
+          } },
+          { icon: "🔇", label: "Stop a sound…", ...quickHint("StopSound", "StopSound_: fades out a sound that loops until it is stopped"), run: async () => {
+            const s = await pickStopSound(anchor);
             if (s) edit(() => setSignals(holder, [...signals, s]));
           } },
           ...(isTopdown(data.project) ? STAGE_DIRECTIONS.map(([icon, label, name, hint]) => ({ icon, label, ...quickHint(name, `${name}${data.signals.get(name)?.args?.length ? "_" : ""}: ${hint}`), run: async () => {
@@ -1416,6 +1420,15 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
     const seconds = await ask({ title: `Go to ${id}`, label: "Seconds the screen stays black", value: "2",
       validate: (x) => (/^\d+(\.\d+)?$/.test(x.trim()) ? "" : "A number of seconds, e.g. 2.") });
     return seconds == null ? null : { name: way, args: [id, seconds.trim()], spec: data.signals.get(way) };
+  }
+
+  async function pickStopSound(anchor) {
+    const all = data.project.sounds ?? [];
+    const name = await pick(anchor, { title: "Stop a sound", search: true, items: [...all.filter(isLoop), ...all.filter((s) => !isLoop(s))].map((s) => ({ value: s, label: s, icon: isLoop(s) ? "🔁" : "♪" })) });
+    if (!name) return null;
+    const seconds = await ask({ title: `Stop ${name}`, label: "Seconds to fade out (0 = at once)", value: "1",
+      validate: (x) => (/^\d+(\.\d+)?$/.test(x.trim()) ? "" : "A number of seconds, e.g. 1.") });
+    return seconds == null ? null : { name: "StopSound", args: [name, seconds.trim()], spec: data.signals.get("StopSound") };
   }
 
   async function pickWait() {

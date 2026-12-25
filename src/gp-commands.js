@@ -247,6 +247,25 @@ export const GP_SIGNALS = [
     "source": "ScreenSignalCommands"
   },
   {
+    "name": "StopSound",
+    "description": "Fade out a sound that is playing, e.g. a loop started by a line.",
+    "args": [
+      {
+        "name": "clip",
+        "kind": "Sound",
+        "allowList": false,
+        "values": []
+      },
+      {
+        "name": "fadeSeconds",
+        "kind": "Number",
+        "allowList": false,
+        "values": []
+      }
+    ],
+    "source": "CoreDialogueCommands"
+  },
+  {
     "name": "Wait",
     "description": "Hide the text box and wait before showing this entry.",
     "args": [

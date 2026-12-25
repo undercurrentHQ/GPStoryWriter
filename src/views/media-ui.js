@@ -286,6 +286,9 @@ export async function showCutIn(ctx, name) {
   return modal({ title: name, body, wide: true, actions: [{ label: "Close", kind: "primary", value: true }] });
 }
 
+// Unity makes a sound loop when its file name has "loop" in it (a tick in its Sound Library can say otherwise).
+export const isLoop = (name) => name.includes("loop");
+
 // Plays a sound by name (again: stops it).
 export async function playSound(ctx, name) {
   if (playing) {
