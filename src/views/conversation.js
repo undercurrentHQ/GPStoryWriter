@@ -494,7 +494,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
       { icon: "✎", label: "Change…", run: async () => {
         let v;
         if (atom.cmd === "wait") v = await ask({ title: "Pause", label: "Seconds", value: atom.param ?? "0.5", validate: (x) => (/^\d+(\.\d+)?$/.test(x) ? "" : "Type a number of seconds.") });
-        else if (atom.cmd === "show" || atom.cmd === "showf") {
+        else if (["show", "showi", "showf"].includes(atom.cmd)) {
           const current = parsePicture(atom.param);
           const name = await choosePicture(chipEl, current.name);
           const chosen = name && (await pictureOptions(name, { ...current, cmd: atom.cmd }));
@@ -1055,7 +1055,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
             if (v) edit(() => { holder.sfx = v; });
           } },
           withPortrait && !holder.portrait ? { icon: "🙂", label: "Show a portrait…", run: () => pickPortrait(anchor, holder, null) } : null,
-          holder.kind === "line" && holder.variable == null ? { icon: "🖼", label: "Show a picture…", hint: "A cut-in or fullscreen picture, where the cursor is in the text", run: async () => {
+          holder.kind === "line" && holder.variable == null ? { icon: "🖼", label: "Show a picture…", hint: "A cut-in, icon or fullscreen picture, where the cursor is in the text", run: async () => {
             const name = await choosePicture(anchor);
             const chosen = name && (await pictureOptions(name, { cmd: "show" }));
             if (!chosen) return;
@@ -1115,25 +1115,27 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     render();
   }
 
-  // ---- Pictures in the text: [$show:Name,0.3,pop] / [$showf:Name,0,shake] ------------------------
+  // ---- Pictures in the text: [$show:Name,0.3,pop] / [$showi:Name] / [$showf:Name,0,shake] ---------
 
   function choosePicture(anchor, current = null) {
     const items = (data.project.sprites ?? []).map((s) => ({ value: s, label: s, icon: "🖼" }));
     return pick(anchor, { title: "Picture", items, current, search: true, emptyText: "No pictures yet: add one on the Cut-ins page." });
   }
 
-  // Cut-in or fullscreen, fade-in time, pop out / shake. Resolves to { cmd, param } or null.
+  // Cut-in, icon (no options) or fullscreen, fade-in time, pop out / shake. Resolves to { cmd, param } or null.
   async function pictureOptions(name, { cmd = "show", fade = null, pop = false, shake = false } = {}) {
-    let kind = cmd === "showf" ? "showf" : "show";
+    let kind = ["showi", "showf"].includes(cmd) ? cmd : "show";
     let fadeTouched = fade != null;
-    const fadeInput = h("input.input", { type: "number", min: "0", step: "0.1", value: String(fade ?? PICTURE_FADE[kind]), style: "width: 6em",
+    const fadeInput = h("input.input", { type: "number", min: "0", step: "0.1", value: String(fade ?? PICTURE_FADE[kind] ?? PICTURE_FADE.show), style: "width: 6em",
       oninput: () => { fadeTouched = true; } });
     const popBox = h("input", { type: "checkbox", checked: pop });
     const shakeBox = h("input", { type: "checkbox", checked: shake });
+    const fadeRow = h("label", "Fade in ", fadeInput, " seconds (0 = at once)");
     const popRow = h("label.check", popBox, " Pop out");
     const shakeRow = h("label.check", shakeBox, " Screen shake");
     const draw = () => {
-      if (!fadeTouched) fadeInput.value = String(PICTURE_FADE[kind]);
+      if (!fadeTouched && PICTURE_FADE[kind] != null) fadeInput.value = String(PICTURE_FADE[kind]);
+      fadeRow.hidden = kind === "showi";
       popRow.hidden = kind !== "show";
       shakeRow.hidden = kind !== "showf";
     };
@@ -1142,11 +1144,12 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     draw();
     const body = h("div.picture-options",
       await cutInImage(ctx, name),
-      h("div", radio("show", "Cut-in (center)"), "  ", radio("showf", "Fullscreen")),
-      h("label", "Fade in ", fadeInput, " seconds (0 = at once)"),
+      h("div", radio("show", "Cut-in (center)"), "  ", radio("showi", "Icon (right)"), "  ", radio("showf", "Fullscreen")),
+      fadeRow,
       popRow, shakeRow);
     const ok = await modal({ title: `Show ${name}`, body, actions: [{ label: "Cancel", value: false }, { label: "Insert", kind: "primary", value: true }] });
     if (!ok) return null;
+    if (kind === "showi") return { cmd: kind, param: name };
     const seconds = Number(fadeInput.value);
     const fadeOut = fadeInput.value.trim() !== "" && Number.isFinite(seconds) && seconds >= 0 && seconds !== PICTURE_FADE[kind] ? seconds : null;
     return { cmd: kind, param: pictureParam({ name, fade: fadeOut, pop: kind === "show" && popBox.checked, shake: kind === "showf" && shakeBox.checked }) };
