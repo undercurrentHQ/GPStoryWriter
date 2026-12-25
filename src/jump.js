@@ -19,9 +19,9 @@ export function installJump(ctxGetter) {
   });
 }
 
-const PAGES = [["conversations", "Overview"], ["search", "Search"], ["marks", "Marks"], ["stages", "Stages"], ["story", "Story scenes"], ["map", "Story map"],
-  ["characters", "Characters"], ["locations", "Locations"], ["items", "Items"], ["minigames", "Mini games"], ["flags", "Flags & states"],
-  ["signals", "Signals"], ["sounds", "Sounds"], ["text", "UI text"], ["translate", "Translation"]];
+const PAGES = [["conversations", "Overview"], ["story", "Story scenes"], ["stages", "Stages"], ["locations", "Locations"], ["characters", "Characters"], ["cutins", "Cut-ins"],
+  ["minigames", "Mini games"], ["flags", "Flags & states"], ["signals", "Signals"], ["search", "Search"], ["map", "Story map"], ["text", "UI text"],
+  ["translate", "Translation"], ["sounds", "Sounds"], ["items", "Items"], ["marks", "Marks"]];
 
 function entries(ctx) {
   const { data, base, locale } = ctx;

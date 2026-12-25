@@ -38,23 +38,24 @@ function showSync(session) {
   return draw;
 }
 
+// The most used first, after Overview.
 export const SECTIONS = [
   ["conversations", "Overview"],
-  ["search", "Search"],
-  ["marks", "Marks"],
-  ["stages", "Stages"],
   ["story", "Story scenes"],
-  ["map", "Story map"],
-  ["characters", "Characters"],
+  ["stages", "Stages"],
   ["locations", "Locations"],
-  ["items", "Items"],
+  ["characters", "Characters"],
+  ["cutins", "Cut-ins"],
   ["minigames", "Mini games"],
   ["flags", "Flags & states"],
   ["signals", "Signals"],
-  ["sounds", "Sounds"],
-  ["cutins", "Cut-ins"],
+  ["search", "Search"],
+  ["map", "Story map"],
   ["text", "UI text"],
   ["translate", "Translation"],
+  ["sounds", "Sounds"],
+  ["items", "Items"],
+  ["marks", "Marks"],
 ];
 
 // The pages of this kind of game: a topdown game's story hangs on its stages, a visual novel's on story scenes and rooms.
