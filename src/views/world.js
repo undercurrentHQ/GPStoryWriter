@@ -367,7 +367,10 @@ function roomEditor(ctx, l, remove) {
         h("span.hint", " shown on move arrows that lead here")),
       h("dt", l.is2D ? "Picture" : "Background"), h("dd", imageSlot(ctx, { path: l.picture, folder: "media/backgrounds", size: "cover", onChange: (v) => set("picture", v) }),
         !l.picture && l.background && !p.media ? h("span.dim", ` ${l.background} (in Unity)`) : null,
-        l.is2D ? h("p.hint", "Only for the Story Writer: shown behind this place's lines and in ▶ Play. The game draws the 2D scene itself, and Unity's sync leaves it alone.") : null),
+        l.is2D ? h("p.hint", "Only for the Story Writer: shown behind this place's lines and in ▶ Play. The game draws the 2D scene itself, and Unity's sync leaves it alone.") : null,
+        !l.is2D && (l.picture || l.pictureToolOnly) ? h("div.toggles", toggle("Only for the Story Writer", !!l.pictureToolOnly, (v) => set("pictureToolOnly", v || null),
+          "On: the picture shows here, behind this place's lines, in the room editor and in ▶ Play, but the location in Unity gets no background.")) : null,
+        !l.is2D && l.pictureToolOnly ? h("p.hint", "The game shows no background here: only what is in the location's prefab.") : null),
       h("dt", "Ambience"), h("dd",
         pickerButton(l.ambience, "none", (a) => pick(a, { title: "Ambience (loops while here)", items: [{ value: null, label: "None", icon: "∅" }, ...(p.sounds ?? []).map((s) => ({ value: s, label: s, icon: "♪" }))], current: l.ambience ?? null, search: true })
           .then((v) => { if (v !== undefined) set("ambience", v); })),
