@@ -105,9 +105,9 @@ directions; areas trigger when clicked, not when walked through. Story map for s
    Search's replace can be undone in one click (this session; texts edited again since are left).
 10. Done 2026-12-19: Ctrl+K jump (jump.js), "Save a copy" zip (backup.js), style notes per language and glossary
    (lint.js styleProblems, level "style"), history shows what changed since a version (diff.js), text fit from Unity's
-   measured boxes (fit.js), play-through coverage on the Story map.
+   measured boxes (fit.js), play-through coverage on the Story map (topdown).
 9. Done 2026-12-19: languages reordered/removed on Overview, Search (and replace in the text, markup kept), Marks
-   (bookmark Alt+M and notes, one page), Story map (map.js: what starts each conversation, per story scene), character
+   (bookmark Alt+M and notes, one page), Story map (map.js; topdown games only since 2026-12-26), character
    stats (Characters page), script export (export.js: printable page or Markdown), Unity's report (unity.js:
    unity-report.json, sync status on Overview and Unity-only Content Check issues on the lines).
 8. Done 2026-12-19: ContentToolbox, DialogueSheetSync, the Google Sheets and NotionToGoogleSheets are retired; the tool is the

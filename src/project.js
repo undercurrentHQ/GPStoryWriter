@@ -197,7 +197,7 @@ export const typeOf = (project) => (isTopdown(project) ? "topdown" : project.typ
 export const isOther = (project) => typeOf(project) === "other";
 
 const PLACES = ["story", "locations", "minigames"];
-export const hasPage = (project, id) => ({ topdown: !PLACES.includes(id), other: ![...PLACES, "stages", "map"].includes(id), vn: id !== "stages" })[typeOf(project)];
+export const hasPage = (project, id) => ({ topdown: !PLACES.includes(id), other: ![...PLACES, "stages", "map"].includes(id), vn: !["stages", "map"].includes(id) })[typeOf(project)];
 
 // The type its project.json says now (read only when it changed since this computer read it), kept on the folder.
 export async function folderType(folder) {

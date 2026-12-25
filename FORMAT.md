@@ -385,7 +385,7 @@ every sync and Content Check:
 In a topdown game, `playthrough` names the stage as `location` (no `storyScene`), and so do the tests' findings.
 
 With `layout`, the tool wraps every line itself as you type (`src/fit.js`) and drops Unity's own "Text overflow"
-results; with `playthrough`, the Story map marks what the play-through played; `tests` show on Overview, the Story map
+results; with `playthrough`, a topdown game's Story map marks what the play-through played; `tests` show on Overview, the Story map
 and the conversation they're about.
 
 ## Translation CSV

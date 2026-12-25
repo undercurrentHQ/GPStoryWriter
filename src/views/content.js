@@ -3,7 +3,7 @@
 // Unity's sync builds the assets from them.
 import { playStory } from "./player.js";
 import { h, hue, fail, toast } from "../dom.js";
-import { parseSignals, gpUiText, isTopdown, isOther, TYPES, typeOf } from "../project.js";
+import { hasPage, parseSignals, gpUiText, isTopdown, isOther, TYPES, typeOf } from "../project.js";
 import { pick, menu, ask, confirm } from "../pickers.js";
 import { renameNames, portraitUses } from "../rename.js";
 import { localePicker, SECTIONS } from "./project.js";
@@ -41,6 +41,7 @@ const TOPDOWN_ARG_KINDS = [
 ];
 
 export function contentView(root, ctx) {
+  if (ctx.section === "map" && hasPage(ctx.data.project, "story")) ctx = { ...ctx, section: "story" };     // an old link
   const pages = { conversations: overview, stages, story, characters, locations, items, minigames: miniGames, flags, signals, sounds, cutins: cutIns, text: uiText, translate: translateView, search: searchView, marks: marksView, map: mapView };
   const title = SECTIONS.find(([id]) => id === ctx.section)?.[1] ?? "Overview";
   const draw = () => {

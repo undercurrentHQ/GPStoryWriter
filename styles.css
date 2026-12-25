@@ -273,7 +273,6 @@ td.missing { background: rgb(251 191 36 / 0.06); }
 .map-tree li { position: relative; padding: 1px 0; }
 .map-tree ul li::before { content: "↳"; position: absolute; left: -16px; color: var(--dim); }
 .map-tag { font-size: 12px; margin-left: 8px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
-.map-game > .map-tag { margin-left: 0; }
 .map-tag.next { border-color: hsl(140 50% 45%); color: hsl(140 60% 75%); }
 .map-loose { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 
