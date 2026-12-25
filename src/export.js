@@ -22,7 +22,7 @@ function readingOrder(data) {
   const scenesOf = storyScenesOf(data);
   const sceneIndex = new Map(p.storyScenes.map((s, i) => [s.id, i]));
   const firstScene = (name) => Math.min(...[...(scenesOf.get(name) ?? [])].map((s) => sceneIndex.get(s) ?? 1e9), 1e9);
-  // within a scene: preface, opening, then what they chain to, then the rest by file order
+  // within a scene: opening, then what they chain to, then the rest by file order
   const rank = new Map();
   let k = 0;
   const visit = (name, seen) => {
@@ -31,7 +31,7 @@ function readingOrder(data) {
     if (!rank.has(name)) rank.set(name, k++);
     for (const s of signalsIn(data.byName.get(name).data.body, data.signals)) for (const n of conversationArgs(s, data)) visit(n, seen);
   };
-  for (const s of p.storyScenes) { const seen = new Set(); visit(s.preface, seen); visit(s.opening, seen); }
+  for (const s of p.storyScenes) { const seen = new Set(); visit(s.opening, seen); }
   const fileOrder = new Map(data.conversations.map((c, i) => [c.data.name, i]));
   const groups = new Map();
   for (const c of data.conversations) {

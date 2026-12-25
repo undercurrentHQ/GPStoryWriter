@@ -36,7 +36,6 @@ export function references(data, name) {
   const unity = [];
   const p = data.project;
   for (const s of p.storyScenes ?? []) {
-    if (s.preface === name) unity.push(`story scene ${s.id} (preface)`);
     if (s.opening === name) unity.push(`story scene ${s.id} (opening)`);
   }
   for (const l of p.locations ?? []) if ((l.arrivalRules ?? []).some((r) => r.conversation === name)) unity.push(`arriving at ${l.id}`);
@@ -127,20 +126,8 @@ export async function renameConversation(ctx, entry) {
   reload();
 }
 
-// Moves its file to Drive's trash and forgets it.
-export async function removeConversation({ data, session }, entry) {
-  session.forget(entry);
-  if (!data.sample) {
-    await drive.trash(entry.file.id);
-    await deleteCached(entry.file.id);
-    await deleteCached("draft:" + entry.file.id);
-  }
-  data.conversations.splice(data.conversations.indexOf(entry), 1);
-  data.byName.delete(entry.data.name);
-}
-
 export async function deleteConversation(ctx, entry) {
-  const { data } = ctx;
+  const { data, session } = ctx;
   const name = entry.data.name;
   const refs = references(data, name);
   const notes = [];
@@ -151,7 +138,14 @@ export async function deleteConversation(ctx, entry) {
     notes.length ? h("ul", notes) : null);
   if (!(await confirm("Delete conversation", body, "Delete", true))) return;
   try {
-    await removeConversation(ctx, entry);
+    session.forget(entry);
+    if (!data.sample) {
+      await drive.trash(entry.file.id);
+      await deleteCached(entry.file.id);
+      await deleteCached("draft:" + entry.file.id);
+    }
+    data.conversations.splice(data.conversations.indexOf(entry), 1);
+    data.byName.delete(name);
     toast(`Deleted ${name}.`);
     location.hash = `#/p/${data.folder.id}/conversations`;
   } catch (e) {

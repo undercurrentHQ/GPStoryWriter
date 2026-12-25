@@ -16,8 +16,6 @@ import { translateView, addLanguage, moveLanguage, removeLanguage } from "./tran
 import { searchView } from "./search.js";
 import { storyScenesOf, stageConditions, firstOf, bringsLight } from "../storyflow.js";
 import { walk } from "../lint.js";
-import { prefacePlan, mergePrefaces } from "../merge-prefaces.js";
-import { removeConversation } from "../conversations.js";
 import { marksView } from "./marks.js";
 import { mapView } from "./map.js";
 import { exportScript } from "../export.js";
@@ -541,31 +539,6 @@ function story(root, ctx) {
     }));
   }
 
-  // Scenes from before "Start on black" still have a preface: one button turns them all into openings.
-  function prefaceBar() {
-    const plan = prefacePlan(ctx.data);
-    if (!plan.length) return null;
-    const say = { tick: "opens with it, on black", merge: "goes in front of", chain: "goes on to" };
-    const run = async () => {
-      const gone = plan.filter((x) => x.how === "merge").length;
-      const body = h("div",
-        h("p", "Each preface becomes part of its scene's opening conversation, which starts on black. The room fades in where the preface ended."),
-        h("ul", plan.map((x) => h("li", h("b", x.scene.id), `: ${x.preface.data.name} ${say[x.how]}${x.opening ? ` ${x.opening.data.name}` : ""}${x.why ? ` (${x.why})` : ""}`))),
-        gone ? h("p.muted", `The ${gone} merged preface conversation${gone === 1 ? "" : "s"} go to Drive's trash (restorable for 30 days). Lines keep their translations.`) : null);
-      if (!(await confirm("Merge prefaces", body, "Merge"))) return;
-      const { changed, removed } = mergePrefaces(ctx.data, ctx.session);
-      for (const entry of changed) ctx.session.changed(entry);
-      projectChanged(ctx);
-      ctx.redraw();
-      await ctx.session.flush();     // saved first: only then the merged ones go
-      for (const entry of removed) await removeConversation(ctx, entry);
-      ctx.redraw();
-      toast(`Merged ${plan.length} preface${plan.length === 1 ? "" : "s"}.`);
-    };
-    return h("div.card", h("div.row-actions", h("span", `${plan.length} story scene${plan.length === 1 ? " has a preface" : "s have a preface"}. Openings can start on black now, so prefaces are going away.`),
-      h("button.btn.primary.small-btn", { type: "button", onclick: () => run().catch(fail) }, "Merge prefaces…")));
-  }
-
   const card = (s, i) => {
     const nameKey = s.nameKey?.key;
     const openingKey = s.openingTextKey?.key;
@@ -599,7 +572,6 @@ function story(root, ctx) {
         h("dt", "First location"), h("dd", pickerButton(s.firstLocation, "choose…", (a) => pick(a, {
           title: "First location", items: p.locations.map((l) => ({ value: l.id, label: l.id })), current: s.firstLocation,
         }).then((v) => set(s, "firstLocation", v)))),
-        s.preface ? [h("dt", "Preface"), h("dd", convLink(ctx, s.preface), h("span.dim", " (merge it into the opening with the button above)"))] : null,
         h("dt", "Opening banner"), h("dd", openingKey
           ? textField(ctx, openingKey, { multiline: true, placeholder: "Shown full screen at the start" })
           : h("button.pick-btn.empty", { type: "button", onclick: () => {
@@ -631,7 +603,6 @@ function story(root, ctx) {
   };
 
   root.append(
-    prefaceBar() ?? "",
     sceneGrid(),
     h("div.row-actions", h("p.hint", "In story order: a new game starts at the first one. Names and opening banners are written in the language picked above."),
       h("button.btn.primary.small-btn", { type: "button", title: "Play the story in the browser from the first story scene", onclick: () => playStory(ctx) }, "▶ Play the story")),

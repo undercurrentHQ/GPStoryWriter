@@ -73,7 +73,7 @@ directions; areas trigger when clicked, not when walked through. Story map for s
    portraits (blink/talk), choices, conditions, branchOn, flags/states, Sfx, Go_/GoBlack_/BlackOut_/BlackIn_/Next_ signals, cut-ins and fullscreen pictures
    (Next_ offers to continue), pretend state panel (kept while the page is open), language and room pickers.
    Part 2 done (same file, playStory): "▶ Play the story" on Story scenes (or a scene's ⋯ menu). Scene start as
-   LevelManager (Temp_ flags cleared, preface over black, first room, opening text, opening, opening mini game, free move),
+   LevelManager (Temp_ flags cleared, first room (under black with startOnBlack), opening text, opening, opening mini game, free move),
    rooms with hotspots (visible/clickable/position rules, pick-ups, click rules/default, moves), arrows, arrival rules,
    Next_ chains, mini games finished with a button then their follow-up, NextStoryScene; "no control" offers a way on.
    Each conversation starts on no branch. Game-code signals and code on click are only logged.

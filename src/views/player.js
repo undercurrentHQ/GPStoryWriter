@@ -1,6 +1,6 @@
 // Preview player. Three ways in:
 //   playConversation: one conversation, the way the game shows it, with a panel of pretend state.
-//   playStory: the whole story from a story scene: preface, opening, rooms with their hotspots and move arrows, arrival
+//   playStory: the whole story from a story scene: opening, rooms with their hotspots and move arrows, arrival
 //   rules, pick-ups, mini games (finished with a button, then their follow-ups), Next_ chains and NextStoryScene.
 //   playStage: a topdown game from a stage: the map (stage-view.js), things to use, doors, areas, pick-ups, arrival rules
 //   and stage directions acted out. Its conversations play the same way; a stage takes the room's part here.
@@ -895,8 +895,8 @@ function openPlayer(ctx, opts) {
     return startScene(next.id);
   }
 
-  // A story scene as LevelManager starts it: Temp_ flags cleared, preface over black (or an opening that starts on black), the first room, the opening
-  // text, the opening conversation, its mini game, then free move if the scene allows it.
+  // A story scene as LevelManager starts it: Temp_ flags cleared, the first room (under black with
+  // Start on black), the opening text, the opening conversation, its mini game, then free move if the scene allows it.
   async function startScene(id) {
     stopAll();
     const run = runId;
@@ -913,11 +913,6 @@ function openPlayer(ctx, opts) {
     log(`══ ${keyText(s.nameKey) || s.id} ══`, ".head");
     renderState();
     try {
-      if (s.preface && byName.get(s.preface)) {
-        await black(true, run, 0);
-        const asked = await runConversation(byName.get(s.preface), run, null, "preface");
-        if (asked.freeMove) world.freeMove = true;
-      }
       world.location = s.firstLocation ?? world.location;
       const onBlack = !!s.startOnBlack && !!byName.get(s.opening);
       if (onBlack) await black(true, run, 0);

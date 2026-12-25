@@ -59,7 +59,7 @@ export function stageConditions(project) {
 // The conversation has a BlackIn_ (or WhiteIn_) to end a black it starts on.
 export const bringsLight = (conv, signals) => signalsIn(conv.body, signals).some((s) => s.name === "BlackIn" || s.name === "WhiteIn");
 
-// Conversation name → the story scenes it is played in, as far as the data says: a scene's preface and opening, the
+// Conversation name → the story scenes it is played in, as far as the data says: a scene's opening, the
 // conversations they chain to, rules that require the story scene, and mini-game follow-ups for it.
 export function storyScenesOf(data) {
   const p = data.project;
@@ -78,7 +78,6 @@ export function storyScenesOf(data) {
   };
   const sceneOfRule = (r) => (r.when?.requirements ?? []).find((q) => q.kind === "StoryScene" && !q.not)?.value;
   for (const s of p.storyScenes) {
-    add(s.preface, s.id);
     add(s.opening, s.id);
     const game = p.miniGames.find((g) => g.id === s.openingMiniGame);
     for (const f of game?.followUps ?? []) if (!f.storyScene || f.storyScene === s.id) add(f.conversation, s.id);
@@ -97,30 +96,24 @@ export function sceneAfter(project, id) {
   const i = list.findIndex((s) => s.id === id);
   return list.slice(i + 1).find((s) => !list[i]?.branchGroup || s.branchGroup !== list[i].branchGroup);
 }
-// The first conversation of a story scene: its preface, else its opening, else what follows its opening mini game
+// The first conversation of a story scene: its opening, else what follows its opening mini game
 // (null: none of them).
 export function firstOf(data, scene) {
   if (!scene) return null;
   const game = (data.project.miniGames ?? []).find((g) => g.id === scene.openingMiniGame);
   const after = (game?.followUps ?? []).filter((f) => !f.storyScene || f.storyScene === scene.id).map((f) => f.conversation);
-  return [scene.preface, scene.opening, ...after].find((n) => n && data.byName.has(n)) ?? null;
+  return [scene.opening, ...after].find((n) => n && data.byName.has(n)) ?? null;
 }
 // The story scene a GoStoryScene_ signal names, or null for another signal.
 export const goesToScene = (s) => (s.name === "GoStoryScene" ? s.args.join("_") || null : null);
 
 // What follows a conversation: [{ kind: "conversation", name }] for each conversation a signal starts,
-// { kind: "opening", name, scene } after a story scene's preface (the scene starts: its opening conversation),
 // { kind: "miniGame", name, game, storyScene } for each follow-up of a mini game a signal starts,
 // { kind: "goScene", scene, first } for each GoStoryScene_ signal, and
 // { kind: "scene", scene, first } for NextStoryScene (scene: the next story scene; first: its first conversation).
 export function whatFollows(data, conv) {
   const out = [];
   const seen = new Set();
-  for (const s of data.project.storyScenes ?? []) {
-    if (s.preface !== conv.name || !s.opening || !data.byName.has(s.opening) || seen.has(s.opening)) continue;
-    seen.add(s.opening);
-    out.push({ kind: "opening", name: s.opening, scene: s.id });
-  }
   let nextScene = false;
   for (const s of signalsIn(conv.body, data.signals)) {
     if (s.name === "NextStoryScene") nextScene = true;
@@ -146,7 +139,7 @@ export function whatFollows(data, conv) {
     let scenes = [...(storyScenesOf(data).get(conv.name) ?? [])];
     if (!scenes.length) {
       // not linked to a story scene: the story scenes that open with a conversation of the same group
-      scenes = p.storyScenes.filter((s) => [s.preface, s.opening].some((n) => data.byName.get(n)?.data.scene === conv.scene)).map((s) => s.id);
+      scenes = p.storyScenes.filter((s) => data.byName.get(s.opening)?.data.scene === conv.scene).map((s) => s.id);
     }
     const order = (id) => p.storyScenes.findIndex((s) => s.id === id);
     for (const id of scenes.sort((a, b) => order(a) - order(b))) {

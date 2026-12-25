@@ -148,7 +148,7 @@ export function newProjectFiles(game, sourceLocale, locales, { type = "vn" } = {
     signals: structuredClone(GP_SIGNALS), inlineCommands: structuredClone(GP_INLINE_COMMANDS),
     storyScenes: [{
       id: "Chapter1", nameKey: { table: "UI_Text", key: "scene_Chapter1" }, firstLocation: "Room1", transitionBridge: false,
-      preface: null, openingTextKey: null, opening: "Opening", freeMoveAfterStart: false, openingMiniGame: null, cover: null,
+      openingTextKey: null, opening: "Opening", freeMoveAfterStart: false, openingMiniGame: null, cover: null,
     }],
     demoEndsBefore: null,
     locations: [{ id: "Room1", is2D: false, neighbors: {}, arrivalRules: [] }],

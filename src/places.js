@@ -1,7 +1,7 @@
 // Where each line happens: the location the player is in (its background) and a fullscreen picture over it.
 //
-// A conversation's starting place comes from what starts it: a story scene's preface (on black) or opening (its first
-// location), a room's arrival rules and hotspots, a mini game's follow-ups (their location, or where the game is
+// A conversation's starting place comes from what starts it: a story scene's opening (its first location,
+// on black with Start on black), a room's arrival rules and hotspots, a mini game's follow-ups (their location, or where the game is
 // played), the conversation that chains to it (the place it had reached), and, for the rest, where Unity's
 // play-through played it. Inside a conversation, Go_ signals (any "Go…" signal with a Location argument) move it,
 // [$showf:…] and ShowF_ (its last picture, when several are joined by &) put a picture over it until
@@ -120,7 +120,6 @@ export function conversationStarts(data) {
   };
   const at = (loc) => ({ loc: loc ?? null, pic: null, black: false });
   for (const s of p.storyScenes ?? []) {
-    add(s.preface, { ...at(s.firstLocation), black: true }, `the preface of ${s.id} (on black)`);
     add(s.opening, { ...at(s.firstLocation), black: !!s.startOnBlack }, `the opening of ${s.id}${s.startOnBlack ? " (on black)" : ""}`);
     const game = (p.miniGames ?? []).find((g) => g.id === s.openingMiniGame);
     for (const f of game?.followUps ?? []) if (!f.storyScene || f.storyScene === s.id) add(f.conversation, at(f.location ?? game.playedAt ?? s.firstLocation), `after the mini game ${game.id} in ${s.id}`);
@@ -151,7 +150,7 @@ export function conversationStarts(data) {
 }
 
 // All location Ids in the order the story first shows them: story scene by story scene, its first location, the ones its
-// preface, opening and everything they lead to go to (Go_ signals, mini games), then those of its other conversations.
+// opening and everything it leads to go to (Go_ signals, mini games), then those of its other conversations.
 // One the data places in no story scene comes after the one before it in the locations list.
 export function roomOrder(data) {
   const p = data.project;
@@ -196,7 +195,6 @@ export function roomOrder(data) {
       for (const go of next) go();     // what it starts comes after all of it
     };
     visit(scene.firstLocation);
-    conversation(scene.preface);
     conversation(scene.opening);
     if (scene.openingMiniGame) miniGame((p.miniGames ?? []).find((g) => g.id === scene.openingMiniGame));
     for (const name of inOrder) {

@@ -1,4 +1,4 @@
-// Story map: each story scene in story order with where its conversations start (preface, opening, arriving in a room,
+// Story map: each story scene in story order with where its conversations start (opening, arriving in a room,
 // clicking a hotspot, after a mini game) and what each leads to (Next_ and other conversation signals, mini games,
 // NextStoryScene), then the conversations no story scene reaches. Only what the data says: game code can start more.
 import { h } from "../dom.js";
@@ -16,7 +16,6 @@ function entryPoints(data) {
   const out = [];
   const add = (name, how, scene) => name && data.byName.has(name) && out.push({ name, how, scene });
   for (const s of p.storyScenes) {
-    add(s.preface, "preface", s.id);
     add(s.opening, "opening", s.id);
     const game = p.miniGames.find((g) => g.id === s.openingMiniGame);
     for (const f of game?.followUps ?? []) if (!f.storyScene || f.storyScene === s.id) add(f.conversation, `after the mini game ${game.id}`, s.id);
@@ -118,7 +117,7 @@ export function mapView(root, ctx) {
     root.append(h("section.card.map-scene",
       h("div.card-head", h("b", `${i + 1}. ${s.id}`), name ? h("span.dim", name) : null, h("span.spacer"),
         h("button.btn.small-btn", { type: "button", title: "Play the story from this scene", onclick: () => playStory(ctx, { scene: s.id }) }, "▶ Play")),
-      items.length ? items : h("p.warn", "Nothing starts here: give it a preface or an opening."),
+      items.length ? items : h("p.warn", "Nothing starts here: give it an opening."),
       !last && items.length && !leaves ? h("p.warn.small", "No conversation here says NextStoryScene (fine if game code moves the story on).") : null,
       s.id === p.demoEndsBefore ? h("p.dim.small", "The demo ends before this story scene.") : null));
   });
