@@ -409,6 +409,7 @@ function openPlayer(ctx, opts) {
   const IN_SINE = "cubic-bezier(0.47, 0, 0.745, 0.715)", OUT_SINE = "cubic-bezier(0.39, 0.575, 0.565, 1)";
   let fadeNumber = 0;     // the running fade's; changes when another one starts
   let fading = null;      // the last fade, until it's done
+  let goingTo = null;     // "black" or "white", while a fade there that stays hasn't covered the room yet
   let shield = null;      // set while the room changes: clicks do nothing
   function setFade(el, { opacity, color }, seconds = 0, ease = "linear") {
     const now = getComputedStyle(el);
@@ -431,9 +432,11 @@ function openPlayer(ctx, opts) {
     const now = getComputedStyle(fade);
     const covered = Number(now.opacity) === 1 && now.backgroundColor === (white ? "rgb(255, 255, 255)" : "rgb(0, 0, 0)");
     setFade(fade, { opacity: 1, color: white ? "#fff" : "#000" }, seconds, IN_SINE);
+    goingTo = stay && !covered && seconds > 0 ? (white ? "white" : "black") : null;
     return track((async () => {
       if (!covered) await later(seconds * 1000);     // already that colour: at once, as in the game
       if (mine !== fadeNumber) return;
+      goingTo = null;
       setFade(fade, { opacity: 1 });
       await onBlack?.();
       if (mine !== fadeNumber) return;
@@ -453,8 +456,15 @@ function openPlayer(ctx, opts) {
       await later(seconds * 1000);
     })());
   }
+  // The signal BlackIn_ / WhiteIn_: says so when it comes before the screen got there (a player who clicks on early).
+  function fadeInSignal(name, seconds) {
+    if (goingTo) log(`${name}_ comes before the screen is ${goingTo}, so it never gets there, in the game too. Put a Wait_ as long as the fade on the line that starts it: a Wait_ beside ${name}_ only holds the text back.`, ".bad");
+    goingTo = null;
+    fadeIn(seconds);
+  }
   function setCover(on, white = false) {
     fadeNumber++;
+    goingTo = null;
     fading = null;
     setFade(fade, { opacity: 0 });
     setFade(fade, { opacity: on ? 1 : 0, color: white ? "#fff" : "#000" });
@@ -540,7 +550,7 @@ function openPlayer(ctx, opts) {
         fadeOut(number(0, 1), { stay: true });
       } else if (name === "BlackIn") {
         log("Screen from black");
-        fadeIn(number(0, 1));
+        fadeInSignal(name, number(0, 1));
       } else if (name === "WhiteOut") {
         log("Screen to white and back");
         fadeOut(0.4, { hold: number(0, 1), white: true });
@@ -549,7 +559,7 @@ function openPlayer(ctx, opts) {
         fadeOut(number(0, 1), { stay: true, white: true });
       } else if (name === "WhiteIn") {
         log("Screen from white");
-        fadeIn(number(0, 1));
+        fadeInSignal(name, number(0, 1));
       } else if (name === "WhiteFlash" || name === "BlackFlash") {
         log(name === "WhiteFlash" ? "White flash" : "Black flash", ".dim");
         doFlash(name === "WhiteFlash");
