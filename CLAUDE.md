@@ -31,6 +31,8 @@ owner. Data lives in Google Drive (one folder per game, format in `FORMAT.md`); 
   data first, then Unity's play-through, then `conversation.storyScene` set by hand) and orders them: the opening, what each leads
   to, what a rule needs, then id; `storyScenes[].readingOrder` (by hand, the tool's only) goes first. Conversations that follow
   each other in one line (a run) stay together. Click-only descriptions are apart; ones in no story scene are `loose`.
+  A conversation shared by story scenes leads on only by the branches that can play in each: what the choice before `GoStoryScene_`
+  set is known there (`entryFacts` in storyflow.js).
 - Pages (`views/scene.js`): `#/…/conversations/in-<StorySceneId>` or a conversation's file opens its whole story scene, a titled,
   folding section per conversation (a `conversationView` with `part`), saying between them what starts the next (`whyStarts`) and
   ending with the way on. "One section" / "☰ Whole scene" switches (localStorage `gpsw.page`). Games without story scenes show a

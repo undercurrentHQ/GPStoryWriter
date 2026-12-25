@@ -2,13 +2,13 @@
 // conversation) and, after NextStoryScene, the next story scene's first conversation.
 import { parseSignals } from "./project.js";
 
-// Every signal in a conversation, with the node that holds it.
-export function signalsIn(body, signals) {
+// Every signal in a conversation. facts (state category → value, see entryFacts): without the branches they rule out.
+export function signalsIn(body, signals, facts = null) {
   const out = [];
   const visit = (nodes) => {
     for (const n of nodes ?? []) {
       for (const holder of [n, n.header ?? {}]) for (const s of parseSignals(holder.signal, signals)) out.push(s);
-      for (const o of n.options ?? []) {
+      for (const o of facts?.size && n.kind === "condition" ? possible(n.options ?? [], facts) : n.options ?? []) {
         for (const s of parseSignals(o.signal, signals)) out.push(s);
         visit(o.body);
       }
@@ -16,6 +16,81 @@ export function signalsIn(body, signals) {
     }
   };
   visit(body);
+  return out;
+}
+
+// A condition with these facts: true, false, or null (they don't settle it).
+function settled(when, facts) {
+  const c = (when ?? "").trim();
+  if (!c || c === "else" || (c.includes("%") && c.includes("|"))) return null;
+  const any = c.includes("|");
+  const terms = c.split(any ? "|" : "%").map((t) => {
+    const [, not, category, value] = /^(!?)\s*([^.]+)\.(.+)$/.exec(t.trim()) ?? [];
+    return facts.has(category) ? (facts.get(category) === value) !== !!not : null;
+  });
+  if (terms.includes(any)) return any;     // one true is enough for "any", one false for "all"
+  return terms.includes(null) ? null : !any;
+}
+// The branches that can still play: the first true one ends the list.
+function possible(options, facts) {
+  const out = [];
+  for (const o of options) {
+    const is = settled(o.when, facts);
+    if (is !== false) out.push(o);
+    if (is === true) break;
+  }
+  return out;
+}
+
+// What is certain in a story scene that is only entered by GoStoryScene_: the states every way in has just set or checked
+// (the player chose to leave: LeaveGuangzhou → Yes). scenesOf: where conversations can be played, whatever the facts.
+function entryFacts(data, scenesOf) {
+  const p = data.project;
+  const ways = new Map();     // story scene → what is known on each way in
+  const open = new Set();     // entered in another way too
+  const sets = new Map();     // conversation → the state categories it sets
+  const learn = (facts, text) => { const [category, value] = (text ?? "").trim().split("."); if (value) facts.set(category, value); };
+  for (const { data: conv } of data.conversations) {
+    const changed = new Set();
+    const go = (holder, facts) => {
+      for (const s of parseSignals(holder.signal, data.signals)) {
+        const to = goesToScene(s);
+        if (to) (ways.get(to) ?? ways.set(to, []).get(to)).push(new Map(facts));
+        if (s.name === "NextStoryScene") for (const id of scenesOf.get(conv.name) ?? []) open.add(sceneAfter(p, id)?.id);
+      }
+    };
+    const own = (holder, facts, here) => {
+      if (holder.flag?.includes(".")) { learn(facts, holder.flag); here.add(holder.flag.split(".")[0]); }
+      go(holder, facts);
+    };
+    const visit = (nodes, before) => {
+      const facts = new Map(before);
+      const here = new Set();     // categories set in these nodes
+      for (const n of nodes ?? []) {
+        own(n, facts, here);
+        if (n.header) own(n.header, facts, here);
+        const inside = new Set();
+        for (const o of [...(n.options ?? []), ...(n.cases ?? [])]) {
+          const f = new Map(facts);
+          if (o.when && !/[|!]/.test(o.when)) o.when.split("%").forEach((t) => learn(f, t));
+          own(o, f, inside);
+          for (const c of visit(o.body, f)) inside.add(c);
+        }
+        for (const c of inside) { facts.delete(c); here.add(c); }     // after the branches it can be either
+      }
+      for (const c of here) changed.add(c);
+      return here;
+    };
+    visit(conv.body, new Map());
+    sets.set(conv.name, changed);
+  }
+  const out = new Map();
+  for (const [id, all] of ways) {
+    if (open.has(id)) continue;
+    const facts = new Map([...all[0]].filter(([c, v]) => all.every((f) => f.get(c) === v)));
+    for (const [name, at] of scenesOf) if (at.has(id)) for (const c of sets.get(name) ?? []) facts.delete(c);     // it may change there
+    if (facts.size) out.set(id, facts);
+  }
   return out;
 }
 
@@ -64,8 +139,13 @@ export const scenesOfRule = (r) => (r.when?.requirements ?? []).filter((q) => q.
 
 // Conversation name → the story scenes it is played in: where the writer put it (`storyScene`), a scene's opening, the
 // conversations they chain to, rules that require the story scene, and mini-game follow-ups for it. Where none of these
-// says, the one Unity's play-through played it in, and what such a conversation goes on to.
+// says, the one Unity's play-through played it in, and what such a conversation goes on to. A conversation shared by
+// story scenes only leads on by the branches that can play in each (entryFacts).
 export function storyScenesOf(data) {
+  return scenesWith(data, factsOf(data));
+}
+const factsOf = (data) => entryFacts(data, scenesWith(data, new Map()));
+function scenesWith(data, factsIn) {
   const p = data.project;
   const map = new Map();
   const known = new Set(p.storyScenes.map((s) => s.id));
@@ -76,7 +156,7 @@ export function storyScenesOf(data) {
     const set = map.get(name);
     if (set.has(scene)) return;
     set.add(scene);
-    for (const s of signalsIn(data.byName.get(name).data.body, data.signals)) {
+    for (const s of signalsIn(data.byName.get(name).data.body, data.signals, factsIn.get(scene))) {
       for (const next of conversationArgs(s, data)) add(next, scene);
       const game = p.miniGames.find((g) => g.startSignal === s.name);
       for (const f of game?.followUps ?? []) if (!f.storyScene || f.storyScene === scene) add(f.conversation, scene);
@@ -126,7 +206,7 @@ export function whatFollows(data, conv, sceneId = null) {
   const out = [];
   const seen = new Set();
   let nextScene = false;
-  for (const s of signalsIn(conv.body, data.signals)) {
+  for (const s of signalsIn(conv.body, data.signals, sceneId ? factsOf(data).get(sceneId) : null)) {
     if (s.name === "NextStoryScene") nextScene = true;
     const to = goesToScene(s);
     if (to && !out.some((f) => f.kind === "goScene" && f.scene === to)) {
