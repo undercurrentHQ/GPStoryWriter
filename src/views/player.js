@@ -216,9 +216,11 @@ function openPlayer(ctx, opts) {
     }
     renderStateSoon();
   }
-  function giveItem(id, amount = 1) {
-    world.items.set(id, (world.items.get(id) ?? 0) + amount);
-    world.flags.add(`${id}_Got`);
+  // As the game does: into the player's items and the flags the pick-up asks for (a topdown one: items and the lasting flag).
+  function giveItem(id, amount = 1, { inventory = true, tempFlag = false, persistentFlag = true } = {}) {
+    if (inventory) world.items.set(id, (world.items.get(id) ?? 0) + amount);
+    if (tempFlag) world.flags.add(`Temp_${id}_Got`);
+    if (persistentFlag) world.flags.add(`${id}_Got`);
     log(`🎒 ${nameOf(id)}${amount > 1 ? ` ×${amount}` : ""}`, ".pick");
     renderStateSoon();
   }
@@ -947,7 +949,7 @@ function openPlayer(ctx, opts) {
     if (hs.unity?.includes("runs code when clicked")) log(`${hs.id} also runs code in the game`, ".dim");
     if (hs.sound) play(hs.sound);
     if (hs.pickUp?.item) {
-      giveItem(hs.pickUp.item, hs.pickUp.amount || 1);
+      giveItem(hs.pickUp.item, hs.pickUp.amount || 1, { inventory: !!hs.pickUp.inventory, tempFlag: !!hs.pickUp.tempFlag, persistentFlag: !!hs.pickUp.persistentFlag });
       world.picked.add(`${l.id}/${hs.id}`);
     }
     const rule = firstRule(hs.rules);

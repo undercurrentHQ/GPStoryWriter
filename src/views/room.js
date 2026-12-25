@@ -189,7 +189,7 @@ function inspector(ctx, l, s) {
         pickUp ? [" ",
           toggle("to inventory", !!pickUp.inventory, (v) => { pickUp.inventory = v; change(); }),
           toggle(`Temp_${pickUp.item}_Got`, !!pickUp.tempFlag, (v) => { pickUp.tempFlag = v; change(); }, "Also set the story-scene flag"),
-          toggle(`Persistent_${pickUp.item}_Got`, !!pickUp.persistentFlag, (v) => { pickUp.persistentFlag = v; change(); }, "Also set the all-play-throughs flag")] : null),
+          toggle(`${pickUp.item}_Got`, !!pickUp.persistentFlag, (v) => { pickUp.persistentFlag = v; change(); }, "Also set the flag that lasts for the play-through")] : null),
       h("dt", "Sound"), h("dd", pickerButton(s.sound, "none", (a) => pick(a, { title: "Click sound", items: [{ value: null, label: "None", icon: "∅" }, ...(p.sounds ?? []).map((n) => ({ value: n, label: n, icon: "♪" }))], current: s.sound ?? null, search: true })
         .then((v) => { if (v !== undefined) setOrDelete("sound", v); })), s.sound ? [" ", soundButton(ctx, s.sound)] : null)),
     s.locked ? null : [
