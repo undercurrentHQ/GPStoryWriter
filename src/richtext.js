@@ -156,18 +156,28 @@ export function richField(options) {
   }
 
   // Typing: read the browser's edit back into atoms.
-  el.addEventListener("input", () => {
-    if (composing) return;
+  function readBack() {
     atoms = domToAtoms(el);
     el.classList.toggle("empty", atoms.length === 0);
     options.onInput?.(fromAtoms(atoms));
+  }
+  el.addEventListener("input", (e) => {
+    if (e.isComposing) return;
+    composing = false;     // plain typing: any composition is over, even if its end was never reported
+    readBack();
   });
-  el.addEventListener("compositionstart", () => (composing = true));
-  el.addEventListener("compositionend", () => {
+  // An input method (Chinese, Japanese…): its text is read once it is done; the placeholder goes as soon as it starts.
+  el.addEventListener("compositionstart", () => {
+    composing = true;
+    el.classList.remove("empty");
+  });
+  const composed = () => {
+    if (!composing) return;
     composing = false;
-    atoms = domToAtoms(el);
-    options.onInput?.(fromAtoms(atoms));
-  });
+    readBack();
+  };
+  el.addEventListener("compositionend", composed);
+  el.addEventListener("blur", composed);     // left in the middle of it, with no end reported
   el.addEventListener("paste", (e) => {
     e.preventDefault();
     const text = (e.clipboardData.getData("text/plain") ?? "").replace(/\r\n?/g, "\n");
