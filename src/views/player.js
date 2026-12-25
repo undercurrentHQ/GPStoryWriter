@@ -12,7 +12,7 @@ import { mediaUrl, soundPath, cutInPath } from "../media.js";
 import { layersOf, portraitPreview } from "./media-ui.js";
 import { describeCondition, parsePicture, PICTURE_FADE } from "../markup.js";
 import { isTopdown } from "../project.js";
-import { stageStarts, sceneAfter, bringsLight } from "../storyflow.js";
+import { stageStarts, sceneAfter } from "../storyflow.js";
 import { stagesOfConversation, pickUpOf } from "../markers.js";
 import { stageView } from "./stage-view.js";
 
@@ -143,9 +143,11 @@ function openPlayer(ctx, opts) {
   const box = h("div.pl-box", speaker, line, next);
   const choices = h("div.pl-choices");
   const fullText = h("div.pl-fulltext");
-  const fade = h("div.pl-fade");
+  const fade = h("div.pl-fade");       // the game's fade behind the dialogue: the text box and portraits stay readable on it
+  const over = h("div.pl-fade.pl-over");     // the one over everything, between story scenes
+  const flash = h("div.pl-fade.pl-over");
   const banner = h("div.pl-banner");
-  const stage = h("div.pl-stage", bg, map?.el ?? null, room, arrows, full, fade, portraits, box, cut, icon, choices, fullText, banner);
+  const stage = h("div.pl-stage", bg, map?.el ?? null, room, arrows, full, fade, portraits, box, cut, icon, choices, fullText, over, flash, banner);
 
   const logEl = h("ol.pl-log");
   const statePanel = h("div.pl-state");
@@ -154,7 +156,7 @@ function openPlayer(ctx, opts) {
     p.locales.map((l) => h("option", { value: l.code, selected: l.code === loc }, l.name)));
   const roomSel = h("select.input", { title: story ? `Jump to a ${topdown ? "stage" : "room"} (no arrival rules)` : `The ${topdown ? "stage" : "room"} behind the conversation`,
     onchange: async (e) => { if (topdown) world.scene = e.target.value || null; world.location = e.target.value || null; await showRoom(); if (story && idle) freeMoveOrStuck(runId); } });
-  const sceneSel = story && !topdown ? h("select.input", { title: "Start this story scene (keeps the state)", onchange: (e) => { clearPictures(); startScene(e.target.value); } },
+  const sceneSel = story && !topdown ? h("select.input", { title: "Start this story scene (keeps the state)", onchange: (e) => startScene(e.target.value) },
     p.storyScenes.map((s) => h("option", { value: s.id }, s.id))) : null;
   const dlg = h("dialog.player",
     h("div.pl-head", title, h("span.grow"),
@@ -182,6 +184,8 @@ function openPlayer(ctx, opts) {
     sounds.forEach((a) => a.pause());
     sounds.clear();
     advance = null;
+    fadeNumber++;
+    shield = fading = null;
   }
   function close() {
     if (closed) return;
@@ -231,7 +235,10 @@ function openPlayer(ctx, opts) {
     if (topdown) map.show(l ?? null, at);
     const url = l?.picture ? await mediaUrl(data, l.picture).catch(() => null) : null;
     bg.hidden = !url;
-    if (url) bg.src = url;
+    if (url) {
+      bg.src = url;
+      await bg.decode().catch(() => {});     // before a fade shows it
+    }
     if (story && l?.ambience !== ambienceName) playAmbience(l?.ambience);
     drawRoom();
   }
@@ -374,12 +381,85 @@ function openPlayer(ctx, opts) {
 
   // ---- Screen ----
 
-  async function black(on, run, seconds = 0.4, white = false) {
-    if (on) fade.classList.toggle("white", white);
-    fade.classList.toggle("on", on);
-    fade.style.transitionDuration = `${seconds}s`;
-    await later(seconds * 1000);
+  // The fades work as the game's ScreenFader does: they run beside the text, a new one stops the one before it (also what
+  // that one still had to do), a fade in clears whichever colour shows, and going to another room is a fade of its own.
+  const IN_SINE = "cubic-bezier(0.47, 0, 0.745, 0.715)", OUT_SINE = "cubic-bezier(0.39, 0.575, 0.565, 1)";
+  let fadeNumber = 0;     // the running fade's; changes when another one starts
+  let fading = null;      // the last fade, until it's done
+  let shield = null;      // set while the room changes: clicks do nothing
+  function setFade(el, { opacity, color }, seconds = 0, ease = "linear") {
+    const now = getComputedStyle(el);
+    // from where it is now, also in the middle of another fade
+    Object.assign(el.style, { transition: "none", opacity: now.opacity, backgroundColor: now.backgroundColor });
+    if (color && Number(now.opacity) <= 0.01) el.style.backgroundColor = color;
+    void el.offsetWidth;
+    if (seconds > 0) el.style.transition = `opacity ${seconds}s ${ease}, background-color ${seconds}s ${ease}`;
+    el.style.opacity = opacity;
+    if (color) el.style.backgroundColor = color;
+  }
+  function track(done) {
+    fading = done;
+    done.then(() => { if (fading === done) fading = null; }, () => {});
+    return done;
+  }
+  // To black (or white), onBlack once it covers the room, then back after `hold` seconds, or not (stay).
+  function fadeOut(seconds, { hold = 0, white = false, stay = false, onBlack = null } = {}) {
+    const mine = ++fadeNumber;
+    const now = getComputedStyle(fade);
+    const covered = Number(now.opacity) === 1 && now.backgroundColor === (white ? "rgb(255, 255, 255)" : "rgb(0, 0, 0)");
+    setFade(fade, { opacity: 1, color: white ? "#fff" : "#000" }, seconds, IN_SINE);
+    return track((async () => {
+      if (!covered) await later(seconds * 1000);     // already that colour: at once, as in the game
+      if (mine !== fadeNumber) return;
+      setFade(fade, { opacity: 1 });
+      await onBlack?.();
+      if (mine !== fadeNumber) return;
+      await later(hold * 1000);
+      if (stay || mine !== fadeNumber) return;
+      setFade(fade, { opacity: 0 }, seconds, OUT_SINE);
+      await later(seconds * 1000);
+    })());
+  }
+  function fadeIn(seconds, delay = 0) {
+    const mine = ++fadeNumber;
+    setFade(fade, { opacity: getComputedStyle(fade).opacity });     // a running fade out stops where it is
+    return track((async () => {
+      if (delay) await later(delay * 1000);
+      if (mine !== fadeNumber) return;
+      setFade(fade, { opacity: 0 }, seconds, OUT_SINE);
+      await later(seconds * 1000);
+    })());
+  }
+  function setCover(on, white = false) {
+    fadeNumber++;
+    fading = null;
+    setFade(fade, { opacity: 0 });
+    setFade(fade, { opacity: on ? 1 : 0, color: white ? "#fff" : "#000" });
+  }
+  // Until no fade runs, whichever was the last.
+  async function faded(run) {
+    while (fading) await fading;
     alive(run);
+  }
+  async function black(on, run, seconds) {
+    await (on ? fadeOut(seconds, { stay: true }) : fadeIn(seconds));
+    alive(run);
+  }
+  // To another room under black. Clicks wait until it's done.
+  function changeRoom(id, { hold = 0.6, stay = false } = {}) {
+    let arrived = false;
+    const done = fadeOut(0.4, { hold, stay, onBlack: () => { arrived = true; world.location = id; return showRoom(); } });
+    const mine = shield = done.then(() => {
+      if (shield === mine) shield = null;
+      if (!arrived) log(`Another fade stops the way to ${id} before the screen is black, so the game never gets there. Put a Wait_ or a line between them.`, ".bad");
+    });
+    return mine;
+  }
+  async function doFlash(white) {
+    setFade(flash, { opacity: 0 });
+    setFade(flash, { opacity: 1, color: white ? "#fff" : "#000" }, 0.1, OUT_SINE);
+    await later(100);
+    setFade(flash, { opacity: 0 }, 0.05, IN_SINE);
   }
 
   // A full-screen text (a story scene's opening text) until the player clicks.
@@ -395,23 +475,18 @@ function openPlayer(ctx, opts) {
 
   // What the running conversation asked for when it ends.
   let pending = {};
-  // withText: a line's own signals. They run as it appears, before its text, which doesn't wait for a fade to end.
-  async function signal(raw, run, withText = false) {
-    const fading = (done) => (withText ? void done.catch(() => {}) : done);
+  // They all start at once, and nothing waits for a fade to end; only Wait_ holds the text back.
+  async function signal(raw, run) {
+    let wait = 0;
+    let pictures = null;
     for (const s of (raw ?? "").split("%").map((x) => x.trim()).filter(Boolean)) {
       const [name, ...args] = s.split("_");
       const number = (i, d) => (args[i] && Number(args[i]) >= 0 ? Number(args[i]) : d);   // 0 counts
       const seconds = (i, d) => (Number(args[i]) > 0 ? Number(args[i]) : d);
       if ((name === "Go" || name === "GoBlack" || name === "GoBlackFor") && args[0]) {
         log(`→ ${args[0]}`);
-        if (name !== "Go") await black(true, run);
-        world.location = args[0];
         pending.moved = true;
-        await showRoom();
-        if (name === "GoBlackFor") {
-          await later(seconds(1, 1) * 1000);
-          await black(false, run);
-        }
+        changeRoom(args[0], name === "GoBlack" ? { stay: true } : name === "GoBlackFor" ? { hold: number(1, 1) } : {});
       } else if (topdown && name === "GoStage" && args[0]) {
         await goStage(args[0], run, { startPoint: args.slice(1).join("_") || null });
         pending.moved = true;
@@ -432,41 +507,40 @@ function openPlayer(ctx, opts) {
         map.camBack(seconds(0, 0));
       } else if (name === "Next" && args[0]) {
         pending.next = args[0];
+        pending.nextAt = performance.now() + number(1, 0) * 1000;
         log(`Next: ${args[0]}${args[1] ? ` after ${args[1]} s` : ""}`);
       } else if (name === "BlackOut") {
         log("Screen to black and back");
-        await black(true, run, 0.4);
-        await later(seconds(0, 1) * 1000);
-        await black(false, run, 0.4);
+        fadeOut(0.4, { hold: number(0, 1) });
       } else if (name === "BlackOutStay") {
         log("Screen to black");
-        await fading(black(true, run, seconds(0, 0.4)));
+        fadeOut(number(0, 1), { stay: true });
       } else if (name === "BlackIn") {
         log("Screen from black");
-        await fading(black(false, run, seconds(0, 0.4)));
+        fadeIn(number(0, 1));
       } else if (name === "WhiteOut") {
         log("Screen to white and back");
-        await black(true, run, 0.4, true);
-        await later(seconds(0, 1) * 1000);
-        await black(false, run, 0.4);
+        fadeOut(0.4, { hold: number(0, 1), white: true });
       } else if (name === "WhiteOutStay") {
         log("Screen to white");
-        await fading(black(true, run, seconds(0, 0.4), true));
+        fadeOut(number(0, 1), { stay: true, white: true });
       } else if (name === "WhiteIn") {
         log("Screen from white");
-        await fading(black(false, run, seconds(0, 0.4)));
+        fadeIn(number(0, 1));
       } else if (name === "WhiteFlash" || name === "BlackFlash") {
         log(name === "WhiteFlash" ? "White flash" : "Black flash", ".dim");
+        doFlash(name === "WhiteFlash");
       } else if (name === "ShowF" && args[0]) {
         const names = args[0].split("&").filter(Boolean);
         log(`🖼 ${names.join(", ")} (fullscreen)`, ".dim");
         const time = number(1, 1);
         if (names.length === 1) showPicture(full, names[0], time);
-        else for (const one of names) {     // one after another; the story waits
-          showPicture(full, one, 0.3);
-          await later((0.3 + time) * 1000);
-          alive(run);
-        }
+        else pictures = (async () => {     // one after another; the story waits
+          for (const one of names) {
+            showPicture(full, one, 0.3);
+            await later((0.3 + time) * 1000);
+          }
+        })();
       } else if (name === "HideF") {
         log("Hides the fullscreen picture", ".dim");
         hidePicture(full, number(0, 1), number(1, 0));
@@ -477,9 +551,7 @@ function openPlayer(ctx, opts) {
       } else if (name === "ClearPortraits") {
         clearPortraits();
       } else if (name === "Wait") {
-        box.hidden = true;
-        await later(seconds(0, 1) * 1000);
-        alive(run);
+        wait = number(0, 0);
       } else if (name === "FreeMove" || name === "Mission") {
         pending.freeMove = true;
         const mission = name === "Mission" ? strings[`mission${args.join("")}`.toLowerCase()] : null;
@@ -501,12 +573,18 @@ function openPlayer(ctx, opts) {
         }
       }
     }
+    if (wait) {
+      box.hidden = true;
+      await later(wait * 1000);
+    }
+    await pictures;
+    alive(run);
   }
 
   // ---- Input ----
 
   let advance = null;
-  const press = () => { const a = advance; advance = null; a?.(); };
+  const press = () => { if (shield) return; const a = advance; advance = null; a?.(); };
   stage.addEventListener("click", (e) => { if (!e.target.closest(".pl-choices, .pl-banner, .pl-hotspot, .pl-arrow, .pl-thing")) press(); });
   dlg.addEventListener("keyup", (e) => map?.key(e));
   dlg.addEventListener("keydown", (e) => {
@@ -575,12 +653,15 @@ function openPlayer(ctx, opts) {
 
   // path: branch values from the top down. Returns "end" when the conversation ends early.
   async function runList(list, path, run, start = 0) {
-    for (let i = start; i < list.length; i++) if (await runNode(list[i], path, run) === "end") return "end";
+    for (let i = start; i < list.length; i++) {
+      if (shield) { await shield; alive(run); }     // a room change goes first
+      if (await runNode(list[i], path, run) === "end") return "end";
+    }
   }
 
   async function runNode(n, path, run) {
     if (n.kind === "line") {
-      if (n.signal) await signal(n.signal, run, true);
+      if (n.signal) await signal(n.signal, run);
       await say(n, run);
     } else if (n.kind === "action") {
       showPortrait(n.portrait, "", null);
@@ -589,7 +670,7 @@ function openPlayer(ctx, opts) {
       if (n.signal) await signal(n.signal, run);
     } else if (n.kind === "choice" || n.kind === "condition") {
       const head = n.header ?? {};
-      if (head.signal) await signal(head.signal, run, !!head.text);
+      if (head.signal) await signal(head.signal, run);
       if (head.text) await say(head, run);
       else {
         showPortrait(head.portrait, head.speaker || "", null);
@@ -670,6 +751,7 @@ function openPlayer(ctx, opts) {
     for (;;) {
       const asked = await runConversation(conv, run, fromNode);
       fromNode = null;
+      await faded(run);     // the screen as the conversation leaves it
       log("— end —", ".head");
       const target = asked.next && byName.get(asked.next);
       const go = await endBanner([
@@ -701,23 +783,27 @@ function openPlayer(ctx, opts) {
   async function storyRun(conv, run, why, freeAfter = false, onBlack = false) {
     idle = false;
     drawRoom();
+    const before = fadeNumber;
     let asked = await runConversation(conv, run, null, why);
     if (freeAfter) asked.freeMove = true;
-    if (onBlack && !bringsLight(conv.data, data.signals)) await black(false, run, 0.6);     // the game does it when nothing else has
+    if (onBlack && before === fadeNumber && !asked.nextScene && !asked.goScene) fadeIn(3, 3);     // the game does it when nothing else has
     for (;;) {
       if (asked.freeMove) world.freeMove = true;
       if (asked.next) {
         const target = byName.get(asked.next);
         if (!target) { log(`No conversation ${asked.next}`, ".bad"); asked = {}; continue; }
+        await later(Math.max(0, asked.nextAt - performance.now()));
+        alive(run);
         asked = await runConversation(target, run, null, "Next_");
         continue;
       }
+      await faded(run);
       if (asked.miniGame) {
         const follow = await miniGame(asked.miniGame, run);
         if (follow) { asked = follow; continue; }
       }
       if (asked.goScene) {
-        if (p.storyScenes.some((s) => s.id === asked.goScene)) return startScene(asked.goScene);
+        if (p.storyScenes.some((s) => s.id === asked.goScene)) return leaveFor(asked.goScene, run);
         log(`No story scene ${asked.goScene}`, ".bad");
       }
       if (asked.nextScene) return nextScene(run);
@@ -731,14 +817,14 @@ function openPlayer(ctx, opts) {
 
   // A mini game: the player finishes it with a button; then its follow-up for this story scene.
   async function miniGame(game, run) {
-    if (game.playedAt && game.playedAt !== world.location) { world.location = game.playedAt; await showRoom(); }
+    if (game.playedAt && game.playedAt !== world.location) { await changeRoom(game.playedAt, { hold: 0.1 }); alive(run); }
     const go = await endBanner([h("p", `🎮 Mini game ${game.id}`), h("p.dim", "Played in Unity. Pretend it was finished:"),
       h("button.btn.primary", { type: "button", "data-v": "done" }, "Finish the mini game")], run);
     if (go !== "done") return null;
     log(`🎮 Finished ${game.id}`, ".pick");
     const f = (game.followUps ?? []).find((x) => !x.storyScene || x.storyScene === world.scene);
     if (!f?.conversation) return null;
-    if (f.location && f.location !== world.location) { world.location = f.location; await showRoom(); }
+    if (f.location && f.location !== world.location) { await changeRoom(f.location, { hold: 0.1 }); alive(run); }
     const target = byName.get(f.conversation);
     if (!target) { log(`No conversation ${f.conversation}`, ".bad"); return null; }
     world.freeMove = false;
@@ -876,10 +962,10 @@ function openPlayer(ctx, opts) {
   async function moveTo(id, run) {
     idle = false;
     log(`→ ${id}`);
-    world.location = id;
-    await showRoom();
     const rule = firstRule(locationOf(id)?.arrivalRules);
     try {
+      await changeRoom(id, { hold: 0.1 });
+      alive(run);
       if (rule && byName.get(rule.conversation)) return await storyRun(byName.get(rule.conversation), run, `arrival in ${id}`);
       freeMoveOrStuck(run);
     } catch (e) { if (e !== "stop") throw e; }
@@ -892,14 +978,31 @@ function openPlayer(ctx, opts) {
       await endBanner([h("p", "The end of the story so far."), h("button.btn", { type: "button", "data-v": "again" }, "Play again")], run);
       return restart(true);
     }
-    return startScene(next.id);
+    return leaveFor(next.id, run);
+  }
+
+  // The black over everything between two story scenes (shorter than the game's, and without its transition). What the
+  // scene left on the screen under it stays, as in the game.
+  async function leaveFor(id, run) {
+    idle = false;
+    banner.hidden = true;
+    setFade(over, { opacity: 1, color: "#000" }, 1, IN_SINE);
+    await later(1400);
+    alive(run);
+    return startScene(id, true);
   }
 
   // A story scene as LevelManager starts it: Temp_ flags cleared, the first room (under black with
   // Start on black), the opening text, the opening conversation, its mini game, then free move if the scene allows it.
-  async function startScene(id) {
+  async function startScene(id, goesOn = false) {
     stopAll();
     const run = runId;
+    if (!goesOn) {
+      clearPictures();
+      setCover(false);
+      setFade(over, { opacity: 0 });
+      setFade(over, { opacity: 1, color: "#000" });
+    }
     const s = p.storyScenes.find((x) => x.id === id);
     if (!s) return;
     idle = false;
@@ -915,16 +1018,20 @@ function openPlayer(ctx, opts) {
     try {
       world.location = s.firstLocation ?? world.location;
       const onBlack = !!s.startOnBlack && !!byName.get(s.opening);
-      if (onBlack) await black(true, run, 0);
       await showRoom();
-      if (!onBlack) await black(false, run, 0.6);
+      alive(run);
+      if (onBlack) { setCover(true); setFade(over, { opacity: 0 }); }
+      else { setFade(over, { opacity: 0 }, 1, OUT_SINE); await later(1000); }
+      alive(run);
       const opening = keyText(s.openingTextKey);
       if (opening) await showFullText(opening, run);
       if (s.opening && byName.get(s.opening)) {
         const conv = byName.get(s.opening);
         if (s.openingMiniGame) {
+          const before = fadeNumber;
           await runConversation(conv, run, null, "opening");
-          if (onBlack) await black(false, run, 0.6);
+          if (onBlack && before === fadeNumber) fadeIn(3, 3);
+          await faded(run);
           const game = p.miniGames.find((g) => g.id === s.openingMiniGame);
           const follow = game ? await miniGame(game, run) : null;
           if (follow?.freeMove) world.freeMove = true;
@@ -947,7 +1054,8 @@ function openPlayer(ctx, opts) {
     stopAll();
     clearPortraits();
     clearPictures();
-    fade.classList.remove("on");
+    setCover(false);
+    for (const el of [over, flash]) setFade(el, { opacity: 0 });
     fullText.hidden = true;
     banner.hidden = true;
     logEl.replaceChildren();
@@ -962,7 +1070,8 @@ function openPlayer(ctx, opts) {
       return;
     }
     renderState();
-    if (startAt?.pic) showPicture(full, startAt.pic, 0);     // already on screen when it starts here
+    if (startAt?.black) setCover(true, !!startAt.white);     // already on screen when it starts here
+    if (startAt?.pic) showPicture(full, startAt.pic, 0);
     if (startAt?.cut) showPicture(cut, startAt.cut, 0);
     if (startAt?.icon) showPicture(icon, startAt.icon, 0);
     conversationMode(runId).catch((e) => { if (e !== "stop") fail(e); });

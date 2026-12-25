@@ -83,7 +83,8 @@ directions; areas trigger when clicked, not when walked through. Story map for s
    Drive or the repo), 25 rows a request with speaker, two lines before, glossary and per-language style notes; saved with
    a `draft:<hash>` stamp until accepted or edited.
 7. Preview player, then a playable story in the browser.
-   Part 1 done (views/player.js): ▶ Play on a conversation and "Play from here" on a line. Typewriter with markup,
+   Part 1 done (views/player.js): ▶ Play on a conversation and "Play from here" on a line. Its fades copy the game's ScreenFader
+   (they run beside the text, a new one stops the last, only Wait_ holds the text); it starts covered where the story is (places.js `black` / `white`). Typewriter with markup,
    portraits (blink/talk), choices, conditions, branchOn, flags/states, Sfx, Go_/GoBlack_/BlackOut_/BlackIn_/Next_ signals, cut-ins and fullscreen pictures
    (Next_ offers to continue), pretend state panel (kept while the page is open), language and room pickers.
    Part 2 done (same file, playStory): "▶ Play the story" on Story scenes (or a scene's ⋯ menu). Scene start as

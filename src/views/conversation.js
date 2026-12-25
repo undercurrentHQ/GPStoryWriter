@@ -332,9 +332,9 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
       return h("span.badge.place-unknown", { title: "Nothing says where it starts yet: make it a story scene's opening, a room's arrival rule or hotspot click, a mini game's follow-up, or start it from another conversation (Next_)." }, "📍 place unknown");
     }
     const { place, why } = start;
-    if (!place.loc) return h("span.badge.start-badge", { title: why }, place.black ? "⬛ on black" : "📍 place unknown");
+    if (!place.loc) return h("span.badge.start-badge", { title: why }, place.white ? "⬜ on white" : place.black ? "⬛ on black" : "📍 place unknown");
     return h("button.badge.place-badge", { type: "button", title: `Starts in ${place.loc}: ${why}. Click to open the location.`, onclick: () => openRoom(ctx, place.loc) },
-      `📍 ${place.loc}${place.black ? " (on black)" : ""}`);
+      `📍 ${place.loc}${place.white ? " (on white)" : place.black ? " (on black)" : ""}`);
   }
 
   const placeUrls = new Map();
@@ -350,7 +350,7 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
   }
 
   function placeChip(place) {
-    if (place.black) return h("span.place-chip.dim", { title: "A full-screen fade covers the room here" }, "⬛ on black");
+    if (place.black) return h("span.place-chip.dim", { title: "A full-screen fade covers the room here" }, place.white ? "⬜ on white" : "⬛ on black");
     if (place.pic) return h("button.place-chip", { type: "button", title: `Fullscreen picture ${place.pic} (shown until HideF_). Click to see it.`, onclick: () => showCutIn(ctx, place.pic) }, `🖼 ${place.pic}`);
     return h("button.place-chip", { type: "button", title: `In ${place.loc}. Click to open the location.`, onclick: () => openRoom(ctx, place.loc) }, `📍 ${place.loc}`);
   }

@@ -15,13 +15,14 @@ import { parsePicture } from "./markup.js";
 const PICTURE = /\[\$(show[fi]?):([^\]]*)\]/g
 const SHOWS = { show: "cut", showi: "icon", showf: "pic" };;
 const COVER = new Set(["BlackOutStay", "WhiteOutStay"]);
-const UNCOVER = new Set(["BlackIn", "WhiteIn"]);
+const UNCOVER = new Set(["BlackIn", "WhiteIn", "BlackOut", "WhiteOut"]);     // the last two fade back by themselves
 
-// A place: { loc, pic, black, cut, icon } (pic: the fullscreen picture's name; black: a full-screen fade covers the room;
+// A place: { loc, pic, black, white, cut, icon } (pic: the fullscreen picture's name; black: a full-screen fade covers the
+// room, white: that fade is white;
 // cut, icon: the cut-in and icon in front, null for none). These two aren't part of where the line is, so they never
 // make a place fresh.
-const same = (a, b) => a.loc === b.loc && a.pic === b.pic && a.black === b.black;
-const copy = (s) => ({ loc: s.loc, pic: s.pic, black: s.black, cut: s.cut ?? null, icon: s.icon ?? null });
+const same = (a, b) => a.loc === b.loc && a.pic === b.pic && a.black === b.black && !a.white === !b.white;
+const copy = (s) => ({ loc: s.loc, pic: s.pic, black: s.black, white: !!(s.black && s.white), cut: s.cut ?? null, icon: s.icon ?? null });
 
 function movesTo(s) {
   if (!s.name.startsWith("Go")) return null;
@@ -40,12 +41,12 @@ export function walkPlaces(data, body, start, onLine, onStart = () => {}) {
   const move = (raw, place) => {
     for (const s of parseSignals(raw, data.signals)) {
       const to = movesTo(s);
-      if (to) { place.loc = to; place.black = s.name === "GoBlack"; }     // GoBlack_ stays black until a fade in
+      if (to) { place.loc = to; place.black = s.name === "GoBlack"; place.white = false; }     // GoBlack_ stays black until a fade in
       else if (s.name === "HideImage") place.cut = null;    // the cut-in only: a fullscreen picture stays until HideF_
       else if (s.name === "HideIcon") place.icon = null;
       else if (s.name === "HideF") place.pic = null;
       else if (s.name === "ShowF" && s.args[0]) place.pic = s.args[0].split("&").pop() || place.pic;
-      else if (COVER.has(s.name)) place.black = true;
+      else if (COVER.has(s.name)) { place.black = true; place.white = s.name === "WhiteOutStay"; }
       else if (UNCOVER.has(s.name)) place.black = false;
     }
   };
@@ -101,7 +102,7 @@ export function walkPlaces(data, body, start, onLine, onStart = () => {}) {
       starts(arm.signal, inner);
       if (!list(arm.body, inner, innerLast)) ends.push(inner);
     }
-    if (ends.length) for (const k of ["loc", "pic", "black", "cut", "icon"]) if (ends.every((e) => e[k] === ends[0][k])) place[k] = ends[0][k];
+    if (ends.length) for (const k of ["loc", "pic", "black", "white", "cut", "icon"]) if (ends.every((e) => e[k] === ends[0][k])) place[k] = ends[0][k];
     last.place = copy(place);
   };
   list(body, copy(start), { place: null });
