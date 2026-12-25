@@ -337,9 +337,14 @@ function leftShowing(conv, ix) {
         ways = pictures(signals(ways, n.header?.signal, n.lineId), n.header?.text, n.lineId);
         const after = (n.options ?? []).flatMap((o) =>
           list(o.body, signals(ways.map((w) => ({ ...w, path: [...w.path.slice(0, depth), o.value] })), o.signal, o.lineId), depth + 1));
-        // a condition with no branch met goes on without one
         const always = n.kind === "choice" ? n.options?.length : (n.options ?? []).some((o) => (o.when ?? "").trim() === "else");
-        ways = always ? after : [...after, ...ways];
+        if (always) ways = after;
+        else {
+          // no condition met: on no branch at all the game plays every option's lines; inside a branch it skips them
+          let none = ways.filter((w) => !w.path.length);
+          for (const o of n.options ?? []) none = list(o.body, none, depth + 1);
+          ways = [...after, ...none, ...ways.filter((w) => w.path.length)];
+        }
       } else if (n.kind === "branchOn") {
         // the branch may also be set by the code that starts the conversation: with none picked here, any case can play
         const of = (w) => w.path[depth];
