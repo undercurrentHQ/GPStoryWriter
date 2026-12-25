@@ -5,18 +5,24 @@ import { ask, confirm, pick } from "./pickers.js";
 import { replaceInPlace } from "./session.js";
 import { conversationStarts } from "./places.js";
 import { createConversation, removeConversation, nameProblem } from "./conversations.js";
+import { hasOutline, storyOutline, convHref, setReadingOrder, sceneTitle, numberOf, sectionLabel } from "./outline.js";
 import { chainOf, applyOrder, orderProblem, delayOf, setDelay, splitProblem, takeTail, startsGame, endingAt } from "./chains.js";
 
-const MODE = "gpsw.whole-scene";
-export const wholeScene = () => localStorage.getItem(MODE) === "1";
+// How conversations open: a whole story scene (or line of conversations) on one page, or one section. Games with story
+// scenes start with the page, others with the section.
+const MODE = "gpsw.page";
+export const wholeScene = (data) => (localStorage.getItem(MODE) ?? (hasOutline(data.project) ? "scene" : "one")) === "scene";
 export function setWholeScene(on) {
-  localStorage.setItem(MODE, on ? "1" : "0");
+  localStorage.setItem(MODE, on ? "scene" : "one");
 }
 
 const reload = () => dispatchEvent(new HashChangeEvent("hashchange"));
 const open = (ctx, entry) => {
-  const hash = `#/p/${ctx.data.folder.id}/conversations/${encodeURIComponent(entry.file.name)}`;
-  if (location.hash === hash) reload();
+  const hash = convHref(`#/p/${ctx.data.folder.id}`, ctx.data, ctx.outline, entry.data.name, ctx.within);
+  if (location.hash === hash) {
+    history.replaceState({ ...history.state, scrollY: 0 }, "");     // go to the section, not to where the page was
+    reload();
+  }
   else location.hash = hash;
 };
 
@@ -122,6 +128,55 @@ export function moveSection(ctx, entry, d) {
   const before = rooms(data, was);
   change(ctx, `moving ${entry.data.name}`, entry, was, () => applyOrder(data, was, order, session.newLineId));
   tellRooms(data, before);
+  open(ctx, entry);
+}
+
+// ---- The reading order (the tool's only: nothing changes in the game) ----------------------------------------------
+
+// Shows a run of linked sections before or after the one beside it.
+export function moveRun(ctx, scene, run, d, entry) {
+  const runs = [...scene.runs];
+  const i = runs.indexOf(run);
+  runs.splice(i + d, 0, ...runs.splice(i, 1));
+  setReadingOrder(ctx.data, scene.id, runs);
+  ctx.session.projectChanged();
+  open(ctx, entry);
+}
+
+// Puts a conversation nothing places into a story scene, with the ones it is linked to.
+export async function placeInStory(ctx, entry, anchor) {
+  const { data, session } = ctx;
+  const { scenes } = storyOutline(data);
+  const id = await pick(anchor, { title: "Which story scene is it in?", search: true, items: scenes.map((s) => ({ value: s.id, icon: String(s.number), label: sceneTitle(data, s, ctx.locale) })) });
+  if (!id) return;
+  const { runs } = scenes.find((s) => s.id === id);
+  let after = "";
+  if (runs.length > 1) {
+    const scene = scenes.find((s) => s.id === id);
+    after = await pick(anchor, { title: "Where is it read?", items: [{ value: "", label: "Where it seems to fit" },
+      ...runs.map((run) => ({ value: run[0], icon: numberOf({ scene, index: scene.sections.indexOf(run.at(-1)) }), label: `After ${sectionLabel(data.byName.get(run.at(-1)).data, ctx.locale, data.project.sourceLocale)}`, hint: run.at(-1) }))] });
+    if (after === undefined) return;
+  }
+  entry.data.storyScene = id;
+  session.changed(entry);
+  if (after) {
+    const now = storyOutline(data).scenes.find((s) => s.id === id).runs;
+    const mine = now.find((run) => run.includes(entry.data.name));
+    if (mine) {
+      const rest = now.filter((run) => run !== mine);
+      rest.splice(rest.findIndex((run) => run.includes(after)) + 1, 0, mine);
+      setReadingOrder(data, id, rest);
+      session.projectChanged();
+    }
+  }
+  setWholeScene(true);
+  ctx.within = id;
+  open(ctx, entry);
+}
+export function takeOut(ctx, entry) {
+  delete entry.data.storyScene;
+  ctx.session.changed(entry);
+  ctx.within = null;
   open(ctx, entry);
 }
 

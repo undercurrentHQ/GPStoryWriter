@@ -109,6 +109,8 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
       "opening": "ConversationName" | null,
       "startOnBlack": true,                     // the opening starts over black, until its BlackIn_ (absent: false)
       "freeMoveAfterStart": true,
+      "readingOrder": [ "ConversationName" ],   // optional, tool only: the order its page shows them in, set by hand (one name per
+                                                // line of linked conversations; others go where they fit)
       "openingMiniGame": "MiniGameId" | null,
       "coverArt": "spriteName" | null,         // export only: the cover sprite's name
       "cover": "media/covers/..." | null,       // chapter select picture
@@ -261,6 +263,7 @@ Requirement: `{ "kind": "Flag" | "State" | "ConversationRead" | "Item" | "StoryS
   "format": 1,
   "scene": 1, "id": 13, "name": "DescBook",
   "title": "...",                            // optional, tool only: what happens in it, for the writer
+  "storyScene": "Home1",                     // optional, tool only: the story scene the writer put it in, when nothing in the data says
   "phone": null | { "chatHeaderKey": { "table": "...", "key": "..." }, "position": "Left" },
   "startsMiniGame": false,
   "body": [ Node, ... ]
@@ -412,6 +415,14 @@ tool's `--story-writer-export out.json --pages <pageId>,... [--text-page <pageId
 
 The tool assigns conversation ids and LineIds, skips names the project already has, adds a story scene per page at the
 end of the story (id from the page title, opening = the page's first conversation) and adds UI text keys it doesn't have.
+
+## Titles file
+
+`⇩ Import` also reads titles for conversations (drafted elsewhere); ones that have a title keep it:
+
+```jsonc
+{ "format": 1, "kind": "gpsw-titles", "titles": { "<conversation name>": "what happens in it" } }
+```
 
 ## unity-maps.json (topdown games)
 

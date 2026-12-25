@@ -7,6 +7,7 @@ import { parseSignals, refreshIndex } from "./project.js";
 import { walk } from "./lint.js";
 import { dataStarts } from "./chains.js";
 import { sectionGone, sectionGoneNote } from "./sections.js";
+import { renamedInOrders } from "./outline.js";
 import { renderReadOnly } from "./views/readonly.js";
 import { diffConversation, renderDiff } from "./diff.js";
 
@@ -131,6 +132,7 @@ export async function renameConversation(ctx, entry) {
   data.byName.delete(old);
   data.byName.set(name, entry);
   session.changed(entry);
+  if (renamedInOrders(data, old, name)) session.projectChanged();
   for (const r of fixable) {
     const signals = parseSignals(r.holder.signal, data.signals);
     signals[r.k].args[r.i] = name.slice(r.prefix.length);
@@ -158,6 +160,7 @@ export async function deleteConversation(ctx, entry) {
     let beside = null;
     await removeConversation(ctx, entry, () => { beside = sectionGone(ctx, name); });
     data.sceneUndo = null;
+    if (renamedInOrders(data, name, null, beside?.data.name)) ctx.session.projectChanged();
     toast(`Deleted ${name}.`);
     const hash = `#/p/${data.folder.id}/conversations${beside ? "/" + encodeURIComponent(beside.file.name) : ""}`;
     if (location.hash === hash) reload();

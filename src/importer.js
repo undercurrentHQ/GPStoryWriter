@@ -127,6 +127,30 @@ export async function applyImport(ctx, plan, onProgress) {  // onProgress(done, 
   return { conversations: created.length, scenes, keys };
 }
 
+// Titles for conversations (FORMAT.md, "Titles file"): only ones without a title get theirs.
+async function titlesFlow(ctx, file) {
+  const { data, session } = ctx;
+  const all = Object.entries(file.titles ?? {}).filter(([, t]) => typeof t === "string" && t.trim());
+  const add = all.filter(([name]) => data.byName.has(name) && !data.byName.get(name).data.title);
+  const kept = all.filter(([name]) => data.byName.get(name)?.data.title).length;
+  const unknown = all.filter(([name]) => !data.byName.has(name)).map(([name]) => name);
+  const body = h("div.import-preview",
+    h("p", add.length ? `${add.length} conversations without a title get one. Titles are only for you: nothing changes in the game. You can change each one where you read it.` : "Every conversation in the file has a title already."),
+    kept ? h("p.muted", `${kept} keep the title they have.`) : null,
+    unknown.length ? h("p.warn", `Not in this game: ${unknown.join(", ")}`) : null,
+    h("ul.import-list", add.map(([name, title]) => h("li", title, h("span.dim", ` ${name}`)))));
+  const go = await modal({ title: "Load titles", body, wide: true, actions: add.length ? [{ label: "Cancel", value: null }, { label: "Load", kind: "primary", value: true }] : [{ label: "Close", kind: "primary", value: null }] });
+  if (!go) return;
+  for (const [name, title] of add) {
+    const entry = data.byName.get(name);
+    if (!entry || entry.data.title) continue;
+    entry.data.title = title.trim();
+    session.changed(entry);
+  }
+  toast(`Loaded ${add.length} titles.`);
+  dispatchEvent(new HashChangeEvent("hashchange"));
+}
+
 // The button's flow: pick the file, show what it adds, import.
 export function importFlow(ctx) {
   const input = h("input", { type: "file", accept: ".json,application/json", style: { display: "none" }, onchange: async () => {
@@ -134,7 +158,9 @@ export function importFlow(ctx) {
     input.remove();
     if (!f) return;
     try {
-      const plan = planImport(ctx.data, JSON.parse(await f.text()));
+      const file = JSON.parse(await f.text());
+      if (file?.kind === "gpsw-titles") return await titlesFlow(ctx, file);
+      const plan = planImport(ctx.data, file);
       await preview(ctx, plan);
     } catch (e) {
       fail(e);

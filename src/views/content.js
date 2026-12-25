@@ -14,7 +14,8 @@ import { locations, miniGames } from "./world.js";
 import { stages } from "./stages.js";
 import { translateView, addLanguage, moveLanguage, removeLanguage } from "./translate.js";
 import { searchView } from "./search.js";
-import { storyScenesOf, stageConditions, firstOf, bringsLight } from "../storyflow.js";
+import { storyScenesOf, stageConditions, bringsLight } from "../storyflow.js";
+import { storyOutline, sceneHref } from "../outline.js";
 import { walk } from "../lint.js";
 import { marksView } from "./marks.js";
 import { mapView } from "./map.js";
@@ -516,7 +517,7 @@ function story(root, ctx) {
     ctx.redraw();
   }
 
-  // All story scenes at a glance: the picture opens the first conversation, the name goes to the scene's card below.
+  // All story scenes at a glance: the picture opens the scene's page, the name goes to the scene's card below.
   function sceneGrid() {
     const toCard = (i) => {
       const el = root.querySelectorAll(".scene-card")[i];
@@ -525,14 +526,15 @@ function story(root, ctx) {
       void el.offsetWidth;     // so the flash plays again
       el.classList.add("flash");
     };
+    const outline = storyOutline(ctx.data);
     return h("div.scene-grid", scenes.map((s, i) => {
       const key = s.nameKey?.key;
       const name = ctx.data.uiText.strings[key]?.[ctx.locale] || ctx.data.uiText.strings[key]?.[p.sourceLocale] || s.id;
-      const first = firstOf(ctx.data, s);
+      const has = outline.scenes[i].sections.length;
       const picture = s.cover ?? p.locations.find((l) => l.id === s.firstLocation)?.picture;
-      const cover = first
-        ? h("a.scene-cover", { href: `${ctx.base}/conversations/${encodeURIComponent(ctx.data.byName.get(first).file.name)}`, title: `${s.id}: open ${first}` })
-        : h("button.scene-cover", { type: "button", title: `${s.id} has no first conversation: see its settings`, onclick: () => toCard(i) });
+      const cover = has
+        ? h("a.scene-cover", { href: sceneHref(ctx.base, s.id), title: `${s.id}: read it from the start` })
+        : h("button.scene-cover", { type: "button", title: `${s.id} has no conversations yet: see its settings`, onclick: () => toCard(i) });
       cover.append(h("span.scene-number", String(i + 1)));
       if (picture) mediaUrl(ctx.data, picture).then((url) => url && cover.prepend(h("img", { src: url, alt: "" })), () => {});
       return h("div.scene-tile", cover, h("button.scene-name", { type: "button", title: `${s.id}: its settings, below`, onclick: () => toCard(i) }, name));

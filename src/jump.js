@@ -2,6 +2,7 @@
 // signal or page by name (or a line by its id or its text).
 import { h } from "./dom.js";
 import { hasPage, isOther } from "./project.js";
+import { storyOutline, placeOf, numberOf, sceneTitle, sceneHref } from "./outline.js";
 
 let getCtx = null;
 let installed = false;
@@ -29,7 +30,10 @@ function entries(ctx) {
   const page = (section, find) => ({ href: `${base}/${section}`, find });
   const list = [];
   for (const [id, label] of PAGES) if (hasPage(p, id)) list.push({ kind: "Page", label, ...page(id) });
-  for (const c of data.conversations) list.push({ kind: "Conversation", label: c.data.name, sub: [c.data.title, data.sceneNames.get(c.data.scene)].filter(Boolean).join(" · "), href: `${base}/conversations/${encodeURIComponent(c.file.name)}` });
+  const outline = storyOutline(data);
+  for (const s of outline?.scenes ?? []) list.push({ kind: "Scene page", label: sceneTitle(data, s, locale), sub: `${s.number} · ${s.id}`, href: sceneHref(base, s.id) });
+  const number = (name) => { const at = placeOf(outline, name); return at ? numberOf(at) : ""; };
+  for (const c of data.conversations) list.push({ kind: "Conversation", label: c.data.name, sub: [number(c.data.name), c.data.title, data.sceneNames.get(c.data.scene)].filter(Boolean).join(" · "), href: `${base}/conversations/${encodeURIComponent(c.file.name)}` });
   for (const c of p.characters) list.push({ kind: "Character", label: c.id, sub: name(c.id), ...page("characters", c.id) });
   for (const f of p.flags) list.push({ kind: "Flag", label: f.name, ...page("flags", f.name) });
   for (const s of p.states) list.push({ kind: "State", label: s.category, sub: s.values.join(", "), ...page("flags", s.category) });

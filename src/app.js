@@ -8,14 +8,17 @@ const view = $("#view");
 
 // Routes: #/  ·  #/p/<folderId>  ·  #/p/<folderId>/<section>/<item>  ·  #/p/<folderId>/conversations/<file>/<lineId>
 // (the last one opens the conversation at that line: Unity's Content Check links to it)
+// conversations/in-<StorySceneId>: a story scene's page; conversations/<file>/in-<StorySceneId>: a conversation there,
+// for one played in several.
 function route() {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
   view.replaceChildren();
   $("#crumbs").replaceChildren();
   $("#sync").hidden = true;
   document.querySelector(".popover")?.remove();
+  document.body.classList.remove("has-story-bar");
   try {
-    if (parts[0] === "p" && parts[1]) projectView(view, { folderId: parts[1], section: parts[2], item: parts[3], line: Number(parts[4]) || null });
+    if (parts[0] === "p" && parts[1]) projectView(view, { folderId: parts[1], section: parts[2], item: parts[3], line: Number(parts[4]) || null, within: parts[4]?.startsWith("in-") ? parts[4].slice(3) : null });
     else homeView(view);
   } catch (e) {
     fail(e);
@@ -30,6 +33,7 @@ function updateAuth() {
 $("#signin").addEventListener("click", () => google.signInByButton().then(route, fail));
 google.onAuthChange(updateAuth);
 window.addEventListener("hashchange", () => {
+  stopRestoring();     // of the page before
   arrived();
   route();
   if (history.state?.scrollY) restoreScroll(history.state.scrollY);
@@ -43,6 +47,7 @@ updateAuth();
 let depth = 0;
 let started = false;
 let restoring = false;
+let stopRestoring = () => {};
 
 // A new page gets the next depth; a page come back to keeps its own.
 function arrived() {
@@ -62,12 +67,18 @@ function rememberScroll() {
 function restoreScroll(y) {
   restoring = true;
   const until = performance.now() + 2500;
-  const stop = () => { restoring = false; removeEventListener("wheel", stop); removeEventListener("keydown", stop); removeEventListener("touchstart", stop); };
+  let on = true;
+  const stop = stopRestoring = () => {
+    if (!on) return;
+    on = restoring = false;
+    for (const type of ["wheel", "keydown", "touchstart", "pointerdown"]) removeEventListener(type, stop);
+  };
   addEventListener("wheel", stop, { passive: true });
   addEventListener("keydown", stop);
   addEventListener("touchstart", stop, { passive: true });
+  addEventListener("pointerdown", stop);
   const step = () => {
-    if (!restoring) return;
+    if (!on) return;
     if (Math.abs(scrollY - y) > 2) scrollTo(0, y);
     if (performance.now() < until) requestAnimationFrame(step);
     else stop();

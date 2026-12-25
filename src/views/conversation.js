@@ -26,7 +26,8 @@ import { localePicker } from "./project.js";
 import { unityProblems } from "../unity.js";
 import { renameConversation, deleteConversation, showHistory } from "../conversations.js";
 import { chainOf } from "../chains.js";
-import { setWholeScene, splitSection, moveSection, addSection } from "../sections.js";
+import { convHref as hrefOf, placeOf, numberOf, sceneTitle, sectionLabel, sceneHref, nextScenes, whyStarts, storyOutline } from "../outline.js";
+import { setWholeScene, splitSection, addSection } from "../sections.js";
 
 // DialogueManager.DialoguePortraitMode (GP VN): how a portrait appears.
 export const PORTRAIT_MODES = [
@@ -62,8 +63,8 @@ export function formatBar(project, target) {
 
 export const KEYS_HINT = "Enter: next line (the other speaker) · Ctrl+Enter: next line, same speaker · Alt+S: who says it · Shift+Enter: new row in the text · Backspace in an empty line: remove it · Alt+↑/↓: move · Ctrl+1/2/3: red/green/blue · Ctrl+0: plain · Ctrl+Z: undo";
 
-// part: this conversation is a section of a whole scene on one page (views/scene.js):
-// { index, total, folded(), toggle(), active(api), activate(api), changed(typing), titled(), views() }.
+// part: this conversation is a section of a page of them (views/scene.js): { number, next (the section after it), last,
+// scene (the story scene's id, or null), folded(), toggle(), active(api), activate(api), moves(), changed(typing), views() }.
 export function conversationView(root, ctx, fileName, startLine = null, part = null) {
   const entry = ctx.data.conversations.find((c) => c.file.name === fileName);
   if (!entry) {
@@ -187,7 +188,7 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
         problems.length ? lintPanel() : null,
         folded ? null : h(`div.script.editing${translating ? ".translating" : ""}`, list(conv.body, 0),
           conv.noteAfter && !translating ? noteEl(conv.noteAfter, () => edit(() => { delete conv.noteAfter; })) : null),
-        part.index === part.total - 1 ? followsPanel() : null,
+        followsPanel(),
       ].filter(Boolean));
     } else root.replaceChildren(...[
       head(),
@@ -228,7 +229,7 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
           conv.startsMiniGame ? h("span.badge", "🎮 starts a mini game") : null,
           startBadge())),
       h("div.head-actions",
-        chain.length > 1 ? button("", "☰ Whole scene", `Read and write ${chain[0]} to ${chain.at(-1)} on one page`, () => { setWholeScene(true); dispatchEvent(new HashChangeEvent("hashchange")); }) : null,
+        ctx.within || chain.length > 1 ? button("", "☰ Whole scene", ctx.within ? "Read and write its whole story scene on one page" : `Read and write ${chain[0]} to ${chain.at(-1)} on one page`, () => { setWholeScene(true); dispatchEvent(new HashChangeEvent("hashchange")); }) : null,
         button(".primary", "▶ Play", "Play the conversation as the game shows it", () => playConversation(ctx, entry)),
         button(".undo-btn", "↶", "Undo (Ctrl+Z)", undo, !undoStack.length),
         button("", "↷", "Redo (Ctrl+Y)", redo, !redoStack.length),
@@ -262,11 +263,7 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
         if (v) conv.title = v;
         else delete conv.title;
         session.changed(entry);
-        const link = document.querySelector(`.conv-link[href="${CSS.escape(convHref(conv.name))}"]`);
-        if (link) link.querySelector(".conv-title")?.remove();
-        if (link && v) link.append(h("span.conv-title", ` ${v}`));
-        if (link) link.dataset.name = `${conv.name} ${v}`.toLowerCase();
-        part?.titled();
+        dispatchEvent(new CustomEvent("gpsw:titled", { detail: entry }));
       } });
     return input;
   }
@@ -278,14 +275,13 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
     return h("div.section-head-bar",
       h("div.section-row",
         mini(folded ? "▸" : "▾", folded ? "Unfold" : "Fold", () => { part.toggle(); render(); }, false, ".fold"),
-        h("span.section-num", part.index + 1), titleField(),
+        h("span.section-num", part.number), titleField(),
         h("div.section-tools",
           mini("▶", "Play from this section", () => playConversation(ctx, entry)),
           mini("↶", "Undo in this section (Ctrl+Z)", undo, !undoStack.length, ".undo-btn"),
           mini("↷", "Redo in this section (Ctrl+Y)", redo, !redoStack.length),
           translating ? null : mini("⋯", "More", (e) => menu(e.currentTarget, [
-            { icon: "↑", label: "Move the section up", disabled: part.index === 0, run: () => moveSection(ctx, entry, -1) },
-            { icon: "↓", label: "Move the section down", disabled: part.index === part.total - 1, run: () => moveSection(ctx, entry, 1) },
+            ...part.moves(),
             { icon: "＋", label: "Add a section after it…", run: () => addSection(ctx, entry) },
             { icon: "▭", label: "Open on its own", run: () => { setWholeScene(false); openSelf(); } },
             { icon: "📱", label: conv.phone ? "Phone chat (this section)…" : "Make it a phone chat (this section)…", run: () => phoneChat(root.querySelector(".section-tools")).catch(fail) },
@@ -404,28 +400,52 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
 
   // ---- What comes next ---------------------------------------------------------------------
 
-  const convHref = (name) => {
-    const c = data.byName.get(name);
-    return c ? `${ctx.base}/conversations/${encodeURIComponent(c.file.name)}` : null;
-  };
+  const convHref = (name) => hrefOf(ctx.base, data, ctx.outline, name, ctx.within);
 
-  // Buttons to the conversations this one leads to: Next_ (and other signals naming a conversation) and the next
-  // story scene's first conversation after NextStoryScene, or the named one's after GoStoryScene_.
+  // Buttons to what this one leads to: conversations (Next_ and other signals naming one, a mini game's follow-up) and
+  // story scenes (NextStoryScene, GoStoryScene_). On its own, one that leads nowhere offers the next section in the
+  // story's order; on a page of sections only what isn't simply the next section is shown.
   function followsPanel() {
-    const follows = whatFollows(data, conv);
-    if (!follows.length) return null;
+    const outline = part || !ctx.outline ? ctx.outline : storyOutline(data);
+    const within = part ? part.scene : ctx.within;
+    let follows = whatFollows(data, conv, within);
+    if (part && !within && !part.last) return null;
+    if (part && within) {
+      follows = follows.filter((f) => (f.kind === "conversation" || f.kind === "miniGame") && f.name !== part.next);
+      if (!follows.length) return null;
+    }
+    const link = (href, title, text) => h("a.btn.small-btn", { href, title, onclick: (e) => { if (!e.ctrlKey && !e.metaKey && jumpTo(href)) e.preventDefault(); } }, text);
+    const jumpTo = (href) => { const f = follows.find((x) => x.name && convHref(x.name) === href); return !!part && !!f && !!ctx.jump?.(f.name); };
+    const named = (name) => {
+      const c = data.byName.get(name).data;
+      const at = placeOf(outline, name, within);
+      return at && at.index >= 0 ? `${numberOf(at)} ${sectionLabel(c, loc, src)}` : c.title ? `${c.title} (${name})` : name;
+    };
+    const sceneName = (id) => { const s = outline?.scenes.find((x) => x.id === id); return s ? `${s.number} · ${sceneTitle(data, s, loc)}` : id; };
+    const toScene = (id, title, lead = "") => {
+      const has = outline?.scenes.find((s) => s.id === id)?.sections.length;
+      return has ? link(sceneHref(ctx.base, id), title, `⏭ ${lead}${sceneName(id)}`) : h("span.btn.small-btn.disabled", { title: `${id} has no conversations yet` }, `⏭ ${lead}${sceneName(id)}`);
+    };
     const scenes = follows.filter((f) => f.kind === "scene").length;
-    return h("div.follows", h("span.follows-label", "Then"), follows.map((f) => {
-      if (f.kind === "conversation") return h("a.btn.small-btn", { href: convHref(f.name), title: `Started by ${f.signal}` }, `→ ${f.name}`);
-      if (f.kind === "miniGame") return h("a.btn.small-btn", { href: convHref(f.name), title: `After the mini game ${f.game}${f.storyScene ? ` in ${f.storyScene}` : ""} (its Afterwards settings)` },
-        `🎮 ${f.game} → ${f.name}${f.storyScene ? ` (in ${f.storyScene})` : ""}`);
+    const buttons = follows.map((f) => {
+      if (f.kind === "conversation") return link(convHref(f.name), `${f.name}, started by ${f.signal}`, `→ ${named(f.name)}`);
+      if (f.kind === "miniGame") return link(convHref(f.name), `${f.name}, after the mini game ${f.game} (its Afterwards settings)`, `🎮 ${f.game} → ${named(f.name)}`);
       if (f.kind === "goScene" && !f.known) return h("span.btn.small-btn.disabled", { title: `GoStoryScene_${f.scene}: there is no such story scene` }, `⏭ ${f.scene} (not found)`);
-      if (!f.scene) return h("span.btn.small-btn.disabled", { title: f.from ? `${f.from} is the last story scene` : "Not linked to a story scene: set it as a story scene's opening, or chain to it" }, f.from ? "⏭ The end of the story" : "⏭ Next story scene (unknown)");
-      if (!f.first) return h("span.btn.small-btn.disabled", { title: `${f.scene} has no opening conversation` }, `⏭ ${f.scene}`);
-      if (f.kind === "goScene") return h("a.btn.small-btn", { href: convHref(f.first), title: `GoStoryScene_${f.scene}: that story scene starts with ${f.first}` }, `⏭ ${f.scene} (${f.first})`);
-      return h("a.btn.small-btn", { href: convHref(f.first), title: `NextStoryScene: ${f.from} → ${f.scene}, which starts with ${f.first}` },
-        `⏭ ${scenes > 1 ? `after ${f.from}: ` : ""}${f.scene} (${f.first})`);
-    }));
+      if (!f.scene) return h("span.btn.small-btn.disabled", { title: f.from ? `${f.from} is the last story scene` : "It isn't in a story scene, so the next one isn't known" }, f.from ? "⏭ The end of the story" : "⏭ Next story scene (unknown)");
+      if (f.kind === "goScene") return toScene(f.scene, `GoStoryScene_${f.scene}`);
+      return toScene(f.scene, `NextStoryScene: ${f.from} → ${f.scene}`, scenes > 1 ? `after ${sceneName(f.from)}: ` : "");
+    });
+    // on its own: always a way on
+    const at = part ? null : placeOf(outline, conv.name, within);
+    if (at && at.index >= 0) {
+      const next = at.scene.sections[at.index + 1];
+      if (next && !follows.some((f) => f.name === next)) {
+        const why = whyStarts(data, outline, { scene: at.scene, index: at.index + 1 }, next);
+        buttons.push(link(convHref(next), `${next}: ${why.text}`, `Next here: ${named(next)}`));
+      } else if (!next && !buttons.length) buttons.push(...nextScenes(data, outline, at.scene).map((s) => toScene(s.id, "The next story scene")));
+      if (!buttons.length) buttons.push(h("span.btn.small-btn.disabled", "The end of the story"));
+    }
+    return buttons.length ? h("div.follows", h("span.follows-label", "Then"), buttons) : null;
   }
 
   // ---- Map: the conversation's shape, at a glance --------------------------------------------

@@ -5,17 +5,17 @@ import { keepPictures } from "../media.js";
 import { loadProject, indexProject, isSample, typeOf, hasPage } from "../project.js";
 import * as drive from "../drive.js";
 import { createSession } from "../session.js";
-import { newConversation } from "../conversations.js";
-import { importFlow } from "../importer.js";
 import { conversationView } from "./conversation.js";
 import { contentView } from "./content.js";
 import { sceneView } from "./scene.js";
-import { wholeScene } from "../sections.js";
-import { chainOf, chainIndex, listOrder } from "../chains.js";
+import { navigator } from "./navigator.js";
+import { storyBar, noStoryBar } from "./story-bar.js";
+import { wholeScene, placeInStory } from "../sections.js";
+import { storyOutline, placeOf } from "../outline.js";
+import { chainOf } from "../chains.js";
 import { loadUnityReport, watchUnityReport } from "../unity.js";
 import { loadMaps } from "../maps.js";
 import { installJump } from "../jump.js";
-import { menu, ask, confirm } from "../pickers.js";
 import { recordProgress } from "../progress.js";
 
 const LOCALE_KEY = "gpsw.locale";
@@ -79,7 +79,7 @@ export async function forgetGame(id, { close = false } = {}) {
   current = null;
 }
 
-export function projectView(root, { folderId, section = "conversations", item, line }) {
+export function projectView(root, { folderId, section = "conversations", item, line, within }) {
   // offline (or choosing to): the copy kept on this computer opens without signing in; edits save once online again
   if (!isSample(folderId) && !google.isSignedIn() && !(current?.folderId === folderId) && window.navigator.onLine && !offlineOk.has(folderId)) {
     const recent = recentGames().find((g) => g.id === folderId);
@@ -91,7 +91,7 @@ export function projectView(root, { folderId, section = "conversations", item, l
   }
 
   if (current?.folderId === folderId) {
-    render(root, current.data, section, item, line);
+    render(root, current.data, section, item, line, within);
     return;
   }
 
@@ -118,7 +118,7 @@ export function projectView(root, { folderId, section = "conversations", item, l
       await session.restoreDrafts();
       recordProgress(folderId, data);
       root.replaceChildren();
-      render(root, current.data, section, item, line);
+      render(root, current.data, section, item, line, within);
       loadUnityReport(data).then(() => dispatchEvent(new Event("gpsw:unity")), () => {});
       loadMaps(data).then(() => (data.maps || data.unityLooks) && dispatchEvent(new Event("gpsw:unity")), () => {});
       watchUnityReport(data);
@@ -129,7 +129,7 @@ export function projectView(root, { folderId, section = "conversations", item, l
     });
 }
 
-function render(root, data, section, item, line) {
+function render(root, data, section, item, line, within) {
   const base = `#/p/${data.folder.id}`;
   setCrumbs(h("a", { href: base }, data.folder.name), data.offline ? h("span.warn", " offline copy") : null);
 
@@ -145,104 +145,49 @@ function render(root, data, section, item, line) {
   };
 
   const main = h("div.main");
-  root.append(h("div.layout", navigator(ctx), main));
+  const conversations = section === "conversations";
+  const outline = storyOutline(data);
+  // a story scene's page (in-<Id>), or a conversation: in its story scene, its run of conversations, or on its own
+  const asked = conversations && item?.startsWith("in-") ? outline?.scenes.find((s) => s.id === item.slice(3)) : null;
+  let entry = conversations && item ? data.conversations.find((c) => c.file.name === item) ?? null : null;
+  const whole = wholeScene(data);
+  if (asked && !whole) entry = data.byName.get(asked.sections[0]) ?? null;
+  const place = asked ? { scene: asked, index: 0 } : entry ? placeOf(outline, entry.data.name, within) : null;
+  Object.assign(ctx, { outline, within: place?.scene.id ?? null });
+
+  const nav = navigator(ctx, sectionsOf(data.project), outline, entry || place ? { name: entry?.data.name ?? null, scene: place?.scene.id ?? null } : null);
+  root.append(h("div.layout", nav.el, main));
   installJump(() => (root.isConnected ? ctx : null));
 
-  const conv = section === "conversations" && item && wholeScene() ? data.conversations.find((c) => c.file.name === item) : null;
-  const chain = conv ? chainOf(data, conv.data.name) : [];
-  if (chain.length > 1) sceneView(main, ctx, conv, chain, line);
-  else if (section === "conversations" && item) conversationView(main, ctx, item, line);
-  else contentView(main, ctx);
-}
+  const bar = outline && (entry || place) ? storyBar(ctx, outline, place, {
+    name: entry?.data.name ?? place.scene.sections[0] ?? null,
+    onAt: (name) => nav.reading(name, place?.scene.id ?? null),
+    jump: (name) => ctx.jump?.(name, place?.scene.id) ?? false,
+    assign: entry ? (anchor) => placeInStory(ctx, entry, anchor) : null,
+  }) : null;
+  if (bar) root.prepend(bar.el);
+  else noStoryBar();
 
-function navigator(ctx) {
-  const { data, base, section, item } = ctx;
-  const nav = h("nav.side");
-  for (const [id, label] of sectionsOf(data.project)) {
-    nav.append(h(`a.side-link${section === id && !(item && id === "conversations") ? ".active" : ""}`, { href: `${base}/${id}` }, label));
+  // Unity's report (it comes after the page, and with each sync) can place more conversations: drawn again then, unless
+  // something is being written (the next page has it)
+  if (outline) {
+    const order = (o) => JSON.stringify([o.scenes.map((s) => [s.sections, s.descriptions]), o.loose]);
+    const was = order(outline);
+    const onUnity = () => {
+      if (!root.contains(nav.el)) return removeEventListener("gpsw:unity", onUnity);
+      if (main.contains(document.activeElement) && document.activeElement.closest(".rich, input, textarea")) return;
+      if (order(storyOutline(data)) !== was) dispatchEvent(new HashChangeEvent("hashchange"));
+    };
+    addEventListener("gpsw:unity", onUnity);
   }
 
-  // conversations, grouped by scene
-  const filter = h("input.input.search", { type: "search", placeholder: "Find a conversation…  (Ctrl+K: anything)" });
-  const tree = h("div.conv-tree");
-  // every group, empty ones too (so they can be renamed or deleted), in the project's order
-  const groups = new Map(data.project.scenes.map((s) => [s.value, []]));
-  for (const c of data.conversations) {
-    if (!groups.has(c.data.scene)) groups.set(c.data.scene, []);
-    groups.get(c.data.scene).push(c);
-  }
-  const index = chainIndex(data);
-  for (const [value, unordered] of groups) {
-    const list = listOrder(data, unordered, index);
-    const scene = data.sceneNames.get(value) ?? String(value);
-    const known = data.project.scenes.find((s) => s.value === value);
-    const details = h("details.group", { open: list.some((c) => c.file.name === item) },
-      h("summary", scene, h("span.dim", ` ${list.length}`),
-        known ? h("button.mini.faint.group-menu", { type: "button", title: "Rename or delete this group", "aria-label": `${scene} group menu`,
-          onclick: (e) => { e.preventDefault(); e.stopPropagation(); groupMenu(ctx, known, list.length, e.currentTarget).catch(fail); } }, "⋯") : null),
-      list.map((c) => h(`a.conv-link${c.file.name === item ? ".active" : ""}`, { href: `${base}/conversations/${encodeURIComponent(c.file.name)}`, title: c.data.title ?? null, dataset: { name: `${c.data.name} ${c.data.title ?? ""}`.toLowerCase() } },
-        c.data.name, c.data.title ? h("span.conv-title", ` ${c.data.title}`) : null)));
-    tree.append(details);
-  }
-  filter.addEventListener("input", () => {
-    const q = filter.value.trim().toLowerCase();
-    for (const details of tree.children) {
-      let any = false;
-      for (const a of details.querySelectorAll(".conv-link")) {
-        const show = !q || a.dataset.name.includes(q);
-        a.hidden = !show;
-        any ||= show;
-      }
-      details.hidden = !any;
-      if (q) details.open = any;
-    }
-  });
-
-  const openScene = data.conversations.find((c) => c.file.name === item)?.data.scene;
-  nav.append(h("div.side-head", "Conversations",
-    h("button.mini.new-conv", { type: "button", title: "New conversation", onclick: () => newConversation(ctx, openScene) }, "＋ New"),
-    h("button.mini.new-conv", { type: "button", title: "Import conversations from a file (the Notion export)", onclick: () => importFlow(ctx) }, "⇩ Import")), filter, tree);
-  // show the open conversation in the list without scrolling the page
-  requestAnimationFrame(() => {
-    const active = $(".conv-link.active");
-    if (active) nav.scrollTop = active.offsetTop - nav.clientHeight / 2;
-  });
-  return nav;
-}
-
-// ---- Conversation groups ----------------------------------------------------------------------------
-
-async function groupMenu(ctx, group, count, anchor) {
-  await menu(anchor, [
-    { label: "Rename…", icon: "✎", run: () => renameGroup(ctx, group) },
-    { label: "Delete", icon: "✕", danger: true, disabled: count > 0, hint: count > 0 ? `Only an empty group: move or delete its ${count} conversation(s) first` : undefined, run: () => deleteGroup(ctx, group) },
-  ], group.name);
-}
-
-async function renameGroup(ctx, group) {
-  const scenes = ctx.data.project.scenes;
-  const name = await ask({
-    title: `Rename the group ${group.name}`, label: "Group name", value: group.name,
-    hint: "Saves remember which lines were read by group name and line id: after a rename, lines read under the old name count as unread (fast-forward stops at them once more). Fine before release. Unity renames the conversation assets on its next sync.",
-    validate: (v) => (!v.trim() ? "Give it a name." : /[\\/:*?"<>|]/.test(v) ? "No \\ / : * ? \" < > | (it's part of Unity's asset names)."
-      : scenes.some((s) => s !== group && s.name.toLowerCase() === v.trim().toLowerCase()) ? "There is a group with that name." : null),
-  });
-  if (!name || name.trim() === group.name) return;
-  group.name = name.trim();
-  ctx.data.sceneNames.set(group.value, group.name);
-  ctx.session.projectChanged();
-  dispatchEvent(new HashChangeEvent("hashchange"));
-}
-
-async function deleteGroup(ctx, group) {
-  const p = ctx.data.project;
-  if (ctx.data.conversations.some((c) => c.data.scene === group.value)) return;
-  if (!(await confirm("Delete the group", `Delete the empty group “${group.name}”?`, "Delete", true))) return;
-  // its id counters stay in project.json, so a group made later with the same number never reuses an id
-  p.scenes.splice(p.scenes.indexOf(group), 1);
-  ctx.data.sceneNames.delete(group.value);
-  ctx.session.projectChanged();
-  dispatchEvent(new HashChangeEvent("hashchange"));
+  const chain = entry && whole && !place ? chainOf(data, entry.data.name) : [];
+  if (place && (whole || !entry)) sceneView(main, ctx, { place, opened: asked ? null : entry, startLine: line, bar });
+  else if (chain.length > 1) sceneView(main, ctx, { chain, opened: entry, startLine: line, bar });
+  else if (conversations && item) {
+    conversationView(main, ctx, entry?.file.name ?? item, line);
+    bar?.show(() => new Map([[entry.data.name, main.querySelector(".script") ?? main]]));
+  } else contentView(main, ctx);
 }
 
 export function localePicker(ctx) {

@@ -25,12 +25,19 @@ owner. Data lives in Google Drive (one folder per game, format in `FORMAT.md`); 
   Text is a `richtext.js` field (atoms model; markup in, markup out). `lint.js` mirrors the Content Check's checks.
 - Groups nest: rows carry dotted branch paths (FORMAT.md, Rows); option values stay local and dot-free.
 
-- Whole scenes (`views/scene.js`, `chains.js`, `sections.js`): conversations that follow each other in one line (each started
-  only by the one before, by `Next_`) shown on one page as titled, folding sections with an outline. The order is never stored:
-  `chainOf` reads it from the signals and `applyOrder` rewrites them (moving, adding, splitting, deleting; what ends the scene
-  moves to its new last section). Conversations stay separate because each start can be a save point in the game. "☰ Whole scene" /
-  "One section" switches the view (localStorage). A section is a `conversationView` with `part`; the last change can be undone
-  while nothing it touched was edited since. `conversation.title` is for the writer only.
+- The story in order (`src/outline.js`): `storyOutline(data)` puts every conversation into its story scenes (`storyScenesOf`: the
+  data first, then Unity's play-through, then `conversation.storyScene` set by hand) and orders them: the opening, what each leads
+  to, what a rule needs, then id; `storyScenes[].readingOrder` (by hand, the tool's only) goes first. Conversations that follow
+  each other in one line (a run) stay together. Click-only descriptions are apart; ones in no story scene are `loose`.
+- Pages (`views/scene.js`): `#/…/conversations/in-<StorySceneId>` or a conversation's file opens its whole story scene, a titled,
+  folding section per conversation (a `conversationView` with `part`), saying between them what starts the next (`whyStarts`) and
+  ending with the way on. "One section" / "☰ Whole scene" switches (localStorage `gpsw.page`). Games without story scenes show a
+  line of conversations instead (`chainOf`). `views/story-bar.js` is the sticky bar of the whole story, filled to the spot being
+  read; it sets `--head` / `--bar`, which everything sticky under it uses. `views/navigator.js` is the list on the left (Story / Groups).
+- Changing sections (`chains.js`, `sections.js`): inside a line the order is never stored: `chainOf` reads it from the `Next_`
+  signals and `applyOrder` rewrites them (moving, adding, splitting, deleting; what ends the line moves to its new last section).
+  Moving a whole line only changes `readingOrder`, not the game. Conversations stay separate because each start can be a save
+  point. The last change can be undone while nothing it touched was edited since. `conversation.title` is for the writer only.
 
 ## Topdown games
 A project with `stages` (`isTopdown` in project.js) is a topdown game (GP Topdown): its story hangs on stages (views/stages.js)
