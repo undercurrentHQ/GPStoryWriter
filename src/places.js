@@ -121,7 +121,7 @@ export function conversationStarts(data) {
   const at = (loc) => ({ loc: loc ?? null, pic: null, black: false });
   for (const s of p.storyScenes ?? []) {
     add(s.preface, { ...at(s.firstLocation), black: true }, `the preface of ${s.id} (on black)`);
-    add(s.opening, at(s.firstLocation), `the opening of ${s.id}`);
+    add(s.opening, { ...at(s.firstLocation), black: !!s.startOnBlack }, `the opening of ${s.id}${s.startOnBlack ? " (on black)" : ""}`);
     const game = (p.miniGames ?? []).find((g) => g.id === s.openingMiniGame);
     for (const f of game?.followUps ?? []) if (!f.storyScene || f.storyScene === s.id) add(f.conversation, at(f.location ?? game.playedAt ?? s.firstLocation), `after the mini game ${game.id} in ${s.id}`);
   }

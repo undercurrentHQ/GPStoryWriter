@@ -12,7 +12,7 @@ import { mediaUrl, soundPath, cutInPath } from "../media.js";
 import { layersOf, portraitPreview } from "./media-ui.js";
 import { describeCondition, parsePicture, PICTURE_FADE } from "../markup.js";
 import { isTopdown } from "../project.js";
-import { stageStarts, sceneAfter } from "../storyflow.js";
+import { stageStarts, sceneAfter, bringsLight } from "../storyflow.js";
 import { stagesOfConversation, pickUpOf } from "../markers.js";
 import { stageView } from "./stage-view.js";
 
@@ -698,11 +698,12 @@ function openPlayer(ctx, opts) {
 
   // A conversation and everything it leads to: Next_ chains, mini games and their follow-ups, a move's arrival, the
   // next story scene. Ends in free move, or in "stuck" when nothing gives the player control.
-  async function storyRun(conv, run, why, freeAfter = false) {
+  async function storyRun(conv, run, why, freeAfter = false, onBlack = false) {
     idle = false;
     drawRoom();
     let asked = await runConversation(conv, run, null, why);
     if (freeAfter) asked.freeMove = true;
+    if (onBlack && !bringsLight(conv.data, data.signals)) await black(false, run, 0.6);     // the game does it when nothing else has
     for (;;) {
       if (asked.freeMove) world.freeMove = true;
       if (asked.next) {
@@ -894,7 +895,7 @@ function openPlayer(ctx, opts) {
     return startScene(next.id);
   }
 
-  // A story scene as LevelManager starts it: Temp_ flags cleared, preface over black, the first room, the opening
+  // A story scene as LevelManager starts it: Temp_ flags cleared, preface over black (or an opening that starts on black), the first room, the opening
   // text, the opening conversation, its mini game, then free move if the scene allows it.
   async function startScene(id) {
     stopAll();
@@ -918,19 +919,22 @@ function openPlayer(ctx, opts) {
         if (asked.freeMove) world.freeMove = true;
       }
       world.location = s.firstLocation ?? world.location;
+      const onBlack = !!s.startOnBlack && !!byName.get(s.opening);
+      if (onBlack) await black(true, run, 0);
       await showRoom();
-      await black(false, run, 0.6);
+      if (!onBlack) await black(false, run, 0.6);
       const opening = keyText(s.openingTextKey);
       if (opening) await showFullText(opening, run);
       if (s.opening && byName.get(s.opening)) {
         const conv = byName.get(s.opening);
         if (s.openingMiniGame) {
           await runConversation(conv, run, null, "opening");
+          if (onBlack) await black(false, run, 0.6);
           const game = p.miniGames.find((g) => g.id === s.openingMiniGame);
           const follow = game ? await miniGame(game, run) : null;
           if (follow?.freeMove) world.freeMove = true;
         } else {
-          return await storyRun(conv, run, "opening", !!s.freeMoveAfterStart);
+          return await storyRun(conv, run, "opening", !!s.freeMoveAfterStart, onBlack);
         }
       }
       if (s.freeMoveAfterStart) world.freeMove = true;

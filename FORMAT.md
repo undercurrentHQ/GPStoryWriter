@@ -108,6 +108,7 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
       "preface": "ConversationName" | null,
       "openingTextKey": { "table": "...", "key": "..." } | null,
       "opening": "ConversationName" | null,
+      "startOnBlack": true,                     // the opening starts over black, until its BlackIn_ (absent: false)
       "freeMoveAfterStart": true,
       "openingMiniGame": "MiniGameId" | null,
       "coverArt": "spriteName" | null,         // export only: the cover sprite's name

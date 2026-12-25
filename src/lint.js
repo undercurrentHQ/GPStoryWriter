@@ -5,6 +5,7 @@ import { parseSignals } from "./project.js";
 import { toAtoms } from "./richtext.js";
 import { parsePicture } from "./markup.js";
 import { ownActionNames, lookOfMarker, hasAction } from "./looks.js";
+import { bringsLight } from "./storyflow.js";
 import { PLAYER, markersOf, emotesOf, knowsWalkers, stagesOfConversation } from "./markers.js";
 
 export function lintIndex(data) {
@@ -276,6 +277,11 @@ export function lintConversation(conv, ix) {
   }
 
   nodes(conv.body, 0);
+  for (const s of ix.p.storyScenes ?? []) {
+    if (s.startOnBlack && s.opening === conv.name && !bringsLight(conv, ix.signals)) {
+      add(conv.body[0], "warn", `${s.id} starts on black, but this conversation has no BlackIn_: the room only fades in once it has ended. Put BlackIn_ on the line where the room should appear.`);
+    }
+  }
   for (const { lineId, message } of leftShowing(conv, ix)) add({ lineId }, "warn", message);
   return out;
 }

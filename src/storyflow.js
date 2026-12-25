@@ -56,6 +56,9 @@ export function stageConditions(project) {
   return out;
 }
 
+// The conversation has a BlackIn_ (or WhiteIn_) to end a black it starts on.
+export const bringsLight = (conv, signals) => signalsIn(conv.body, signals).some((s) => s.name === "BlackIn" || s.name === "WhiteIn");
+
 // Conversation name → the story scenes it is played in, as far as the data says: a scene's preface and opening, the
 // conversations they chain to, rules that require the story scene, and mini-game follow-ups for it.
 export function storyScenesOf(data) {
