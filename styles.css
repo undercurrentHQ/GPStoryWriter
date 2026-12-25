@@ -195,6 +195,10 @@ td.missing { background: rgb(251 191 36 / 0.06); }
 .chip.signal.unknown { border-color: var(--bad); }
 .chip.flag { border-color: #6b5a2a; background: #302a1a; }
 .chip.sfx { border-color: #2a5a6b; background: #1a2a30; }
+.chip.dragged { opacity: 0.45; }
+.chip-drop { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: var(--radius); }
+.chip.chip-before { box-shadow: -3px 0 0 var(--accent); }
+.chip.chip-after { box-shadow: 3px 0 0 var(--accent); }
 .chip .arg { padding: 0 6px; border-radius: 999px; background: rgb(255 255 255 / 0.08); }
 .action { display: flex; padding: 0 0 0 48px; }
 .action .chips { margin: 0; }

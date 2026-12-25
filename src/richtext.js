@@ -25,6 +25,9 @@ export function toAtoms(text) {
   return atoms;
 }
 
+// The text alone, without markup.
+export const plainText = (text) => toAtoms(text).map((a) => a.ch ?? "").join("");
+
 export function fromAtoms(atoms) {
   let out = "";
   let color = null;
@@ -44,7 +47,8 @@ export function fromAtoms(atoms) {
 // ---- The field --------------------------------------------------------------------------------
 
 // options: { value, placeholder, onInput(text), onKey(e, field) → true when handled, chipLabel(cmd, param),
-//            onChipClick(chipEl, atomIndex, field) }
+//            onChipClick(chipEl, atomIndex, field), onCopy(e) (Ctrl+C with nothing selected) and
+//            onPaste(e) → true when handled }
 export function richField(options) {
   // spell check in the text's own language (the browser's dictionaries; it skips languages it has none for)
   const el = h("div.rich", { contenteditable: "true", spellcheck: options.lang ? "true" : "false", lang: options.lang ?? null, "data-placeholder": options.placeholder ?? "" });
@@ -178,7 +182,12 @@ export function richField(options) {
   };
   el.addEventListener("compositionend", composed);
   el.addEventListener("blur", composed);     // left in the middle of it, with no end reported
+  el.addEventListener("copy", (e) => {
+    const r = getSelectionRange(el);
+    if (r && r.start === r.end && options.onCopy?.(e)) e.preventDefault();
+  });
   el.addEventListener("paste", (e) => {
+    if (options.onPaste?.(e)) return e.preventDefault();
     e.preventDefault();
     const text = (e.clipboardData.getData("text/plain") ?? "").replace(/\r\n?/g, "\n");
     document.execCommand("insertText", false, text);

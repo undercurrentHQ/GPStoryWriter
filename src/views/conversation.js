@@ -2,7 +2,7 @@
 // sounds are picked from the game's own lists; choices and conditions are branch columns. Changes save themselves.
 //
 // Writing: Enter starts the next line (the other speaker), Shift+Enter breaks the line, Backspace in an empty line
-// removes it, Alt+↑/↓ moves it, Ctrl+1/2/3 colors the selection red/green/blue, Ctrl+0 makes it plain,
+// removes it, Alt+↑/↓ moves it, Ctrl+C / Ctrl+V with nothing selected copies the line / pastes it below, Ctrl+1/2/3 colors the selection red/green/blue, Ctrl+0 makes it plain,
 // Ctrl+Z / Ctrl+Y undo outside a text field.
 import { playConversation } from "./player.js";
 import { layersOf, portraitPreview, hoverPreview, cutInImage, showCutIn, playSound } from "./media-ui.js";
@@ -17,7 +17,8 @@ import { validId } from "./content.js";
 import { h, hue, branchHue, toast, fail, modal } from "../dom.js";
 import { renderText, describeCondition, parsePicture, pictureParam, pictureLabel, PICTURE_FADE } from "../markup.js";
 import { parseSignals, isTopdown, isOther } from "../project.js";
-import { richField } from "../richtext.js";
+import { richField, plainText } from "../richtext.js";
+import { dragChip, chipDrops, takesChips, holdersIn, rawSignals, cannotTake } from "./chip-drag.js";
 import { pick, menu, ask, confirm, closePopover } from "../pickers.js";
 import { lintIndex, lintConversation, walk } from "../lint.js";
 import { sourceHash } from "../hash.js";
@@ -46,6 +47,10 @@ export const PORTRAIT_MODES = [
 
 const COLOR_KEYS = { 1: "c1", 2: "c2", 3: "c3", 0: null };
 
+// A line or action copied to be pasted in this or another conversation (as JSON). On the clipboard it is also its text.
+const ROW_TYPE = "application/x-gpsw-row";
+let copiedRow = null;
+
 // The bar for the selected text. target(): the view being written in ({ applyColor, insertCommand, insertMenu }).
 export function formatBar(project, target) {
   const keep = { onmousedown: (e) => e.preventDefault() };   // keep the text selection
@@ -61,7 +66,7 @@ export function formatBar(project, target) {
     others.length ? h("button.fmt", { ...keep, type: "button", title: "Show a picture or play a sound at this point in the text", onclick: (e) => { const at = e.currentTarget; run((t) => t.insertMenu(at)); } }, "🖼 Picture / ♪ sound") : null);
 }
 
-export const KEYS_HINT = "Enter: next line (the other speaker) · Ctrl+Enter: next line, same speaker · Alt+S: who says it · Shift+Enter: new row in the text · Backspace in an empty line: remove it · Alt+↑/↓: move · Ctrl+1/2/3: red/green/blue · Ctrl+0: plain · Ctrl+Z: undo";
+export const KEYS_HINT = "Enter: next line (the other speaker) · Ctrl+Enter: next line, same speaker · Alt+S: who says it · Shift+Enter: new row in the text · Backspace in an empty line: remove it · Alt+↑/↓: move · Ctrl+C / Ctrl+V with nothing selected: copy / paste the line · Ctrl+1/2/3: red/green/blue · Ctrl+0: plain · Ctrl+Z: undo";
 
 // part: this conversation is a section of a page of them (views/scene.js): { number, next (the section after it), last,
 // scene (the story scene's id, or null), folded(), toggle(), active(api), activate(api), moves(), changed(typing), views() }.
@@ -168,6 +173,9 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
     hoverPreview(chip, () => cutInImage(ctx, parsePicture(chip.dataset.param).name));
     chip.dispatchEvent(new PointerEvent("pointerenter"));
   });
+
+  const chipView = { receive: receiveChip, release: (holder, what) => { let v; edit(() => { v = takeChip(holder, what); }); return v; } };
+  if (!translating) chipDrops(root, chipView);
 
   // ---- Page -------------------------------------------------------------------------------
 
@@ -648,6 +656,7 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
       { icon: "⚙", label: "Action", hint: "A signal, flag or sound, with no text box", run: () => addAction(nodes, i) },
       { icon: "⑂", label: "Choice", hint: depth ? "The player picks an option (inside this branch)" : "The player picks an option", run: () => addGroup(nodes, i, "choice") },
       { icon: "?", label: "Condition", hint: "The game checks flags or states and plays one branch", run: () => addGroup(nodes, i, "condition") },
+      pasteItem(nodes, i, "Paste the copied one"),
     ]);
   }
 
@@ -694,6 +703,39 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
     edit(() => nodes.splice(j, 0, ...nodes.splice(i, 1)), key != null ? { key } : null);
   }
 
+  // ---- Copying a line or action ---------------------------------------------------------------
+
+  function putRow(clipboard, n) {
+    clipboard.setData("text/plain", n.kind === "line" ? plainText(n.text?.[src] ?? "") : [n.signal, n.flag, n.sfx].filter(Boolean).join(" "));
+    clipboard.setData(ROW_TYPE, JSON.stringify(n));
+  }
+
+  function copyRow(n) {
+    copiedRow = JSON.stringify(n);
+    const put = (e) => { e.preventDefault(); e.stopImmediatePropagation(); putRow(e.clipboardData, n); };
+    addEventListener("copy", put, true);
+    try { document.execCommand("copy"); } finally { removeEventListener("copy", put, true); }
+    toast(n.kind === "line" ? "Line copied" : "Action copied");
+  }
+
+  // Pastes it at i, with a LineId of its own. instead: takes the place of the row there.
+  function pasteRow(nodes, i, json, instead = false) {
+    const copy = JSON.parse(json);
+    if (copy.kind !== "line" && copy.kind !== "action") return;
+    copy.lineId = session.newLineId(conv.scene);
+    delete copy.bookmark;
+    edit(() => nodes.splice(i, instead ? 1 : 0, copy), { key: copy.lineId });
+  }
+
+  const pasteItem = (nodes, i, label) => {
+    if (!copiedRow) return null;
+    const n = JSON.parse(copiedRow);
+    const says = n.kind === "line" ? plainText(n.text?.[src] ?? "") || n.variable || "" : [n.signal, n.flag, n.sfx].filter(Boolean).join(" ");
+    return { icon: "📋", label, hint: says.length > 60 ? says.slice(0, 60) + "…" : says, run: () => pasteRow(nodes, i, copiedRow) };
+  };
+
+  const isBlank = (n) => n.variable == null && !n.signal && !n.flag && !n.sfx && !n.note && !Object.values(n.text ?? {}).some(Boolean);
+
   async function remove(nodes, i) {
     const n = nodes[i];
     let inside = 0;
@@ -708,6 +750,8 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
       { icon: "▶", label: "Play from here", run: () => playConversation(ctx, entry, { from: n }) },
       { icon: "↑", label: "Move up", hint: "Alt+↑", disabled: i === 0, run: () => move(nodes, i, -1) },
       { icon: "↓", label: "Move down", hint: "Alt+↓", disabled: i === nodes.length - 1, run: () => move(nodes, i, 1) },
+      isRow ? { icon: "⎘", label: "Copy", hint: n.kind === "line" ? "Ctrl+C with no text selected" : "", run: () => copyRow(n) } : null,
+      pasteItem(nodes, i + 1, "Paste below"),
       n.kind === "line" ? { icon: "⧉", label: "Duplicate", run: () => {
         const copy = structuredClone(n);
         copy.lineId = session.newLineId(conv.scene);
@@ -823,12 +867,12 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
       sourceRef(holder),
       holder.variable != null
         ? h("div.line-text", h("span.variable", "⟨", holder.variable, "⟩ filled in by the game"))
-        : h("div.line-text", textField(key, holder, narration ? "Narration…" : "What they say…", opts.header ? null : lineKeys(holder, opts.nodes, opts.i))),
+        : h("div.line-text", textField(key, holder, narration ? "Narration…" : "What they say…", opts.header ? null : lineKeys(holder, opts.nodes, opts.i), opts.header ? null : { nodes: opts.nodes, i: opts.i })),
       chips(holder)));
-    return mark(card, key);
+    return mark(takesChips(card, holder), key);
   }
 
-  function textField(key, holder, placeholder, keys) {
+  function textField(key, holder, placeholder, keys, row = null) {
     holder.text ??= {};
     const f = richField({
       lang: loc,
@@ -836,6 +880,19 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
       placeholder: translating ? `${localeName(loc)}…` : placeholder,
       chipLabel,
       onChipClick: chipClick,
+      onCopy: row && !translating ? (e) => {
+        copiedRow = JSON.stringify(holder);
+        putRow(e.clipboardData, holder);
+        toast("Line copied");
+        return true;
+      } : null,
+      onPaste: row && !translating ? (e) => {
+        const json = e.clipboardData.getData(ROW_TYPE);
+        if (!json) return false;
+        const blank = isBlank(holder);     // pasted into an empty line: it becomes that line
+        pasteRow(row.nodes, blank ? row.i : row.i + 1, json, blank);
+        return true;
+      } : null,
       onInput: (v) => {
         setText(holder, v);
         typed();
@@ -1061,6 +1118,73 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
     else delete holder.signal;
   }
 
+  // Moving a signal, the flag or the sound to another line (what: see chip-drag.js).
+  function takeChip(holder, what) {
+    if (what.type !== "signal") {
+      const v = holder[what.type];
+      delete holder[what.type];
+      dropEmptyAction(holder);
+      return v;
+    }
+    const all = rawSignals(holder);
+    const [v] = all.splice(what.index, 1);
+    if (all.length) holder.signal = all.join("%");
+    else delete holder.signal;
+    dropEmptyAction(holder);
+    return v;
+  }
+  function putChip(holder, what, value, index) {
+    if (what.type !== "signal") return void (holder[what.type] = value);
+    const all = rawSignals(holder);
+    all.splice(index ?? all.length, 0, value);
+    holder.signal = all.join("%");
+  }
+
+  // An action whose last chip was moved away does nothing any more.
+  function dropEmptyAction(n) {
+    if (n.kind !== "action" || Object.keys(n).some((k) => k !== "kind" && k !== "lineId" && n[k])) return;
+    const visit = (nodes) => {
+      const i = nodes.indexOf(n);
+      if (i >= 0) return void (nodes !== conv.body || nodes.length > 1 ? nodes.splice(i, 1) : null);
+      for (const x of nodes) for (const o of [...(x.options ?? []), ...(x.cases ?? [])]) visit(o.body ?? []);
+    };
+    visit(conv.body);
+  }
+
+  function receiveChip(from, to, index) {
+    const { view, holder, what } = from;
+    if (view !== chipView) {
+      const value = view.release(holder, what);
+      edit(() => putChip(to, what, value, index));
+      return toast("Moved from another section. Undo works per section: undo it in both.", "ok", 6000);
+    }
+    edit(() => {
+      if (to !== holder) return putChip(to, what, takeChip(holder, what), index);
+      const all = rawSignals(to);     // only their order
+      const [v] = all.splice(what.index, 1);
+      all.splice(index > what.index ? index - 1 : index, 0, v);
+      to.signal = all.join("%");
+    });
+  }
+
+  // The same from a chip's menu: to the nearest row above or below that can take it.
+  function chipMoves(holder, what) {
+    if (translating) return [];
+    const all = holdersIn(root);
+    const at = all.indexOf(holder);
+    const go = (to, index) => () => {
+      receiveChip({ view: chipView, holder, what }, to, index);
+      if (to.lineId != null) reveal(to.lineId);
+    };
+    const free = (x) => !cannotTake(x, what);
+    const up = all.slice(0, at).findLast(free);
+    const down = all.slice(at + 1).find(free);
+    return [
+      { icon: "↑", label: "Move to the line above", hint: "Or drag it to any line", disabled: !up, run: up && go(up, null) },
+      { icon: "↓", label: "Move to the line below", disabled: !down, run: down && go(down, 0) },
+    ];
+  }
+
   function flagLabel(flag) {
     const dot = flag.indexOf(".");
     return dot > 0 ? h("span", flag.slice(0, dot), " ", h("span.arg", flag.slice(dot + 1))) : flag;
@@ -1089,8 +1213,9 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
   // The chips under a line, option or header. withPortrait: actions and headers pick a portrait here too.
   function chips(holder, withPortrait = false) {
     const out = [];
+    const drags = (el, type, index) => (translating ? el : dragChip(el, chipView, holder, { type, index }));
     const signals = parseSignals(holder.signal, data.signals);
-    signals.forEach((s, k) => out.push(signalHover(s, h(`button.chip.signal${s.spec ? "" : ".unknown"}`, {
+    signals.forEach((s, k) => out.push(drags(signalHover(s, h(`button.chip.signal${s.spec ? "" : ".unknown"}`, {
       type: "button", title: s.spec?.description ?? "Not a declared signal",
       onclick: (e) => {
         const anchor = e.currentTarget;
@@ -1105,24 +1230,26 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
             if (changed) edit(() => setSignals(holder, signals.map((x, j) => (j === k ? changed : x))));
           } },
           k > 0 && !translating ? { icon: "←", label: "Run earlier", run: () => edit(() => setSignals(holder, signals.map((x, j) => (j === k - 1 ? signals[k] : j === k ? signals[k - 1] : x)))) } : null,
+          ...chipMoves(holder, { type: "signal", index: k }),
           translating ? null : { icon: "🗑", label: "Remove", danger: true, run: () => edit(() => setSignals(holder, signals.filter((_, j) => j !== k))) },
         ], s.spec?.description);
       },
     }, "⚡ ", s.name, s.args.map((a, j) => h("span.arg", { title: s.spec?.args?.[j]?.name ?? "" }, a)),
-    missionText(s) ? h("span.chip-note", missionText(s)) : null))));
+    missionText(s) ? h("span.chip-note", missionText(s)) : null)), "signal", k)));
 
-    if (holder.flag) out.push(h("button.chip.flag", {
+    if (holder.flag) out.push(drags(h("button.chip.flag", {
       type: "button", title: "Sets this flag or state", disabled: translating,
       onclick: (e) => {
         const anchor = e.currentTarget;
         menu(anchor, [
           { icon: "✎", label: "Change…", run: async () => { const v = await pickFlag(anchor, holder.flag); if (v) edit(() => { holder.flag = v; }); } },
+          ...chipMoves(holder, { type: "flag" }),
           { icon: "🗑", label: "Remove", danger: true, run: () => edit(() => { delete holder.flag; }) },
         ]);
       },
-    }, "⚑ ", flagLabel(holder.flag)));
+    }, "⚑ ", flagLabel(holder.flag)), "flag"));
 
-    if (holder.sfx) out.push(h("span.chip.sfx.split",
+    if (holder.sfx) out.push(drags(h("span.chip.sfx.split",
       h("button.chip-play", { type: "button", title: "Play", onclick: () => playSound(ctx, holder.sfx).catch(fail) }, "▶"),
       h("button.chip-label", {
       type: "button", title: "Plays a sound", disabled: translating,
@@ -1130,10 +1257,11 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
         const anchor = e.currentTarget;
         menu(anchor, [
           { icon: "✎", label: "Change…", run: async () => { const v = await pickSound(anchor, holder.sfx); if (v) edit(() => { holder.sfx = v; }); } },
+          ...chipMoves(holder, { type: "sfx" }),
           { icon: "🗑", label: "Remove", danger: true, run: () => edit(() => { delete holder.sfx; }) },
         ]);
       },
-    }, "♪ ", holder.sfx)));
+    }, "♪ ", holder.sfx)), "sfx"));
 
     if (withPortrait && holder.portrait) {
       out.push(portraitHover(h("button.chip", { type: "button", disabled: translating, title: "Portrait", onclick: (e) => pickPortrait(e.currentTarget, holder, holder.portrait.split(".")[0]) }, "🙂 ", holder.portrait), () => holder.portrait, null));
@@ -1394,7 +1522,7 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
       chips(n, true) ?? h("span.dim", "(nothing)"),
       n.end ? h("span.end-badge", "■ ends here") : null,
       translating ? null : moreButton((e) => nodeMenu(e.currentTarget, n, nodes, i)));
-    return mark(el, n.lineId);
+    return mark(takesChips(el, n), n.lineId);
   }
 
   // ---- Choices and conditions -------------------------------------------------------------
@@ -1410,7 +1538,7 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
       h("span", isChoice ? "The player chooses" : "The game checks these in order and plays the first that's true"),
       chips(n.header, true),
       translating ? null : moreButton((e) => nodeMenu(e.currentTarget, n, nodes, i)));
-    mark(headRow, n.lineId);
+    mark(takesChips(headRow, n.header), n.lineId);
     return h(`div.group.${isChoice ? "choice" : "condition"}`, { dataset: { line: n.lineId } },
       n.header.text ? lineCard(n.header, { key: `h${n.lineId}`, header: true }) : null,
       headRow,
@@ -1431,6 +1559,7 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
     const head = h("div.branch-head",
       h("div.branch-head-row", headBits, translating ? null : moreButton((e) => optionMenu(e.currentTarget, n, o, k, isChoice))),
       chips(o));
+    takesChips(head, o);
     return mark(h("div.branch", { style: branchColor(o.value), dataset: { line: o.lineId } },
       head,
       h("div.branch-body", list(o.body ??= [], 1))), o.lineId);

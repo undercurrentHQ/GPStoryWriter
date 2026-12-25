@@ -23,6 +23,8 @@ owner. Data lives in Google Drive (one folder per game, format in `FORMAT.md`); 
 - New LineIds and conversation ids come only from `session.newLineId` / `newConversationId` (never reused).
 - `views/conversation.js` edits the tree in place; every structural change goes through `edit()` (undo + save + redraw).
   Text is a `richtext.js` field (atoms model; markup in, markup out). `lint.js` mirrors the Content Check's checks.
+- Chips (signals, flag, sound) are dragged between lines, options and sections by `views/chip-drag.js`; a chip's menu moves it one
+  row. A copied line (Ctrl+C with nothing selected, or its ⋯ menu) is on the clipboard as `application/x-gpsw-row` and as text.
 - Groups nest: rows carry dotted branch paths (FORMAT.md, Rows); option values stay local and dot-free.
 
 - The story in order (`src/outline.js`): `storyOutline(data)` puts every conversation into its story scenes (`storyScenesOf`: the
