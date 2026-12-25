@@ -116,7 +116,8 @@ function tellRooms(data, before) {
   if (changed.length) toast(`Check the rooms: ${changed.map(([n, loc]) => `${n} now starts in ${now.get(n) ?? "an unknown place"} (was ${loc ?? "unknown"})`).join("; ")}.`, "bad", 12000);
 }
 
-export function moveSection(ctx, entry, d) {
+// show: what to do with the page then (the section, unless the list on the left moved it).
+export function moveSection(ctx, entry, d, show = () => open(ctx, entry)) {
   const { data, session } = ctx;
   const was = chainOf(data, entry.data.name);
   const i = was.indexOf(entry.data.name);
@@ -128,25 +129,25 @@ export function moveSection(ctx, entry, d) {
   const before = rooms(data, was);
   change(ctx, `moving ${entry.data.name}`, entry, was, () => applyOrder(data, was, order, session.newLineId));
   tellRooms(data, before);
-  open(ctx, entry);
+  show();
 }
 
 // ---- The reading order (the tool's only: nothing changes in the game) ----------------------------------------------
 
 // Shows a run of linked sections before or after the one beside it.
-export function moveRun(ctx, scene, run, d, entry) {
+export function moveRun(ctx, scene, run, d, entry, show = () => open(ctx, entry)) {
   const runs = [...scene.runs];
   const i = runs.indexOf(run);
   runs.splice(i + d, 0, ...runs.splice(i, 1));
   setReadingOrder(ctx.data, scene.id, runs);
   ctx.session.projectChanged();
-  open(ctx, entry);
+  show();
 }
 
 const FIRST = "\n";     // no conversation's name
 // Puts a conversation nothing places into a story scene, with the ones it is linked to.
 export async function placeInStory(ctx, entry, anchor) {
-  const { data, session } = ctx;
+  const { data } = ctx;
   const { scenes } = storyOutline(data);
   const id = await pick(anchor, { title: "Which story scene is it in?", search: true, items: scenes.map((s) => ({ value: s.id, icon: String(s.number), label: sceneTitle(data, s, ctx.locale) })) });
   if (!id) return;
@@ -158,27 +159,33 @@ export async function placeInStory(ctx, entry, anchor) {
       ...runs.map((run) => ({ value: run[0], icon: numberOf({ scene, index: scene.sections.indexOf(run.at(-1)) }), label: `After ${sectionLabel(data.byName.get(run.at(-1)).data, ctx.locale, data.project.sourceLocale)}`, hint: run.at(-1) }))] });
     if (after === undefined) return;
   }
+  putInScene(ctx, entry, id, after === FIRST ? "" : after || null, () => {
+    setWholeScene(true);
+    ctx.within = id;
+    open(ctx, entry);
+  });
+}
+// after: a conversation in it, "" (first) or null (where it seems to fit).
+export function putInScene(ctx, entry, id, after, show) {
+  const { data, session } = ctx;
   entry.data.storyScene = id;
   session.changed(entry);
-  if (after) {
+  if (after != null) {
     const now = storyOutline(data).scenes.find((s) => s.id === id).runs;
     const mine = now.find((run) => run.includes(entry.data.name));
     if (mine) {
       const rest = now.filter((run) => run !== mine);
-      rest.splice(after === FIRST ? 0 : rest.findIndex((run) => run.includes(after)) + 1, 0, mine);
+      rest.splice(!after ? 0 : rest.findIndex((run) => run.includes(after)) + 1, 0, mine);
       setReadingOrder(data, id, rest);
       session.projectChanged();
     }
   }
-  setWholeScene(true);
-  ctx.within = id;
-  open(ctx, entry);
+  show();
 }
-export function takeOut(ctx, entry) {
+export function takeOut(ctx, entry, show = () => { ctx.within = null; open(ctx, entry); }) {
   delete entry.data.storyScene;
   ctx.session.changed(entry);
-  ctx.within = null;
-  open(ctx, entry);
+  show();
 }
 
 // A new, empty section after this one.

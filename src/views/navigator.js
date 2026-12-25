@@ -6,9 +6,11 @@ import { importFlow } from "../importer.js";
 import { chainIndex, listOrder, firstWords } from "../chains.js";
 import { sceneTitle, sceneHref, convHref } from "../outline.js";
 import { menu, ask, confirm } from "../pickers.js";
+import { listDrag } from "./list-drag.js";
 
 const LIST_KEY = "gpsw.list";
 const reload = () => dispatchEvent(new HashChangeEvent("hashchange"));
+let keep = null;     // after a drop the list comes back as it was: { open: story scene ids, scroll }
 
 // here: { name, scene } of the open conversation (scene: a story scene's id). Returns { el, reading(name, sceneId) }.
 export function navigator(ctx, pages, outline, here) {
@@ -38,20 +40,20 @@ export function navigator(ctx, pages, outline, here) {
   }
   const words = (name) => { const c = data.byName.get(name).data; return `${name} ${c.title ?? ""} ${firstWords(c, ctx.locale, src)}`.toLowerCase(); };
   const hint = (name) => { const { title } = data.byName.get(name).data; return title ? `${title} (${name})` : name; };
-  function link(name, scene, number) {
+  function link(name, scene, number, index = "") {
     return h("a.conv-link", { href: convHref(base, data, outline, name, scene), title: hint(name),
-      dataset: { conv: name, scene: scene ?? "", number: number ?? "", find: words(name) },
+      dataset: { conv: name, scene: scene ?? "", number: number ?? "", index, find: words(name) }, draggable: byStory && ctx.locale === src ? "true" : null,
       onclick: (e) => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey && ctx.jump?.(name, scene)) e.preventDefault(); } },
       linkText(name, number));
   }
   const group = (cls, open, summary, ...rest) => h(`details.group${cls}`, { open }, h("summary", summary), ...rest);
 
   function storyList() {
-    return [...outline.scenes.map((s) => group(".story-group", s.id === here?.scene,
+    return [...outline.scenes.map((s) => group(".story-group", s.id === here?.scene || !!keep?.open.includes(s.id),
       [h("a.scene-link-name", { href: sceneHref(base, s.id), dataset: { scene: s.id }, title: `Open the whole scene (${s.id})` }, h("span.conv-number", s.number), sceneTitle(data, s, ctx.locale)), h("span.dim", ` ${s.sections.length || ""}`)],
-      s.sections.map((n, i) => link(n, s.id, `${s.number}.${i + 1}`)),
+      s.sections.map((n, i) => link(n, s.id, `${s.number}.${i + 1}`, String(i))),
       s.descriptions.length ? group(".desc-group", s.descriptions.includes(here?.name), h("span.dim", `Descriptions ${s.descriptions.length}`), s.descriptions.map((n) => link(n, s.id, ""))) : null)),
-    outline.loose.length ? group(".loose-group", outline.loose.includes(here?.name), [h("span.warn", "Not placed yet"), h("span.dim", ` ${outline.loose.length}`)], outline.loose.map((n) => link(n, null, ""))) : null].filter(Boolean);
+    outline.loose.length ? group(".loose-group", outline.loose.includes(here?.name) || !!keep?.open.includes(""), [h("span.warn", "Not placed yet"), h("span.dim", ` ${outline.loose.length}`)], outline.loose.map((n) => link(n, null, ""))) : null].filter(Boolean);
   }
 
   function groupList() {
@@ -95,6 +97,7 @@ export function navigator(ctx, pages, outline, here) {
   }
 
   // The section being read; the list scrolls to it (the page doesn't).
+  let still = 0;     // after a drop: until when the list keeps its place
   function mark(center = false) {
     let on = null;
     for (const a of tree.querySelectorAll(".conv-link")) {
@@ -104,7 +107,7 @@ export function navigator(ctx, pages, outline, here) {
     }
     for (const a of tree.querySelectorAll(".scene-link-name")) a.classList.toggle("on", a.dataset.scene === at?.scene);
     const target = on?.offsetParent ? on : tree.querySelector(".scene-link-name.on");
-    if (!target?.offsetParent) return;
+    if (!target?.offsetParent || performance.now() < still) return;
     const box = el.getBoundingClientRect();
     const r = target.getBoundingClientRect();
     if (center) el.scrollTop += r.top - box.top - el.clientHeight / 2;
@@ -128,8 +131,15 @@ export function navigator(ctx, pages, outline, here) {
     h("button.mini.new-conv", { type: "button", title: "New conversation", onclick: () => newConversation(ctx, openGroup) }, "＋ New"),
     h("button.mini.new-conv", { type: "button", title: "Import conversations (the Notion export) or titles from a file", onclick: () => importFlow(ctx) }, "⇩ Import")),
   ...(tabs ? [tabs] : []), filter, tree);
+  if (outline) listDrag(ctx, outline, tree, () => {
+    keep = { scroll: el.scrollTop, open: [...tree.querySelectorAll(":scope > details[open]")].map((g) => g.querySelector(".scene-link-name")?.dataset.scene ?? "") };
+    reload();
+  });
+  const scroll = keep?.scroll;
+  if (keep) still = performance.now() + 3000;
   draw();
-  requestAnimationFrame(() => mark(true));     // once it is on the page
+  keep = null;
+  requestAnimationFrame(() => { if (scroll == null) mark(true); else el.scrollTop = scroll; });     // once it is on the page
   return { el, reading(name, scene) { at = { name, scene }; mark(); } };
 }
 

@@ -36,7 +36,7 @@ owner. Data lives in Google Drive (one folder per game, format in `FORMAT.md`); 
   read; it sets `--head` / `--bar`, which everything sticky under it uses. `views/navigator.js` is the list on the left (Story / Groups).
 - Changing sections (`chains.js`, `sections.js`): inside a line the order is never stored: `chainOf` reads it from the `Next_`
   signals and `applyOrder` rewrites them (moving, adding, splitting, deleting; what ends the line moves to its new last section).
-  Moving a whole line only changes `readingOrder`, not the game. Conversations stay separate because each start can be a save
+  Moving a whole line only changes `readingOrder`, not the game. `views/list-drag.js` does these by dragging in the story list. Conversations stay separate because each start can be a save
   point. The last change can be undone while nothing it touched was edited since. `conversation.title` is for the writer only.
 
 ## Topdown games
