@@ -276,5 +276,81 @@ export function lintConversation(conv, ix) {
   }
 
   nodes(conv.body, 0);
+  for (const { lineId, message } of leftShowing(conv, ix)) add({ lineId }, "warn", message);
   return out;
+}
+
+// Pictures still on screen when the conversation ends, on any way through it: they stay over what comes next. A
+// fullscreen picture does until HideF_. A cut-in or icon is hidden by the end itself, but not by Cancel or by the end of
+// a phone conversation. GP's CoreContentCheck has the same check.
+const PICTURES = /\[\$(show[fi]?):([^\]]*)\]/g;
+const SLOTS = {
+  showf: { what: "fullscreen picture", hide: "HideF_" },
+  show: { what: "cut-in", hide: "HideImage" },
+  showi: { what: "icon", hide: "HideIcon" },
+};
+function leftShowing(conv, ix) {
+  const src = ix.p.sourceLocale;
+  const found = new Map();
+  // the ways through, each { path, showf, show, showi }: the branch picked so far, and per slot { name, lineId } showing
+  const unique = (ways) => [...new Map(ways.map((w) => [JSON.stringify([w.path, w.showf, w.show, w.showi]), w])).values()];
+  const ends = (way, cancelled) => {
+    for (const [slot, { what, hide }] of Object.entries(SLOTS)) {
+      const pic = way[slot];
+      if (!pic || (slot !== "showf" && !cancelled && !conv.phone)) continue;
+      const why = slot === "showf" ? "" : cancelled ? " (Cancel doesn't hide it)" : " (a phone conversation doesn't hide it)";
+      found.set(`${slot} ${pic.name} ${pic.lineId}`, { lineId: pic.lineId,
+        message: `The ${what} ${pic.name} is still showing when this conversation ends${why}, so it stays in the next one. Hide it with ${hide} if it shouldn't.` });
+    }
+  };
+  const shows = (ways, slot, name, lineId) => ways.map((w) => ({ ...w, [slot]: name ? { name, lineId } : null }));
+  const signals = (ways, raw, lineId) => {
+    for (const s of parseSignals(raw, ix.signals)) {
+      if (s.name === "ShowF" && s.args[0]) ways = shows(ways, "showf", s.args[0].split("&").pop(), lineId);
+      else if (s.name === "HideF") ways = shows(ways, "showf", null);
+      else if (s.name === "HideImage") ways = shows(ways, "show", null);
+      else if (s.name === "HideIcon") ways = shows(ways, "showi", null);
+      else if (s.name === "Cancel") {
+        for (const w of ways) ends(w, true);
+        return [];
+      }
+    }
+    return ways;
+  };
+  const pictures = (ways, text, lineId) => {
+    for (const [, slot, param] of (text?.[src] ?? "").matchAll(PICTURES)) ways = shows(ways, slot, parsePicture(param).name, lineId);
+    return ways;
+  };
+  // the ways that go on after the list (none: every one ended in it)
+  const list = (nodes, ways, depth) => {
+    for (const n of nodes ?? []) {
+      if (!ways.length) return ways;
+      if (n.kind === "line" || n.kind === "action") {
+        ways = pictures(signals(ways, n.signal, n.lineId), n.text, n.lineId);
+      } else if (n.kind === "choice" || n.kind === "condition") {
+        ways = pictures(signals(ways, n.header?.signal, n.lineId), n.header?.text, n.lineId);
+        const after = (n.options ?? []).flatMap((o) =>
+          list(o.body, signals(ways.map((w) => ({ ...w, path: [...w.path.slice(0, depth), o.value] })), o.signal, o.lineId), depth + 1));
+        // a condition with no branch met goes on without one
+        const always = n.kind === "choice" ? n.options?.length : (n.options ?? []).some((o) => (o.when ?? "").trim() === "else");
+        ways = always ? after : [...after, ...ways];
+      } else if (n.kind === "branchOn") {
+        // the branch may also be set by the code that starts the conversation: with none picked here, any case can play
+        const of = (w) => w.path[depth];
+        const cases = n.cases ?? [];
+        ways = [
+          ...cases.flatMap((c) => list(c.body, ways.filter((w) => of(w) === undefined || of(w) === c.value), depth)),
+          ...ways.filter((w) => !cases.some((c) => c.value === of(w))),
+        ];
+      }
+      ways = unique(ways);
+      if (n.end) {
+        for (const w of ways) ends(w, false);
+        return [];
+      }
+    }
+    return ways;
+  };
+  for (const w of list(conv.body, [{ path: [], showf: null, show: null, showi: null }], 0)) ends(w, false);
+  return [...found.values()];
 }
