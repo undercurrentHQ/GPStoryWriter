@@ -157,7 +157,7 @@ function orderRuns(data, scene, runs, starts) {
     const prev = order.slice(0, k).findLast((x) => mine.includes(x));
     mine.splice(prev == null ? 0 : mine.indexOf(prev) + 1, 0, i);
   });
-  if (opening != null) mine.unshift(...mine.splice(mine.indexOf(opening), 1));
+  if (opening != null && !set.has(opening)) mine.unshift(...mine.splice(mine.indexOf(opening), 1));
   return mine.map((i) => runs[i]);
 }
 
@@ -201,6 +201,7 @@ export function whyStarts(data, outline, place, name) {
     const by = parseSignalsNaming(data, from, name);
     say("↓", scene.sections[place.index - 1] === from ? "goes straight on" : `goes on from ${about(from)}`, `${from}: ${by}`);
   }
+  if (scene.scene.opening === name) say("▶", "the story scene opens with this one");
   for (const s of outline.starts.get(name) ?? []) {
     if (s.scenes.length && !s.scenes.includes(scene.id)) continue;
     const needs = (s.when?.requirements ?? []).filter((q) => q.kind !== "StoryScene").map((q) => `${q.not ? "not " : ""}${q.kind === "ConversationRead" ? "read " : ""}${q.value}`);

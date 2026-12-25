@@ -143,6 +143,7 @@ export function moveRun(ctx, scene, run, d, entry) {
   open(ctx, entry);
 }
 
+const FIRST = "\n";     // no conversation's name
 // Puts a conversation nothing places into a story scene, with the ones it is linked to.
 export async function placeInStory(ctx, entry, anchor) {
   const { data, session } = ctx;
@@ -151,9 +152,9 @@ export async function placeInStory(ctx, entry, anchor) {
   if (!id) return;
   const { runs } = scenes.find((s) => s.id === id);
   let after = "";
-  if (runs.length > 1) {
+  if (runs.length) {
     const scene = scenes.find((s) => s.id === id);
-    after = await pick(anchor, { title: "Where is it read?", items: [{ value: "", label: "Where it seems to fit" },
+    after = await pick(anchor, { title: "Where is it read?", items: [{ value: "", label: "Where it seems to fit" }, { value: FIRST, icon: "⤒", label: "First, before everything else in it" },
       ...runs.map((run) => ({ value: run[0], icon: numberOf({ scene, index: scene.sections.indexOf(run.at(-1)) }), label: `After ${sectionLabel(data.byName.get(run.at(-1)).data, ctx.locale, data.project.sourceLocale)}`, hint: run.at(-1) }))] });
     if (after === undefined) return;
   }
@@ -164,7 +165,7 @@ export async function placeInStory(ctx, entry, anchor) {
     const mine = now.find((run) => run.includes(entry.data.name));
     if (mine) {
       const rest = now.filter((run) => run !== mine);
-      rest.splice(rest.findIndex((run) => run.includes(after)) + 1, 0, mine);
+      rest.splice(after === FIRST ? 0 : rest.findIndex((run) => run.includes(after)) + 1, 0, mine);
       setReadingOrder(data, id, rest);
       session.projectChanged();
     }

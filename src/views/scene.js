@@ -109,10 +109,9 @@ export function sceneView(root, ctx, { place = null, chain = null, opened = null
       if (run[i + d]) return { icon, label: `Move the section ${way}`, hint: scene ? "Changes the order in the game" : undefined, run: () => moveSection(ctx, entry, d) };
       if (!scene) return { icon, label: `Move the section ${way}`, disabled: true };
       const k = scene.runs.indexOf(run);
-      const fixed = scene.runs[0].includes(scene.scene.opening);
       const [a, b] = [Math.min(k, k + d), Math.max(k, k + d)];
       return { icon, label: d < 0 ? "Show it earlier" : "Show it later", hint: `Only the reading order here: the game starts it as before${run.length > 1 ? `. ${run.length} linked sections move together` : ""}`,
-        disabled: a < 0 || b >= scene.runs.length || (fixed && a === 0), run: () => moveRun(ctx, scene, run, d, entry) };
+        disabled: a < 0 || b >= scene.runs.length, run: () => moveRun(ctx, scene, run, d, entry) };
     };
     return [step(-1), step(1), scene && entry.data.storyScene === scene.id ? { icon: "⏏", label: "Take it out of this story scene", run: () => takeOut(ctx, entry) } : null];
   }
