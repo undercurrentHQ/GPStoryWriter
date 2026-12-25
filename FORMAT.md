@@ -260,6 +260,7 @@ Requirement: `{ "kind": "Flag" | "State" | "ConversationRead" | "Item" | "StoryS
 {
   "format": 1,
   "scene": 1, "id": 13, "name": "DescBook",
+  "title": "...",                            // optional, tool only: what happens in it, for the writer
   "phone": null | { "chatHeaderKey": { "table": "...", "key": "..." }, "position": "Left" },
   "startsMiniGame": false,
   "body": [ Node, ... ]

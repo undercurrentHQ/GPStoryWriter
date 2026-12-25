@@ -5,13 +5,14 @@ import { deleteCached } from "./store.js";
 import { ask, confirm } from "./pickers.js";
 import { parseSignals, refreshIndex } from "./project.js";
 import { walk } from "./lint.js";
-import { stageStarts } from "./storyflow.js";
+import { dataStarts } from "./chains.js";
+import { sectionGone, sectionGoneNote } from "./sections.js";
 import { renderReadOnly } from "./views/readonly.js";
 import { diffConversation, renderDiff } from "./diff.js";
 
 const NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
 
-function nameProblem(data, name, except) {
+export function nameProblem(data, name, except) {
   if (!name) return "Give it a name.";
   if (!NAME.test(name)) return "Use letters, digits and _ only, starting with a letter (the game finds it by this name).";
   const taken = data.conversations.find((c) => c !== except && c.data.name.toLowerCase() === name.toLowerCase());
@@ -33,15 +34,41 @@ export function references(data, name) {
       }
     });
   }
-  const unity = [];
-  const p = data.project;
-  for (const s of p.storyScenes ?? []) {
-    if (s.opening === name) unity.push(`story scene ${s.id} (opening)`);
-  }
-  for (const l of p.locations ?? []) if ((l.arrivalRules ?? []).some((r) => r.conversation === name)) unity.push(`arriving at ${l.id}`);
-  for (const how of new Set(stageStarts(p).filter((x) => x.name === name).map((x) => x.how))) unity.push(how);
-  for (const m of p.miniGames ?? []) if ((m.followUps ?? []).some((f) => f.conversation === name)) unity.push(`after the mini game ${m.id}`);
+  const unity = [...new Set(dataStarts(data.project).filter((s) => s.name === name).map((s) => s.how))];
   return { signals, unity };
+}
+
+// Makes a conversation and its file, and puts it into the open game.
+export async function createConversation(ctx, { scene, name, title, phone, body }) {
+  const { data, session } = ctx;
+  const id = session.newConversationId(scene);
+  const conversation = { format: 1, scene, id, name, ...(title ? { title } : {}), ...(phone ? { phone } : {}), startsMiniGame: false, body };
+  const fileName = `${scene}_${id}.json`;
+  let file;
+  if (data.sample) file = { id: fileName, name: fileName };
+  else {
+    data.files.conversationsFolder ??= await drive.createFolder("conversations", data.folder.id);
+    file = await drive.createFile(fileName, data.files.conversationsFolder.id, JSON.stringify(conversation, null, 2) + "\n");
+  }
+  const entry = { file, data: conversation };
+  data.conversations.push(entry);
+  data.conversations.sort((a, b) => a.data.scene - b.data.scene || a.data.id - b.data.id);
+  data.byName.set(name, entry);
+  return entry;
+}
+
+// Takes a conversation out of the game: its file goes to Drive's trash. trashed(): runs once that worked, before the
+// conversation is gone here.
+export async function removeConversation({ data, session }, entry, trashed) {
+  if (!data.sample) await drive.trash(entry.file.id);
+  trashed?.();
+  session.forget(entry);
+  if (!data.sample) {
+    await deleteCached(entry.file.id);
+    await deleteCached("draft:" + entry.file.id);
+  }
+  data.conversations.splice(data.conversations.indexOf(entry), 1);
+  data.byName.delete(entry.data.name);
 }
 
 export async function newConversation(ctx, scene) {
@@ -75,24 +102,12 @@ export async function newConversation(ctx, scene) {
     session.projectChanged();
   }
   try {
-    const id = session.newConversationId(chosen);
-    const conversation = {
-      format: 1, scene: chosen, id, name, startsMiniGame: false,
+    const entry = await createConversation(ctx, {
+      scene: chosen, name,
       body: [{ kind: "line", lineId: session.newLineId(chosen), speaker: "", text: { [data.project.sourceLocale]: "" } }],
-    };
-    const fileName = `${chosen}_${id}.json`;
-    let file;
-    if (data.sample) file = { id: fileName, name: fileName };
-    else {
-      data.files.conversationsFolder ??= await drive.createFolder("conversations", data.folder.id);
-      file = await drive.createFile(fileName, data.files.conversationsFolder.id, JSON.stringify(conversation, null, 2) + "\n");
-    }
-    const entry = { file, data: conversation };
-    data.conversations.push(entry);
-    data.conversations.sort((a, b) => a.data.scene - b.data.scene || a.data.id - b.data.id);
-    data.byName.set(name, entry);
+    });
     await session.flush().catch(() => {});
-    location.hash = `#/p/${data.folder.id}/conversations/${encodeURIComponent(file.name)}`;
+    location.hash = `#/p/${data.folder.id}/conversations/${encodeURIComponent(entry.file.name)}`;
   } catch (e) {
     fail(e);
   }
@@ -127,27 +142,26 @@ export async function renameConversation(ctx, entry) {
 }
 
 export async function deleteConversation(ctx, entry) {
-  const { data, session } = ctx;
+  const { data } = ctx;
   const name = entry.data.name;
   const refs = references(data, name);
+  const closes = sectionGoneNote(data, name);
   const notes = [];
-  if (refs.signals.length) notes.push(h("li.warn", `${refs.signals.length} signal${refs.signals.length === 1 ? "" : "s"} in ${[...new Set(refs.signals.map((r) => r.entry.data.name))].join(", ")} start${refs.signals.length === 1 ? "s" : ""} it.`));
-  if (refs.unity.length) notes.push(h("li.warn", `Unity starts it from ${refs.unity.join(", ")}.`));
+  if (closes) notes.push(h("li", closes));
+  else if (refs.signals.length) notes.push(h("li.warn", `${refs.signals.length} signal${refs.signals.length === 1 ? "" : "s"} in ${[...new Set(refs.signals.map((r) => r.entry.data.name))].join(", ")} start${refs.signals.length === 1 ? "s" : ""} it.`));
+  if (!closes && refs.unity.length) notes.push(h("li.warn", `Unity starts it from ${refs.unity.join(", ")}.`));
   const body = h("div",
     h("p", `Delete “${name}”? Its file goes to Drive's trash (restorable there for 30 days), and Unity removes the conversation at the next sync.`),
     notes.length ? h("ul", notes) : null);
   if (!(await confirm("Delete conversation", body, "Delete", true))) return;
   try {
-    session.forget(entry);
-    if (!data.sample) {
-      await drive.trash(entry.file.id);
-      await deleteCached(entry.file.id);
-      await deleteCached("draft:" + entry.file.id);
-    }
-    data.conversations.splice(data.conversations.indexOf(entry), 1);
-    data.byName.delete(name);
+    let beside = null;
+    await removeConversation(ctx, entry, () => { beside = sectionGone(ctx, name); });
+    data.sceneUndo = null;
     toast(`Deleted ${name}.`);
-    location.hash = `#/p/${data.folder.id}/conversations`;
+    const hash = `#/p/${data.folder.id}/conversations${beside ? "/" + encodeURIComponent(beside.file.name) : ""}`;
+    if (location.hash === hash) reload();
+    else location.hash = hash;
   } catch (e) {
     fail(e);
   }

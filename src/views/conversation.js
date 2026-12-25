@@ -25,6 +25,8 @@ import { replaceInPlace } from "../session.js";
 import { localePicker } from "./project.js";
 import { unityProblems } from "../unity.js";
 import { renameConversation, deleteConversation, showHistory } from "../conversations.js";
+import { chainOf } from "../chains.js";
+import { setWholeScene, splitSection, moveSection, addSection } from "../sections.js";
 
 // DialogueManager.DialoguePortraitMode (GP VN): how a portrait appears.
 export const PORTRAIT_MODES = [
@@ -43,7 +45,26 @@ export const PORTRAIT_MODES = [
 
 const COLOR_KEYS = { 1: "c1", 2: "c2", 3: "c3", 0: null };
 
-export function conversationView(root, ctx, fileName, startLine = null) {
+// The bar for the selected text. target(): the view being written in ({ applyColor, insertCommand, insertMenu }).
+export function formatBar(project, target) {
+  const keep = { onmousedown: (e) => e.preventDefault() };   // keep the text selection
+  const run = (fn) => { const t = target(); if (t) fn(t); else toast("Click in a line first.", "bad"); };
+  const colorButton = (color, label, cls) => h(`button.fmt${cls}`, { ...keep, type: "button", title: `${label} (Ctrl+${color ? color.slice(1) : 0})`, onclick: () => run((t) => t.applyColor(color)) }, label);
+  const others = (project.inlineCommands ?? []).filter((c) => c.name !== "wait");
+  return h("div.format-bar",
+    h("span.fmt-label", "Selected text:"),
+    colorButton("c1", "Red", ".red"), colorButton("c2", "Green", ".green"), colorButton("c3", "Blue", ".blue"), colorButton(null, "Plain", ""),
+    h("span.fmt-sep"),
+    h("span.fmt-label", "At the cursor:"),
+    h("button.fmt", { ...keep, type: "button", title: "A pause while the text types", onclick: (e) => { const at = e.currentTarget; run((t) => t.insertCommand(at, "wait")); } }, "⏸ Pause"),
+    others.length ? h("button.fmt", { ...keep, type: "button", title: "Show a picture or play a sound at this point in the text", onclick: (e) => { const at = e.currentTarget; run((t) => t.insertMenu(at)); } }, "🖼 Picture / ♪ sound") : null);
+}
+
+export const KEYS_HINT = "Enter: next line (the other speaker) · Ctrl+Enter: next line, same speaker · Alt+S: who says it · Shift+Enter: new row in the text · Backspace in an empty line: remove it · Alt+↑/↓: move · Ctrl+1/2/3: red/green/blue · Ctrl+0: plain · Ctrl+Z: undo";
+
+// part: this conversation is a section of a whole scene on one page (views/scene.js):
+// { index, total, folded(), toggle(), active(api), activate(api), changed(typing), titled(), views() }.
+export function conversationView(root, ctx, fileName, startLine = null, part = null) {
   const entry = ctx.data.conversations.find((c) => c.file.name === fileName);
   if (!entry) {
     root.append(h("p.bad", "No such conversation."));
@@ -82,8 +103,10 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     pushUndo(snapshot());
     fn();
     session.changed(entry);
+    part?.activate(api);
     if (focus) focusAfter = focus;
     render();
+    part?.changed(false);
   }
 
   // Typing: one undo step per run of typing in a field.
@@ -94,6 +117,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
       root.querySelector(".undo-btn")?.removeAttribute("disabled");
     }
     session.changed(entry);
+    part?.changed(true);
     clearTimeout(lintTimer);
     lintTimer = setTimeout(refreshLint, 500);
   }
@@ -104,6 +128,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     replaceInPlace(conv, JSON.parse(undoStack.pop()));
     session.changed(entry);
     render();
+    part?.changed(false);
   }
 
   function redo() {
@@ -112,10 +137,12 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     replaceInPlace(conv, JSON.parse(redoStack.pop()));
     session.changed(entry);
     render();
+    part?.changed(false);
   }
 
   const onKey = (e) => {
     if (!root.isConnected) return document.removeEventListener("keydown", onKey);
+    if (part && !part.active(api)) return;
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     if (e.target.closest?.(".rich, input, textarea, dialog")) return;
     const k = e.key.toLowerCase();
@@ -153,16 +180,25 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     problems = [...lintConversation(conv, ix), ...unityProblems(data, entry)];
     carried = carriedPortraits(conv.body);
     start = isOther(data.project) ? null : conversationStarts(data).get(conv.name) ?? null;
-    root.replaceChildren(...[
+    if (part) {
+      const folded = part.folded();
+      root.replaceChildren(...[
+        partHead(),
+        problems.length ? lintPanel() : null,
+        folded ? null : h(`div.script.editing${translating ? ".translating" : ""}`, list(conv.body, 0),
+          conv.noteAfter && !translating ? noteEl(conv.noteAfter, () => edit(() => { delete conv.noteAfter; })) : null),
+        part.index === part.total - 1 ? followsPanel() : null,
+      ].filter(Boolean));
+    } else root.replaceChildren(...[
       head(),
       translating ? h("p.translate-note", `Translating into ${localeName(loc)}. The ${localeName(src)} text is shown above each line; only the text can change here.`) : null,
       lintPanel(),
       showMap ? mapPanel() : null,
-      formatBar(),
+      formatBar(data.project, () => api),
       h(`div.script.editing${translating ? ".translating" : ""}`, list(conv.body, 0),
         conv.noteAfter && !translating ? noteEl(conv.noteAfter, () => edit(() => { delete conv.noteAfter; })) : null),
       followsPanel(),
-      translating ? null : h("p.hint.keys", "Enter: next line (the other speaker) · Ctrl+Enter: next line, same speaker · Alt+S: who says it · Shift+Enter: new row in the text · Backspace in an empty line: remove it · Alt+↑/↓: move · Ctrl+1/2/3: red/green/blue · Ctrl+0: plain · Ctrl+Z: undo"),
+      translating ? null : h("p.hint.keys", KEYS_HINT),
     ].filter(Boolean));
     applyMarks();
     applyPlaces();
@@ -182,15 +218,17 @@ export function conversationView(root, ctx, fileName, startLine = null) {
   function head() {
     const scene = data.sceneNames.get(conv.scene) ?? conv.scene;
     const button = (cls, label, title, onclick, disabled) => h(`button.btn.small-btn${cls}`, { type: "button", title, onclick, disabled }, label);
+    const chain = chainOf(data, conv.name);
     return h("div.page-head",
       h("div",
         h("h1", translating ? conv.name : h("button.title-edit", { type: "button", title: "Rename", onclick: () => renameConversation(ctx, entry) }, conv.name, h("span.edit-icon", "✎"))),
-        h("p.muted", `${scene} · conversation ${conv.id}`,
-          conv.phone ? h("button.badge", { type: "button", title: "Phone chat: change or turn off", onclick: (e) => phoneChat(e.currentTarget).catch(fail) },
-            `📱 phone chat${conv.phone.chatHeaderKey?.key ? " · " + conv.phone.chatHeaderKey.key : ""}${conv.phone.position ? " · " + conv.phone.position : ""}`) : null,
+        titleField(),
+        h("p.muted", `${scene} · conversation ${conv.id}`, chain.length > 1 ? ` · section ${chain.indexOf(conv.name) + 1} of ${chain.length}` : "",
+          phoneBadge(),
           conv.startsMiniGame ? h("span.badge", "🎮 starts a mini game") : null,
           startBadge())),
       h("div.head-actions",
+        chain.length > 1 ? button("", "☰ Whole scene", `Read and write ${chain[0]} to ${chain.at(-1)} on one page`, () => { setWholeScene(true); dispatchEvent(new HashChangeEvent("hashchange")); }) : null,
         button(".primary", "▶ Play", "Play the conversation as the game shows it", () => playConversation(ctx, entry)),
         button(".undo-btn", "↶", "Undo (Ctrl+Z)", undo, !undoStack.length),
         button("", "↷", "Redo (Ctrl+Y)", redo, !redoStack.length),
@@ -206,6 +244,61 @@ export function conversationView(root, ctx, fileName, startLine = null) {
           { icon: "🗑", label: "Delete conversation…", danger: true, run: () => deleteConversation(ctx, entry) },
         ])),
         localePicker(ctx)));
+  }
+
+  const phoneBadge = () => (conv.phone ? h("button.badge", { type: "button", title: "Phone chat: change or turn off", onclick: (e) => phoneChat(e.currentTarget).catch(fail) },
+    `📱 phone chat${conv.phone.chatHeaderKey?.key ? " · " + conv.phone.chatHeaderKey.key : ""}${conv.phone.position ? " · " + conv.phone.position : ""}`) : null);
+
+  // What happens in it, in the writer's words: shown in lists and found by Jump, never in the game.
+  function titleField() {
+    if (translating) return conv.title ? h("p.section-title", conv.title) : null;
+    const input = h("input.section-title", { type: "text", value: conv.title ?? "", placeholder: "Title: what happens here (for you only)", autocomplete: "off", "aria-label": "Title",
+      onkeydown: (e) => { if (e.key === "Enter" && !e.isComposing) input.blur(); },
+      onchange: () => {     // not drawn again: the change may come from a click on something else
+        const v = input.value.trim();
+        if (v === (conv.title ?? "")) return;
+        pushUndo(snapshot());
+        root.querySelector(".undo-btn")?.removeAttribute("disabled");
+        if (v) conv.title = v;
+        else delete conv.title;
+        session.changed(entry);
+        const link = document.querySelector(`.conv-link[href="${CSS.escape(convHref(conv.name))}"]`);
+        if (link) link.querySelector(".conv-title")?.remove();
+        if (link && v) link.append(h("span.conv-title", ` ${v}`));
+        if (link) link.dataset.name = `${conv.name} ${v}`.toLowerCase();
+        part?.titled();
+      } });
+    return input;
+  }
+
+  // The header of a section in a whole scene.
+  function partHead() {
+    const mini = (label, title, onclick, disabled, cls = "") => h(`button.mini${cls}`, { type: "button", title, onclick, disabled }, label);
+    const folded = part.folded();
+    return h("div.section-head-bar",
+      h("div.section-row",
+        mini(folded ? "▸" : "▾", folded ? "Unfold" : "Fold", () => { part.toggle(); render(); }, false, ".fold"),
+        h("span.section-num", part.index + 1), titleField(),
+        h("div.section-tools",
+          mini("▶", "Play from this section", () => playConversation(ctx, entry)),
+          mini("↶", "Undo in this section (Ctrl+Z)", undo, !undoStack.length, ".undo-btn"),
+          mini("↷", "Redo in this section (Ctrl+Y)", redo, !redoStack.length),
+          translating ? null : mini("⋯", "More", (e) => menu(e.currentTarget, [
+            { icon: "↑", label: "Move the section up", disabled: part.index === 0, run: () => moveSection(ctx, entry, -1) },
+            { icon: "↓", label: "Move the section down", disabled: part.index === part.total - 1, run: () => moveSection(ctx, entry, 1) },
+            { icon: "＋", label: "Add a section after it…", run: () => addSection(ctx, entry) },
+            { icon: "▭", label: "Open on its own", run: () => { setWholeScene(false); openSelf(); } },
+            { icon: "📱", label: conv.phone ? "Phone chat (this section)…" : "Make it a phone chat (this section)…", run: () => phoneChat(root.querySelector(".section-tools")).catch(fail) },
+            { icon: "🕘", label: "History…", run: () => showHistory(ctx, entry, (old) => edit(() => replaceInPlace(conv, old))) },
+            { icon: "✎", label: "Rename…", hint: "The name Unity uses", run: () => renameConversation(ctx, entry) },
+            { icon: "🗑", label: "Delete section…", danger: true, run: () => deleteConversation(ctx, entry) },
+          ])))),
+      h("p.muted.section-info", h("span.section-name", conv.name), phoneBadge(), conv.startsMiniGame ? h("span.badge", "🎮 starts a mini game") : null, startBadge()));
+  }
+
+  function openSelf() {
+    if (location.hash === convHref(conv.name)) dispatchEvent(new HashChangeEvent("hashchange"));
+    else location.hash = convHref(conv.name);
   }
 
   // A phone chat shows its lines in the phone panel: a chat header (a UI text, e.g. the other person's name) and the
@@ -243,7 +336,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
       return h("span.badge.place-unknown", { title: "Nothing says where it starts yet: make it a story scene's opening, a room's arrival rule or hotspot click, a mini game's follow-up, or start it from another conversation (Next_)." }, "📍 place unknown");
     }
     const { place, why } = start;
-    if (!place.loc) return h("span.badge", { title: why }, place.black ? "⬛ on black" : "📍 place unknown");
+    if (!place.loc) return h("span.badge.start-badge", { title: why }, place.black ? "⬛ on black" : "📍 place unknown");
     return h("button.badge.place-badge", { type: "button", title: `Starts in ${place.loc}: ${why}. Click to open the location.`, onclick: () => openRoom(ctx, place.loc) },
       `📍 ${place.loc}${place.black ? " (on black)" : ""}`);
   }
@@ -433,20 +526,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
     applyPlaces();
   }
 
-  // ---- Formatting bar ---------------------------------------------------------------------
-
-  function formatBar() {
-    const keep = { onmousedown: (e) => e.preventDefault() };   // keep the text selection
-    const colorButton = (color, label, cls) => h(`button.fmt${cls}`, { ...keep, type: "button", title: `${label} (Ctrl+${color ? color.slice(1) : 0})`, onclick: () => applyColor(color) }, label);
-    const others = (data.project.inlineCommands ?? []).filter((c) => c.name !== "wait");
-    return h("div.format-bar",
-      h("span.fmt-label", "Selected text:"),
-      colorButton("c1", "Red", ".red"), colorButton("c2", "Green", ".green"), colorButton("c3", "Blue", ".blue"), colorButton(null, "Plain", ""),
-      h("span.fmt-sep"),
-      h("span.fmt-label", "At the cursor:"),
-      h("button.fmt", { ...keep, type: "button", title: "A pause while the text types", onclick: (e) => insertCommand(e.currentTarget, "wait") }, "⏸ Pause"),
-      others.length ? h("button.fmt", { ...keep, type: "button", title: "Show a picture or play a sound at this point in the text", onclick: (e) => insertMenu(e.currentTarget) }, "🖼 Picture / ♪ sound") : null);
-  }
+  // ---- Formatting (the bar's buttons) -------------------------------------------------------
 
   function applyColor(color) {
     if (!activeField) return toast("Click in a line first.", "bad");
@@ -626,6 +706,7 @@ export function conversationView(root, ctx, fileName, startLine = null) {
       n.bookmark ? { icon: "✓", label: "Remove the mark", run: () => edit(() => { delete n.bookmark; }) } : null,
             isRow ? { icon: "?", label: "Only when…", hint: "Plays only when a flag or state is set: puts it in a condition branch", run: () => onlyWhen(anchor, nodes, i) } : null,
       ...(isRow ? joinBranchItems(nodes, i) : []),
+            nodes === conv.body && i > 0 ? { icon: "✂", label: "Start a new section here…", hint: "The rows from here on become a conversation of their own, played right after this one", run: () => splitSection(ctx, entry, i, carried) } : null,
             isRow ? { icon: "■", label: n.end ? "Don't end the conversation here" : "End the conversation here", hint: "For the last line of a branch that should finish the conversation", run: () => edit(() => { if (n.end) delete n.end; else n.end = true; }) } : null,
       { icon: "🗑", label: "Delete", danger: true, run: () => remove(nodes, i) },
     ]);
@@ -765,10 +846,12 @@ export function conversationView(root, ctx, fileName, startLine = null) {
   const keyOf = (el) => (/^\d+$/.test(el.dataset.key) ? Number(el.dataset.key) : el.dataset.key);
 
   function focusSibling(field, d) {
-    const all = [...root.querySelectorAll(".rich")];
+    const all = [...(part ? root.parentNode : root).querySelectorAll(".rich")];     // on into the next section
     const next = all[all.indexOf(field.el) + d];
     if (next) {
-      fields.get(keyOf(next))?.focus(d > 0 ? "start" : "end");
+      const at = d > 0 ? "start" : "end";
+      if (root.contains(next)) fields.get(keyOf(next))?.focus(at);
+      else part.views().find((v) => v.root.contains(next))?.focusField(keyOf(next), at);
       next.scrollIntoView({ block: "nearest" });
     }
   }
@@ -1459,6 +1542,20 @@ export function conversationView(root, ctx, fileName, startLine = null) {
   // a new conversation: start writing straight away
   const first = conv.body[0];
   if (!translating && conv.body.length === 1 && first?.kind === "line" && !first.text?.[src]) focusAfter = { key: first.lineId };
+  const api = {
+    root, entry, applyColor, insertCommand, insertMenu, render,
+    focusField: (key, at) => fields.get(key)?.focus(at),
+    // an earlier section changed: where this one starts may have too
+    placed(starts) {
+      start = starts.get(conv.name) ?? null;
+      const badge = root.querySelector(".section-info .place-badge, .section-info .place-unknown, .section-info .start-badge");
+      const now = startBadge();
+      if (badge && now) badge.replaceWith(now);
+      applyPlaces();
+    },
+  };
+  if (part) for (const type of ["pointerdown", "focusin"]) root.addEventListener(type, () => part.activate(api), true);
   render();
   if (startLine) setTimeout(() => reveal(startLine), 50);
+  return api;
 }

@@ -25,6 +25,13 @@ owner. Data lives in Google Drive (one folder per game, format in `FORMAT.md`); 
   Text is a `richtext.js` field (atoms model; markup in, markup out). `lint.js` mirrors the Content Check's checks.
 - Groups nest: rows carry dotted branch paths (FORMAT.md, Rows); option values stay local and dot-free.
 
+- Whole scenes (`views/scene.js`, `chains.js`, `sections.js`): conversations that follow each other in one line (each started
+  only by the one before, by `Next_`) shown on one page as titled, folding sections with an outline. The order is never stored:
+  `chainOf` reads it from the signals and `applyOrder` rewrites them (moving, adding, splitting, deleting; what ends the scene
+  moves to its new last section). Conversations stay separate because each start can be a save point in the game. "☰ Whole scene" /
+  "One section" switches the view (localStorage). A section is a `conversationView` with `part`; the last change can be undone
+  while nothing it touched was edited since. `conversation.title` is for the writer only.
+
 ## Topdown games
 A project with `stages` (`isTopdown` in project.js) is a topdown game (GP Topdown): its story hangs on stages (views/stages.js)
 instead of story scenes, locations and mini games, whose pages are hidden (`sectionsOf`). Things are known by their marker Ids.

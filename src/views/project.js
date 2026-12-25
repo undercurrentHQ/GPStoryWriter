@@ -9,6 +9,9 @@ import { newConversation } from "../conversations.js";
 import { importFlow } from "../importer.js";
 import { conversationView } from "./conversation.js";
 import { contentView } from "./content.js";
+import { sceneView } from "./scene.js";
+import { wholeScene } from "../sections.js";
+import { chainOf, chainIndex, listOrder } from "../chains.js";
 import { loadUnityReport, watchUnityReport } from "../unity.js";
 import { loadMaps } from "../maps.js";
 import { installJump } from "../jump.js";
@@ -145,7 +148,10 @@ function render(root, data, section, item, line) {
   root.append(h("div.layout", navigator(ctx), main));
   installJump(() => (root.isConnected ? ctx : null));
 
-  if (section === "conversations" && item) conversationView(main, ctx, item, line);
+  const conv = section === "conversations" && item && wholeScene() ? data.conversations.find((c) => c.file.name === item) : null;
+  const chain = conv ? chainOf(data, conv.data.name) : [];
+  if (chain.length > 1) sceneView(main, ctx, conv, chain, line);
+  else if (section === "conversations" && item) conversationView(main, ctx, item, line);
   else contentView(main, ctx);
 }
 
@@ -165,14 +171,17 @@ function navigator(ctx) {
     if (!groups.has(c.data.scene)) groups.set(c.data.scene, []);
     groups.get(c.data.scene).push(c);
   }
-  for (const [value, list] of groups) {
+  const index = chainIndex(data);
+  for (const [value, unordered] of groups) {
+    const list = listOrder(data, unordered, index);
     const scene = data.sceneNames.get(value) ?? String(value);
     const known = data.project.scenes.find((s) => s.value === value);
     const details = h("details.group", { open: list.some((c) => c.file.name === item) },
       h("summary", scene, h("span.dim", ` ${list.length}`),
         known ? h("button.mini.faint.group-menu", { type: "button", title: "Rename or delete this group", "aria-label": `${scene} group menu`,
           onclick: (e) => { e.preventDefault(); e.stopPropagation(); groupMenu(ctx, known, list.length, e.currentTarget).catch(fail); } }, "⋯") : null),
-      list.map((c) => h(`a.conv-link${c.file.name === item ? ".active" : ""}`, { href: `${base}/conversations/${encodeURIComponent(c.file.name)}`, dataset: { name: c.data.name.toLowerCase() } }, c.data.name)));
+      list.map((c) => h(`a.conv-link${c.file.name === item ? ".active" : ""}`, { href: `${base}/conversations/${encodeURIComponent(c.file.name)}`, title: c.data.title ?? null, dataset: { name: `${c.data.name} ${c.data.title ?? ""}`.toLowerCase() } },
+        c.data.name, c.data.title ? h("span.conv-title", ` ${c.data.title}`) : null)));
     tree.append(details);
   }
   filter.addEventListener("input", () => {
