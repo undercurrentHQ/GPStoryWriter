@@ -5,7 +5,7 @@
 // played), the conversation that chains to it (the place it had reached), and, for the rest, where Unity's
 // play-through played it. Inside a conversation, Go_ signals (any "Go…" signal with a Location argument) move it,
 // [$showf:…] and ShowF_ (its last picture, when several are joined by &) put a picture over it until
-// HideF_, also in the conversations it goes on to, and the stay-black / stay-white fades hide it until a fade in.
+// HideF_, also in the conversations it goes on to, and GoBlack_ and the stay-black / stay-white fades hide it until a fade in.
 // [$show:…] puts a cut-in in front until HideImage or the conversation's end, [$showi:…] an icon until HideIcon or the end. As in the game, a line's signals run when
 // it appears (the line itself is already in the new place), its pictures while its text types.
 import { stageStarts, storyScenesOf, conversationArgs } from "./storyflow.js";
@@ -40,7 +40,7 @@ export function walkPlaces(data, body, start, onLine, onStart = () => {}) {
   const move = (raw, place) => {
     for (const s of parseSignals(raw, data.signals)) {
       const to = movesTo(s);
-      if (to) { place.loc = to; place.black = false; }
+      if (to) { place.loc = to; place.black = s.name === "GoBlack"; }     // GoBlack_ stays black until a fade in
       else if (s.name === "HideImage") place.cut = null;    // the cut-in only: a fullscreen picture stays until HideF_
       else if (s.name === "HideIcon") place.icon = null;
       else if (s.name === "HideF") place.pic = null;
