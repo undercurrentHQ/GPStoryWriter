@@ -12,11 +12,12 @@ import { mediaUrl, soundPath, cutInPath } from "../media.js";
 import { layersOf, portraitPreview, isLoop } from "./media-ui.js";
 import { describeCondition, parsePicture, PICTURE_FADE } from "../markup.js";
 import { isTopdown, parseSignals } from "../project.js";
-import { stageStarts, sceneAfter } from "../storyflow.js";
+import { stageStarts, sceneAfter, storyScenesOf } from "../storyflow.js";
 import { stagesOfConversation, pickUpOf } from "../markers.js";
 import { stageView } from "./stage-view.js";
 
 const CANVAS = { w: 512, h: 288 };
+const LINK_KEY = "playLinkSections";
 
 // Pretend state, kept while the page is open so several plays can follow each other.
 const world = { flags: new Set(), states: {}, read: new Set(), items: new Map(), picked: new Set(), location: null, startBranch: "", scene: null, freeMove: false };
@@ -122,6 +123,7 @@ function openPlayer(ctx, opts) {
   let ambience = null;
   let closed = false;
   let runId = 0;
+  let linked = localStorage.getItem(LINK_KEY) !== "0";     // one conversation: goes on to the next section by itself
   const alive = (run) => { if (run !== runId) throw "stop"; };
 
   // ---- Stage ----
@@ -163,6 +165,8 @@ function openPlayer(ctx, opts) {
       sceneSel ? h("label.pl-field", "Story scene ", sceneSel) : null,
       topdown ? h("label.pl-field", h("input", { type: "checkbox", onchange: (e) => map.setWhole(e.target.checked) }), " Whole map") : null,
       topdown && story ? h("label.pl-field", { title: "The names of the things to use, on the map" }, h("input", { type: "checkbox", checked: true, onchange: (e) => map.setNamed(e.target.checked) }), " Names") : null,
+      story ? null : h("label.pl-field", { title: "Go straight on to the conversation or story scene this one leads to. Off: ask first." },
+        h("input", { type: "checkbox", checked: linked, onchange: (e) => { linked = e.target.checked; localStorage.setItem(LINK_KEY, linked ? "1" : "0"); if (linked) goOnNow?.(); } }), " Link sections"),
       h("label.pl-field", topdown ? "Stage " : "Room ", roomSel), h("label.pl-field", "Language ", localeSel),
       h("button.btn.small-btn", { type: "button", title: story ? "Clear the state and start again" : "Play again", onclick: () => restart(true) }, "↺ Restart"),
       h("button.btn.small-btn", { type: "button", onclick: () => close() }, "✕ Close")),
@@ -185,7 +189,7 @@ function openPlayer(ctx, opts) {
     sounds.clear();
     advance = null;
     fadeNumber++;
-    shield = fading = null;
+    shield = fading = goOnNow = null;
   }
   function close() {
     if (closed) return;
@@ -303,6 +307,7 @@ function openPlayer(ctx, opts) {
   function clearPortraits() {
     onStage.clear();
     portraits.replaceChildren();
+    portraits.style.visibility = "";
   }
 
   // ---- Pictures ----
@@ -611,7 +616,9 @@ function openPlayer(ctx, opts) {
     }
     if (wait) {
       box.hidden = true;
+      portraits.style.visibility = "hidden";
       await later(wait * 1000);
+      portraits.style.visibility = "";
     }
     await pictures;
     alive(run);
@@ -676,6 +683,7 @@ function openPlayer(ctx, opts) {
   }
 
   function pick(options, run) {
+    box.hidden = true;
     return new Promise((ok) => {
       choices.replaceChildren(...options.map((o) => {
         const { text, untranslated } = textOf(o.text);
@@ -700,6 +708,7 @@ function openPlayer(ctx, opts) {
       if (n.signal) await signal(n.signal, run);
       await say(n, run);
     } else if (n.kind === "action") {
+      box.hidden = true;     // no text: the story goes on without the box until the next line
       showPortrait(n.portrait, "", null);
       applyFlag(n.flag);
       if (n.sfx) play(n.sfx);
@@ -784,29 +793,64 @@ function openPlayer(ctx, opts) {
     let conv = opts.entry;
     let fromNode = opts.from;
     title.textContent = `▶ ${conv.data.name}`;
+    // the first story scene it plays in, not the one the last play ended in
+    const scenesOf = topdown ? null : storyScenesOf(data);
+    const sceneOf = (c) => [...(scenesOf?.get(c.data.name) ?? [])][0] ?? null;
+    if (!topdown) world.scene = sceneOf(conv);
+    let onBlack = false;     // the opening of a story scene that starts on black
     for (;;) {
+      const before = fadeNumber;
       const asked = await runConversation(conv, run, fromNode);
       fromNode = null;
-      await faded(run);     // the screen as the conversation leaves it
-      log("— end —", ".head");
       const target = asked.next && byName.get(asked.next);
-      const go = await endBanner([
-        h("p", "The conversation ended."),
-        asked.miniGame ? h("p.dim", `It starts the mini game ${asked.miniGame.id}.`) : null,
-        target ? h("button.btn.primary", { type: "button", "data-v": "next" }, `Continue: ${asked.next}`) : null,
-        asked.next && !target ? h("p.bad", `No conversation ${asked.next}`) : null,
-        h("button.btn", { type: "button", "data-v": "again" }, "Play again")], run);
-      if (go === "next") { conv = target; title.textContent = `▶ ${conv.data.name}`; continue; }
-      return restart();
+      const from = asked.nextScene && !topdown ? world.scene ?? sceneOf(conv) : null;
+      const sceneId = target ? null : asked.goScene ?? (from ? sceneAfter(p, from)?.id : null);
+      const scene = sceneId ? p.storyScenes.find((s) => s.id === sceneId) : null;
+      if (onBlack && before === fadeNumber && !scene) fadeIn(3, 3);     // the game does it when nothing else has
+      onBlack = false;
+      if (linked && target) {
+        await later(Math.max(0, asked.nextAt - performance.now()));
+        alive(run);
+      } else if (!linked || !scene) {
+        await faded(run);     // the screen as the conversation leaves it
+        log("— end —", ".head");
+        const opening = scene && byName.get(scene.opening);
+        const go = await endBanner([
+          h("p", "The conversation ended."),
+          asked.miniGame ? h("p.dim", `It starts the mini game ${asked.miniGame.id}.`) : null,
+          target ? h("button.btn.primary", { type: "button", "data-v": "next" }, `Continue: ${asked.next}`) : null,
+          scene ? h("button.btn.primary", { type: "button", "data-v": "next" }, `Continue: story scene ${scene.id}${opening ? ` (${scene.opening})` : ""}`) : null,
+          asked.next && !target ? h("p.bad", `No conversation ${asked.next}`) : null,
+          asked.goScene && !scene ? h("p.bad", `No story scene ${asked.goScene}`) : null,
+          asked.nextScene && !scene && !target ? h("p.dim", from ? `No story scene comes after ${from}.` : "It goes to the next story scene, but nothing says which one this conversation plays in.") : null,
+          h("button.btn", { type: "button", "data-v": "again" }, "Play again")], run, target || scene ? "next" : null);
+        if (go !== "next") return restart();
+      }
+      if (target) conv = target;
+      else {
+        await coverForScene(run);
+        onBlack = await enterScene(scene, run);
+        conv = byName.get(scene.opening);
+        if (!conv) {
+          await endBanner([h("p", `${scene.id} has no opening conversation, so it goes on in its room.`),
+            h("p.dim", "▶ Play the story plays rooms too."), h("button.btn", { type: "button", "data-v": "again" }, "Play again")], run);
+          return restart();
+        }
+      }
+      title.textContent = `▶ ${conv.data.name}`;
     }
   }
 
-  // Shows the banner and resolves with the data-v of the button pressed.
-  function endBanner(children, run) {
+  // Shows the banner and resolves with the data-v of the button pressed (goOn: the one Link sections presses when it is
+  // turned on meanwhile).
+  let goOnNow = null;
+  function endBanner(children, run, goOn = null) {
     banner.hidden = false;
     banner.replaceChildren(...children.filter(Boolean));
     return new Promise((ok) => {
-      banner.onclick = (e) => { const v = e.target.closest("[data-v]")?.dataset.v; if (v) { banner.hidden = true; banner.onclick = null; ok(v); } };
+      const done = (v) => { banner.hidden = true; banner.onclick = goOnNow = null; ok(v); };
+      banner.onclick = (e) => { const v = e.target.closest("[data-v]")?.dataset.v; if (v) done(v); };
+      goOnNow = goOn ? () => done(goOn) : null;
     }).then((v) => { alive(run); return v; });
   }
 
@@ -1022,10 +1066,13 @@ function openPlayer(ctx, opts) {
   async function leaveFor(id, run) {
     idle = false;
     banner.hidden = true;
+    await coverForScene(run);
+    return startScene(id, true);
+  }
+  async function coverForScene(run) {
     setFade(over, { opacity: 1, color: "#000" }, 1, IN_SINE);
     await later(1400);
     alive(run);
-    return startScene(id, true);
   }
 
   // A story scene as LevelManager starts it: Temp_ flags cleared, the first room (under black with
@@ -1038,31 +1085,14 @@ function openPlayer(ctx, opts) {
       setCover(false);
       setFade(over, { opacity: 0 });
       setFade(over, { opacity: 1, color: "#000" });
-    } else {
-      full.replaceChildren();   // a new story scene clears the picture the last one left up
     }
     const s = p.storyScenes.find((x) => x.id === id);
     if (!s) return;
     idle = false;
     banner.hidden = true;
-    clearPortraits();
-    for (const f of [...world.flags]) if (f.startsWith("Temp_")) world.flags.delete(f);
-    world.scene = s.id;
-    world.freeMove = false;
-    if (sceneSel) sceneSel.value = s.id;
     title.textContent = `▶ ${keyText(s.nameKey) || s.id}`;
-    log(`══ ${keyText(s.nameKey) || s.id} ══`, ".head");
-    renderState();
     try {
-      world.location = s.firstLocation ?? world.location;
-      const onBlack = !!s.startOnBlack && !!byName.get(s.opening);
-      await showRoom();
-      alive(run);
-      if (onBlack) { setCover(true); setFade(over, { opacity: 0 }); }
-      else { setFade(over, { opacity: 0 }, 1, OUT_SINE); await later(1000); }
-      alive(run);
-      const opening = keyText(s.openingTextKey);
-      if (opening) await showFullText(opening, run);
+      const onBlack = await enterScene(s, run);
       if (s.opening && byName.get(s.opening)) {
         const conv = byName.get(s.opening);
         if (s.openingMiniGame) {
@@ -1082,6 +1112,28 @@ function openPlayer(ctx, opts) {
     } catch (e) {
       if (e !== "stop") fail(e);
     }
+  }
+
+  // The first room of a story scene, from under the black over everything, and its opening text. Returns whether it starts on black.
+  async function enterScene(s, run) {
+    clearPortraits();
+    full.replaceChildren();   // a new story scene clears the picture the last one left up
+    for (const f of [...world.flags]) if (f.startsWith("Temp_")) world.flags.delete(f);
+    world.scene = s.id;
+    world.freeMove = false;
+    if (sceneSel) sceneSel.value = s.id;
+    log(`══ ${keyText(s.nameKey) || s.id} ══`, ".head");
+    renderState();
+    world.location = s.firstLocation ?? world.location;
+    const onBlack = !!s.startOnBlack && !!byName.get(s.opening);
+    await showRoom();
+    alive(run);
+    if (onBlack) { setCover(true); setFade(over, { opacity: 0 }); }
+    else { setFade(over, { opacity: 0 }, 1, OUT_SINE); await later(1000); }
+    alive(run);
+    const opening = keyText(s.openingTextKey);
+    if (opening) await showFullText(opening, run);
+    return onBlack;
   }
 
   // ---- Restart ----
@@ -1106,6 +1158,10 @@ function openPlayer(ctx, opts) {
       }
       startScene(sceneSel?.value || p.storyScenes[0]?.id);
       return;
+    }
+    if (startAt?.loc && world.location !== startAt.loc) {     // it may have gone on far from here
+      world.location = startAt.loc;
+      showRoom().catch(() => {});
     }
     renderState();
     if (startAt?.black) setCover(true, !!startAt.white);     // already on screen when it starts here
