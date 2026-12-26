@@ -89,7 +89,7 @@ directions; areas trigger when clicked, not when walked through. Story map for s
 7. Preview player, then a playable story in the browser.
    Part 1 done (views/player.js): ▶ Play on a conversation and "Play from here" on a line. Its fades copy the game's ScreenFader
    (they run beside the text, a new one stops the last, only Wait_ holds the text); it starts covered where the story is (places.js `black` / `white`). Typewriter with markup,
-   portraits (blink/talk), choices, conditions, branchOn, flags/states, Sfx, Go_/GoBlack_/BlackOut_/BlackIn_/Next_ signals, cut-ins and fullscreen pictures
+   portraits (blink/talk), choices, conditions, branchOn, flags/states, Sfx, Go_/GoBlack_/BlackOut_/BlackIn_/Next_ signals, cut-ins and fullscreen pictures, phone chats in a phone (GP's PhoneChatPanel: others type, the player's messages wait for a press, HidePhoneChat puts it away)
    (goes on by itself to the Next_ conversation or the next story scene's opening while Link sections is on, else offers to), pretend state panel (kept while the page is open), language and room pickers.
    Part 2 done (same file, playStory): "▶ Play the story" on Story scenes (or a scene's ⋯ menu). Scene start as
    LevelManager (Temp_ flags cleared, first room (under black with startOnBlack), opening text, opening, opening mini game, free move),

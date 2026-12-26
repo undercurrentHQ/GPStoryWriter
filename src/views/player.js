@@ -139,6 +139,10 @@ function openPlayer(ctx, opts) {
   const full = h("div.pl-full");       // fullscreen pictures (ShowF_, [$showf]): over the room, under the fades
   const cut = h("div.pl-cut");         // the cut-in ([$show]), in front of the text box
   const icon = h("div.pl-cut-icon");   // the small icon at the right ([$showi])
+  const phoneHead = h("div.pl-phone-head");
+  const phoneLog = h("div.pl-phone-log");
+  const phoneNext = h("span.pl-next", { hidden: true }, "▼");
+  const phone = h("div.pl-phone", { hidden: true }, phoneHead, phoneLog, phoneNext);   // phone conversations; it stays up until HidePhoneChat
   const speaker = h("div.pl-speaker");
   const line = h("div.pl-text");
   const next = h("span.pl-next", "▼");
@@ -149,7 +153,7 @@ function openPlayer(ctx, opts) {
   const over = h("div.pl-fade.pl-over");     // the one over everything, between story scenes
   const flash = h("div.pl-fade.pl-over");
   const banner = h("div.pl-banner");
-  const stage = h("div.pl-stage", bg, map?.el ?? null, room, arrows, full, fade, portraits, box, cut, icon, choices, fullText, over, flash, banner);
+  const stage = h("div.pl-stage", bg, map?.el ?? null, room, arrows, full, fade, portraits, phone, box, cut, icon, choices, fullText, over, flash, banner);
 
   const logEl = h("ol.pl-log");
   const statePanel = h("div.pl-state");
@@ -348,6 +352,7 @@ function openPlayer(ctx, opts) {
   }
   function clearPictures() {
     for (const holder of [full, cut, icon]) holder.replaceChildren();
+    clearPhone();
   }
   // [$show:…], [$showf:…], [$showi:…]
   function pictureCommand(cmd, arg) {
@@ -357,6 +362,98 @@ function openPlayer(ctx, opts) {
     if (cmd === "showf") showPicture(full, pic.name, pic.fade ?? PICTURE_FADE.showf, { shake: pic.shake });
     else if (cmd === "showi") showPicture(icon, pic.name, 0.5, { slide: true });
     else showPicture(cut, pic.name, pic.fade ?? PICTURE_FADE.show, { pop: pic.pop });
+  }
+
+  // ---- The phone ----
+
+  // As in the game (PhoneChatPanel): the others type for a while, the player's messages wait for a press, and the next
+  // one comes by itself. A press skips a wait here, which the game doesn't do.
+  let onPhone = false;     // the running conversation is a phone chat
+  let phoneMove = 0;       // the newest sliding in or out
+  const me = ["You", "Player"].find((id) => p.characters.some((c) => c.id === id)) ?? null;
+  let phoneHeader = null;
+  const isMine = (who) => !!who && (me ? who === me : who !== phoneHeader);
+  function clearPhone() {
+    phoneMove++;
+    phone.getAnimations().forEach((a) => a.cancel());
+    phone.hidden = phoneNext.hidden = true;
+    phoneLog.replaceChildren();
+  }
+  const slide = (from, to, ms) => phone.animate([{ transform: `translateY(${from})` }, { transform: `translateY(${to})` }], { duration: ms, easing: "cubic-bezier(0.16, 1, 0.3, 1)", fill: "forwards" });
+  async function openPhone(chat, run) {
+    phoneMove++;
+    phoneHeader = chat.chatHeaderKey?.key ?? null;
+    phoneHead.textContent = keyText(chat.chatHeaderKey) || phoneHeader || "";
+    phone.dataset.place = chat.position ?? "Left";
+    const wasOpen = !phone.hidden;
+    phone.hidden = false;
+    slide(wasOpen ? "0" : "105%", "0", 1000);
+    await later(1000);
+    alive(run);
+  }
+  async function hidePhone() {
+    const mine = ++phoneMove;
+    await later(1000);
+    if (mine !== phoneMove || phone.hidden) return;
+    slide("0", "105%", 500);
+    await later(500);
+    if (mine === phoneMove) clearPhone();
+  }
+  // A bubble for a message, and what puts text in it.
+  function bubble(who) {
+    const c = p.characters.find((x) => x.id === who);
+    const icon = h("span.pl-chat-icon", c ? (nameOf(who) || who).slice(0, 1) : "");
+    if (c?.hasChatIcon && c.chatIcon) mediaUrl(data, c.chatIcon).then((u) => { if (u) icon.replaceChildren(h("img", { src: u, alt: "" })); }).catch(() => {});
+    const words = h("div.pl-msg-text");
+    phoneLog.append(h(`div.pl-msg${isMine(who) ? ".mine" : ""}`, { title: who ? nameOf(who) : "" }, icon, words));
+    return (parts, cls = "") => {
+      words.className = `pl-msg-text${cls}`;
+      words.replaceChildren(...parts);
+      phoneLog.scrollTop = phoneLog.scrollHeight;
+    };
+  }
+  const messageOf = (holder) => (holder.variable != null ? { text: `⟨${holder.variable}⟩` } : textOf(holder.text));
+  const inked = (list) => list.filter((s) => !s.cmd).map((s) => (s.color ? h(`span.color.${s.color}`, s.ch) : s.ch));
+  const dots = () => [h("span.pl-typing", h("i"), h("i"), h("i"))];
+  async function hold(ms, run) {
+    await Promise.race([later(ms), waitPress()]);
+    advance = null;
+    alive(run);
+  }
+  async function message(holder, run) {
+    if (holder.sfx) play(holder.sfx);
+    applyFlag(holder.flag);
+    const { text, untranslated } = messageOf(holder);
+    const parts = steps(text);
+    let wait = 0;
+    for (const s of parts) {
+      if (s.cmd === "wait") wait += Number(s.arg) || 0;
+      else if (s.cmd === "play") play(s.arg);
+      else if (s.cmd?.startsWith("show")) pictureCommand(s.cmd, s.arg);
+    }
+    if (wait) await hold(wait * 1000, run);
+    const letters = parts.filter((s) => s.ch?.trim()).length;
+    if (!parts.some((s) => s.ch)) return;
+    const who = holder.speaker || "";
+    const write = bubble(who);
+    write(dots());
+    if (isMine(who)) {
+      phoneNext.hidden = false;
+      await waitPress();
+      phoneNext.hidden = true;
+      alive(run);
+    } else {
+      const seconds = (0.3 + letters * (/[a-zA-Z]/.test(text) ? 0.04 : 0.12)) * (0.7 + Math.random() * 0.6);
+      await hold(Math.min(3, Math.max(0.3, seconds)) * 1000, run);
+    }
+    write(inked(parts), untranslated ? " untranslated" : "");
+    if (untranslated) untranslatedCount++;
+    await hold(2000 + Math.random() * 1000, run);
+  }
+  // Played from a line in the middle: the messages before it are already there.
+  function fillPhone(chain) {
+    const add = (nodes) => { for (const n of nodes) if (n.kind === "line") { const parts = inked(steps(messageOf(n).text)); if (parts.length) bubble(n.speaker || "")(parts); } };
+    for (const { list, i } of chain) add(list.slice(0, i));
   }
 
   async function soundUrl(name) {
@@ -584,6 +681,9 @@ function openPlayer(ctx, opts) {
         hidePicture(full, number(0, 1), number(1, 0));
       } else if (name === "HideImage") {
         hidePicture(cut);
+      } else if (name === "HidePhoneChat") {
+        if (!phone.hidden) log("Puts the phone away", ".dim");
+        hidePhone();
       } else if (name === "HideIcon") {
         hidePicture(icon);
       } else if (name === "ClearPortraits") {
@@ -642,6 +742,7 @@ function openPlayer(ctx, opts) {
   let untranslatedCount = 0;
   let branch = "";   // the running conversation's branch path
   async function say(holder, run) {
+    if (onPhone) return message(holder, run);
     const who = holder.speaker || "";
     showPortrait(holder.portrait, who, who);
     if (holder.sfx) play(holder.sfx);
@@ -709,7 +810,7 @@ function openPlayer(ctx, opts) {
       await say(n, run);
     } else if (n.kind === "action") {
       box.hidden = true;     // no text: the story goes on without the box until the next line
-      showPortrait(n.portrait, "", null);
+      if (!onPhone) showPortrait(n.portrait, "", null);
       applyFlag(n.flag);
       if (n.sfx) play(n.sfx);
       if (n.signal) await signal(n.signal, run);
@@ -718,7 +819,7 @@ function openPlayer(ctx, opts) {
       if (head.signal) await signal(head.signal, run);
       if (head.text) await say(head, run);
       else {
-        showPortrait(head.portrait, head.speaker || "", null);
+        if (!onPhone) showPortrait(head.portrait, head.speaker || "", null);
         if (head.sfx) play(head.sfx);
       }
       let option;
@@ -773,6 +874,12 @@ function openPlayer(ctx, opts) {
     box.hidden = true;
     log(`— ${conv.data.name}${fromNode ? " (from a line)" : ""}${why ? ` · ${why}` : ""} —`, ".head");
     const chain = fromNode ? locate(conv.data.body, fromNode) : null;
+    onPhone = !!conv.data.phone;
+    if (onPhone) {
+      phoneHeader = conv.data.phone.chatHeaderKey?.key ?? null;
+      if (chain) { phoneLog.replaceChildren(); fillPhone(chain); }
+      await openPhone(conv.data.phone, run);
+    }
     if (chain) await runFrom(chain, run);
     else await runList(conv.data.body, [], run);
     alive(run);
@@ -781,8 +888,8 @@ function openPlayer(ctx, opts) {
     box.hidden = true;
     for (const id of onStage.keys()) setTalking(id, false);
     clearPortraits();
-    hidePicture(cut);      // a fullscreen picture stays, for the next conversation too
-    hidePicture(icon);
+    // a fullscreen picture stays, for the next conversation too, and after a phone chat all of them do
+    if (!onPhone) { hidePicture(cut); hidePicture(icon); }
     renderState();
     return pending;
   }
