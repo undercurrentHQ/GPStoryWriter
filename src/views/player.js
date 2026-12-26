@@ -597,13 +597,29 @@ function openPlayer(ctx, opts) {
     setFade(flash, { opacity: 0 }, 0.05, IN_SINE);
   }
 
-  // A story scene's opening text, on a strip across the middle, until the player clicks.
+  // A story scene's opening text, as the game's UI_CenterTypewriterText shows it: a strip across the middle opens, the text
+  // types out, stays and fades, and the story goes on by itself. A press goes on at once, which the game doesn't do.
   async function showFullText(text, run) {
-    fullText.replaceChildren(h("span", text));
+    const letters = [...text].map((ch) => h("span", { style: "visibility: hidden" }, ch));   // laid out in full, as in the game
+    fullText.getAnimations().forEach((a) => a.cancel());   // the last one's fade
+    fullText.replaceChildren(h("div", ...letters));
     fullText.hidden = false;
-    await waitPress();
+    let pressed = false;
+    const skip = waitPress().then(() => { pressed = true; });
+    const wait = async (ms) => { if (!pressed) await Promise.race([later(ms), skip]); alive(run); };
+    await wait(1000);
+    for (let i = 0; i < letters.length && !pressed; i++) {
+      letters[i].style.visibility = "";
+      const ch = letters[i].textContent;
+      const another = /\p{P}/u.test(ch) && /\p{P}/u.test(letters[i + 1]?.textContent ?? "");   // only the last of several waits long
+      await wait(!another && ";:)-，、,!?.。".includes(ch) ? 1000 : 125);
+    }
+    await wait(2000);
+    if (!pressed) fullText.animate({ opacity: [1, 0] }, { duration: 500, easing: "cubic-bezier(0, 0.55, 0.45, 1)", fill: "forwards" });
+    await wait(500);
     fullText.hidden = true;
-    alive(run);
+    await wait(1000);
+    advance = null;
   }
 
   // ---- Signals ----
