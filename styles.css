@@ -847,7 +847,11 @@ dialog.player::backdrop { background: rgb(0 0 0 / 0.75); }
 .pl-arrow:hover { border-color: var(--accent); }
 .pl-arrow.left { left: 1cqw; top: 45%; } .pl-arrow.right { right: 1cqw; top: 45%; }
 .pl-arrow.up { top: 1cqw; left: 48%; } .pl-arrow.down { bottom: 1cqw; left: 48%; }
-.pl-fulltext { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 8%; background: #000; color: #eee; font-size: 2.4cqw; text-align: center; white-space: pre-wrap; }
+/* the game's UI_CenterTypewriterText on its 512×288 canvas: a black strip 64 high opens in the middle in 1 s, then the text (16) */
+.pl-fulltext { position: absolute; left: 0; right: 0; top: 38.9%; height: 22.2%; display: flex; align-items: center; justify-content: center; background: #000; color: #fff; font-size: max(12px, 3.125cqw); text-align: center; white-space: pre-wrap; animation: pl-strip 1s cubic-bezier(0, 0.55, 0.45, 1); }
+.pl-fulltext span { animation: pl-strip-text 0.3s 1s backwards; }
+@keyframes pl-strip { from { clip-path: inset(50% 0); } to { clip-path: inset(0); } }
+@keyframes pl-strip-text { from { opacity: 0; } }
 .pl-fulltext[hidden] { display: none; }
 .row-actions { display: flex; align-items: center; gap: 12px; justify-content: space-between; margin-bottom: 14px; }
 .main > .btn { margin-top: 14px; }

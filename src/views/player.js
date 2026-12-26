@@ -597,9 +597,9 @@ function openPlayer(ctx, opts) {
     setFade(flash, { opacity: 0 }, 0.05, IN_SINE);
   }
 
-  // A full-screen text (a story scene's opening text) until the player clicks.
+  // A story scene's opening text, on a strip across the middle, until the player clicks.
   async function showFullText(text, run) {
-    fullText.textContent = text;
+    fullText.replaceChildren(h("span", text));
     fullText.hidden = false;
     await waitPress();
     fullText.hidden = true;
@@ -1224,6 +1224,8 @@ function openPlayer(ctx, opts) {
   // The first room of a story scene, from under the black over everything, and its opening text. Returns whether it starts on black.
   async function enterScene(s, run) {
     clearPortraits();
+    box.hidden = true;        // left in the middle of a line
+    choices.replaceChildren();
     full.replaceChildren();   // a new story scene clears the picture the last one left up
     for (const f of [...world.flags]) if (f.startsWith("Temp_")) world.flags.delete(f);
     world.scene = s.id;
