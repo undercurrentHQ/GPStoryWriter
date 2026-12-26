@@ -357,15 +357,23 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
     return placeUrls.get(key);
   }
 
+  // The other pictures it may be, when it depends on the branch: " or X", " or none".
+  const orOther = (place, kind) => {
+    const others = [...new Set(Object.values(place.either?.[kind] ?? {}))].filter((x) => x !== place[kind]);
+    return others.map((x) => ` or ${x ?? "none"}`).join("");
+  };
+  const byBranch = (other) => (other ? `, depending on the branch before` : "");
+
   function placeChip(place) {
     if (place.black) return h("span.place-chip.dim", { title: "A full-screen fade covers the room here" }, place.white ? "⬜ on white" : "⬛ on black");
-    if (place.pic) return h("button.place-chip", { type: "button", title: `Fullscreen picture ${place.pic} (shown until HideF_). Click to see it.`, onclick: () => showCutIn(ctx, place.pic) }, `🖼 ${place.pic}`);
+    const other = orOther(place, "pic");
+    if (place.pic) return h("button.place-chip", { type: "button", title: `Fullscreen picture ${place.pic}${other}${byBranch(other)} (shown until HideF_). Click to see it.`, onclick: () => showCutIn(ctx, place.pic) }, `🖼 ${place.pic}${other}`);
     return h("button.place-chip", { type: "button", title: `In ${place.loc}. Click to open the location.`, onclick: () => openRoom(ctx, place.loc) }, `📍 ${place.loc}`);
   }
 
   // The cut-in and the icon (kind: "cut" / "icon") on screen during a line, in small frames at the right of its card.
-  function cutInFrame(kind, name) {
-    const el = h(`button.cut-frame.${kind}`, { type: "button", title: `${kind === "icon" ? "Icon" : "Cut-in"} ${name} (shown until ${kind === "icon" ? "HideIcon" : "HideImage"} or the end of the conversation). Click to see it.`, onclick: () => showCutIn(ctx, name) },
+  function cutInFrame(kind, name, other = "") {
+    const el = h(`button.cut-frame.${kind}`, { type: "button", title: `${kind === "icon" ? "Icon" : "Cut-in"} ${name}${other}${byBranch(other)} (shown until ${kind === "icon" ? "HideIcon" : "HideImage"} or the end of the conversation). Click to see it.`, onclick: () => showCutIn(ctx, name) },
       h("span.dim", `🖼 ${name}`));
     placeUrl({ pic: name }).then((url) => { if (url) el.replaceChildren(h("img", { src: url, alt: name })); });
     return el;
@@ -382,11 +390,12 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
       for (const kind of ["cut", "icon"]) {
         const frame = card.querySelector(`.cut-frame.${kind}`);
         const name = found?.place[kind] ?? "";
-        if ((frame?.dataset.name ?? "") === name) continue;
+        const other = found ? orOther(found.place, kind) : "";
+        if ((frame?.dataset.name ?? "") === name + other) continue;
         frame?.remove();
         if (!name) continue;
-        const el = cutInFrame(kind, name);
-        el.dataset.name = name;
+        const el = cutInFrame(kind, name, other);
+        el.dataset.name = name + other;
         ((kind === "icon" && card.querySelector(".cut-frame.cut")) || card.querySelector(".line-body")).after(el);
       }
       const { place, fresh } = found ?? { place: noPlace };

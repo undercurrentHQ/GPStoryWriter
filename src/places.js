@@ -20,9 +20,12 @@ const UNCOVER = new Set(["BlackIn", "WhiteIn", "BlackOut", "WhiteOut"]);     // 
 // A place: { loc, pic, black, white, cut, icon } (pic: the fullscreen picture's name; black: a full-screen fade covers the
 // room, white: that fade is white;
 // cut, icon: the cut-in and icon in front, null for none). These two aren't part of where the line is, so they never
-// make a place fresh.
+// make a place fresh. either: { pic / cut / icon: { branch value: name or null } }, for a picture that depends on the
+// branch taken in the choice or condition before; the place itself then has the first one a branch shows.
+const PICTURES = ["pic", "cut", "icon"];
 const same = (a, b) => a.loc === b.loc && a.pic === b.pic && a.black === b.black && !a.white === !b.white;
-const copy = (s) => ({ loc: s.loc, pic: s.pic, black: s.black, white: !!(s.black && s.white), cut: s.cut ?? null, icon: s.icon ?? null });
+const copy = (s) => ({ loc: s.loc, pic: s.pic, black: s.black, white: !!(s.black && s.white), cut: s.cut ?? null, icon: s.icon ?? null, either: { ...s.either } });
+const put = (place, kind, name) => { place[kind] = name; if (place.either) delete place.either[kind]; };
 
 function movesTo(s) {
   if (!s.name.startsWith("Go")) return null;
@@ -32,8 +35,9 @@ function movesTo(s) {
 
 // Runs a conversation's body from `start`. onLine(key, place, fresh): each line and choice header in story
 // order (fresh: the place differs from the line before it). onStart(name, place, why): a conversation this one
-// starts. Branches go from the place before them; after them the story goes on from the place they all reach; what
-// they differ in (location, picture, fade, cut-in, icon) stays as it was before them.
+// starts. Branches go from the place before them; after them the story goes on from the place they all reach; a
+// location or fade they differ in stays as it was before them, and a picture is the first one a branch shows (see either),
+// but its own branch's again in a "depends on the branch" after them.
 // onLine(key, place, fresh, before): before is the place without the line's own signals and pictures.
 export function walkPlaces(data, body, start, onLine, onStart = () => {}) {
   const p = data.project;
@@ -42,10 +46,10 @@ export function walkPlaces(data, body, start, onLine, onStart = () => {}) {
     for (const s of parseSignals(raw, data.signals)) {
       const to = movesTo(s);
       if (to) { place.loc = to; place.black = s.name === "GoBlack"; place.white = false; }     // GoBlack_ stays black until a fade in
-      else if (s.name === "HideImage") place.cut = null;    // the cut-in only: a fullscreen picture stays until HideF_
-      else if (s.name === "HideIcon") place.icon = null;
-      else if (s.name === "HideF") place.pic = null;
-      else if (s.name === "ShowF" && s.args[0]) place.pic = s.args[0].split("&").pop() || place.pic;
+      else if (s.name === "HideImage") put(place, "cut", null);    // the cut-in only: a fullscreen picture stays until HideF_
+      else if (s.name === "HideIcon") put(place, "icon", null);
+      else if (s.name === "HideF") put(place, "pic", null);
+      else if (s.name === "ShowF" && s.args[0]) put(place, "pic", s.args[0].split("&").pop() || place.pic);
       else if (COVER.has(s.name)) { place.black = true; place.white = s.name === "WhiteOutStay"; }
       else if (UNCOVER.has(s.name)) place.black = false;
     }
@@ -54,7 +58,7 @@ export function walkPlaces(data, body, start, onLine, onStart = () => {}) {
   const starts = (raw, place) => {
     for (const s of parseSignals(raw, data.signals)) {
       for (const [i, a] of (s.spec?.args ?? []).entries()) {
-        if (a.kind === "Conversation" && s.args[i]) onStart((a.prefix ?? "") + s.args[i], { ...copy(place), cut: null, icon: null }, `chained from this conversation`);
+        if (a.kind === "Conversation" && s.args[i]) onStart((a.prefix ?? "") + s.args[i], { ...copy(place), cut: null, icon: null, either: null }, `chained from this conversation`);
       }
       const game = (p.miniGames ?? []).find((g) => g.startSignal === s.name);
       for (const f of game?.followUps ?? []) {
@@ -66,7 +70,7 @@ export function walkPlaces(data, body, start, onLine, onStart = () => {}) {
   const record = (key, holder, place, last, before) => {
     for (const [, cmd, param] of (holder.text?.[src] ?? "").matchAll(PICTURE)) {
       const name = parsePicture(param).name;
-      if (name) place[SHOWS[cmd]] = name;
+      if (name) put(place, SHOWS[cmd], name);
     }
     onLine(key, copy(place), !last.place || !same(last.place, place), before);
     last.place = copy(place);
@@ -85,25 +89,33 @@ export function walkPlaces(data, body, start, onLine, onStart = () => {}) {
         move(head.signal, place);
         if (head.text) record(`h${n.lineId}`, head, place, last, before);
         starts(head.signal, place);
-        branches((n.options ?? []).map((o) => ({ signal: o.signal, body: o.body })), place, last);
+        branches((n.options ?? []).map((o) => ({ value: o.value, signal: o.signal, body: o.body })), place, last);
       } else if (n.kind === "branchOn") {
-        branches((n.cases ?? []).map((c) => ({ body: c.body })), place, last);
+        branches((n.cases ?? []).map((c) => ({ value: c.value, body: c.body })), place, last, true);
       }
       if (n.end) return true;
     }
     return false;
   };
-  const branches = (arms, place, last) => {
+  const branches = (arms, place, last, again = false) => {
+    const was = copy(place);
     const ends = [];
     for (const arm of arms) {
       const inner = copy(place);
+      if (again) for (const k of PICTURES) if (inner.either[k] && arm.value in inner.either[k]) put(inner, k, inner.either[k][arm.value]);
       const innerLast = { place: last.place };
       move(arm.signal, inner);
       starts(arm.signal, inner);
-      if (!list(arm.body, inner, innerLast)) ends.push(inner);
+      if (!list(arm.body, inner, innerLast)) ends.push({ value: arm.value, at: inner });
     }
-    if (ends.length) for (const k of ["loc", "pic", "black", "white", "cut", "icon"]) if (ends.every((e) => e[k] === ends[0][k])) place[k] = ends[0][k];
-    last.place = copy(place);
+    if (ends.length) for (const k of ["loc", "black", "white"]) if (ends.every((e) => e.at[k] === ends[0].at[k])) place[k] = ends[0].at[k];
+    if (ends.length) for (const k of PICTURES) {
+      if (ends.every((e) => e.at[k] === ends[0].at[k])) { if (ends[0].at[k] !== was[k]) put(place, k, ends[0].at[k]); continue; }
+      const shown = ends.find((e) => e.at[k] && e.at[k] !== was[k]) ?? ends.find((e) => e.at[k]);
+      put(place, k, shown.at[k]);
+      (place.either ??= {})[k] = Object.fromEntries(ends.map((e) => [e.value, e.at[k]]));
+    }
+    last.place = place.either?.pic ? null : copy(place);     // said again on the next line
   };
   list(body, copy(start), { place: null });
 }
