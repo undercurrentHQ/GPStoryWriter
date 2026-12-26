@@ -1124,10 +1124,10 @@ function uiText(root, ctx) {
   search.value = textQuery;
   const body = h("tbody");
   const LIMIT = 500;
-  const sort = h("select.input.text-sort", { title: "My order: drag ⠿ to change it. By name: A to Z; your own order is kept.", "aria-label": "Order of the texts", onchange: () => { localStorage.setItem(TEXT_SORT, sort.value); draw(); } },
+  const sort = h("select.input.text-sort", { title: "By name: A to Z. Your own order is kept, and moving a text goes back to it.", "aria-label": "Order of the texts", onchange: () => { localStorage.setItem(TEXT_SORT, sort.value); draw(); } },
     h("option", { value: "own" }, "My order"), h("option", { value: "name" }, "By name (A–Z)"));
   sort.value = localStorage.getItem(TEXT_SORT) === "name" ? "name" : "own";
-  const adopt = h("button.btn.small-btn", { type: "button", title: "Put My order in A to Z order too", onclick: async () => {
+  const adopt = h("button.btn.small-btn", { type: "button", title: "Put My order in A to Z order too (off when it already is)", onclick: async () => {
     if (!(await confirm("Sort my order", "Put your own order in A to Z order too? The order you made by hand is lost.", "Sort"))) return;
     delete ctx.data.uiText.order;     // no order made: by name
     ctx.session.uiTextOrderChanged();
@@ -1137,6 +1137,14 @@ function uiText(root, ctx) {
     toast("My order is now A to Z");
   } }, "Use as my order");
   let shown = [];
+
+  // Moving a text or adding one below another is about the writer's own order: shows it.
+  const showOwn = () => {
+    if (sort.value === "own") return;
+    sort.value = "own";
+    localStorage.setItem(TEXT_SORT, "own");
+    if (!adopt.disabled) toast("Back in My order, which isn't A to Z");
+  };
 
   const rowOf = (key) => [...body.children].find((tr) => tr.dataset.key === key);
 
@@ -1152,6 +1160,7 @@ function uiText(root, ctx) {
     if (below) {
       placeUiText(ctx.data.uiText, key, below);
       ctx.session.uiTextOrderChanged();
+      showOwn();
       if (!key.toLowerCase().includes(search.value.trim().toLowerCase())) search.value = "";
     } else search.value = key;
     draw();
@@ -1163,6 +1172,7 @@ function uiText(root, ctx) {
   const move = (key, other, below) => {
     placeUiText(ctx.data.uiText, key, other, below);
     ctx.session.uiTextOrderChanged();
+    showOwn();
     draw();
     const row = rowOf(key);
     row?.scrollIntoView({ block: "nearest" });
@@ -1185,7 +1195,8 @@ function uiText(root, ctx) {
   const draw = () => {
     const strings = all();
     const own = sort.value === "own";
-    adopt.hidden = own || uiTextOrder(ctx.data.uiText).join() === uiTextByName(ctx.data.uiText).join();
+    adopt.hidden = own;
+    adopt.disabled = uiTextOrder(ctx.data.uiText).join() === uiTextByName(ctx.data.uiText).join();
     const q = (textQuery = search.value.trim()).toLowerCase();
     search.placeholder = `Search ${Object.keys(strings).length} texts…`;
     const keys = (own ? uiTextOrder : uiTextByName)(ctx.data.uiText)
@@ -1193,9 +1204,9 @@ function uiText(root, ctx) {
     shown = keys.slice(0, LIMIT);
     body.replaceChildren(...shown.map((key) => h("tr", { dataset: { key } },
       h("td.key",
-        own ? h("button.mini.text-grip", { type: "button", draggable: "true", title: "Drag to move it, click for more", "aria-label": `Move ${key}`, onclick: (e) => gripMenu(e.currentTarget, key) }, "⠿") : null,
+        h("button.mini.text-grip", { type: "button", draggable: "true", title: "Drag to move it, click for more", "aria-label": `Move ${key}`, onclick: (e) => gripMenu(e.currentTarget, key) }, "⠿"),
         h("code", key),
-        own ? h("button.mini.row-del", { type: "button", title: "New text below this one", onclick: () => newText(key) }, "＋") : null,
+        h("button.mini.row-del", { type: "button", title: "New text below this one", onclick: () => newText(key) }, "＋"),
         h("button.mini.row-del", { type: "button", title: "Delete this text", onclick: async () => {
           if (!(await confirm("Delete UI text", `Delete ${key} in every language? Anything in Unity that shows it will show nothing.`, "Delete", true))) return;
           delete all()[key];
