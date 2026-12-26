@@ -31,6 +31,7 @@ export function lintIndex(data) {
     sprites: new Set(p.sprites ?? []),
     locations: new Set((p.locations ?? []).map((l) => l.id)),
     storyScenes: new Set((p.storyScenes ?? []).map((s) => s.id)),
+    endings: new Set((p.storyScenes ?? []).flatMap((s) => (s.endings ?? []).map((e) => e.id))),
     stages: new Set((p.stages ?? []).map((s) => s.id)),
     markers: markersOf(data),
     emotes: new Set(emotesOf(data)),
@@ -289,7 +290,8 @@ export function lintConversation(conv, ix) {
 }
 
 // Pictures nothing hides, on any way through the conversation. A fullscreen picture stays until HideF_ or the next story
-// scene, also in the conversations this one goes on to (Next_), so those are followed. A cut-in or icon is
+// scene, also in the conversations this one goes on to (Next_), so those are followed. An ending signal leaves the
+// game scene, with every picture. A cut-in or icon is
 // hidden by the end itself, but not by Cancel or by the end of a phone conversation. GP's CoreContentCheck has the same check.
 const PICTURES = /\[\$(show[fi]?):([^\]]*)\]/g;
 const SLOTS = {
@@ -303,13 +305,14 @@ function leftShowing(conv, ix) {
   const seen = new Set();
   const next = [];   // [conversation name, the fullscreen picture it starts with]
   const go = (way, c) => {
-    if (!way.showf || way.next === null) return;     // hidden, or the next story scene clears it
+    if (!way.showf || typeof way.next !== "string") return;     // hidden, or the next story scene or an ending clears it
     if (way.next) return void next.push([way.next, way.showf]);
     const { name } = way.showf;
     report("showf", way.showf, c === conv ? `The fullscreen picture ${name} stays on screen: it is still showing when this conversation ends. Hide it with HideF_ if it shouldn't.`
       : `The fullscreen picture ${name} stays on screen: nothing hides it up to the end of ${c.name}, where this leads. Hide it with HideF_ if it shouldn't.`);
   };
   picturesAtEnd(conv, ix, null, (way, cancelled) => {
+    if (way.next === false) return;     // an ending
     go(way, conv);
     if (!cancelled && !conv.phone) return;
     const why = cancelled ? " (Cancel doesn't hide it)" : " (a phone conversation doesn't hide it)";
@@ -330,7 +333,7 @@ function leftShowing(conv, ix) {
 }
 
 // Runs onEnd(way, cancelled) for every way through a conversation that starts with the fullscreen picture `showf` (or null).
-// way.next: the conversation it goes on to ("" none, null: it leaves the story scene).
+// way.next: the conversation it goes on to ("" none, null: it leaves the story scene, false: an ending).
 function picturesAtEnd(conv, ix, showf, onEnd) {
   const src = ix.p.sourceLocale;
   // the ways through, each { path, showf, show, showi, next }: the branch picked so far, and per slot { name, lineId } showing
@@ -346,9 +349,10 @@ function picturesAtEnd(conv, ix, showf, onEnd) {
         for (const w of ways) onEnd(w, true);
         return [];
       } else if (s.name === "NextStoryScene" || s.name === "GoStoryScene") ways = ways.map((w) => ({ ...w, next: null }));
+      else if (ix.endings.has(s.name) || /^Ending\d+$/.test(s.name)) ways = ways.map((w) => ({ ...w, next: false }));
       else {
         const to = ix.leadsTo(s);
-        if (to) ways = ways.map((w) => (w.next === null ? w : { ...w, next: to }));
+        if (to) ways = ways.map((w) => (typeof w.next !== "string" ? w : { ...w, next: to }));
       }
     }
     return ways;
