@@ -13,7 +13,7 @@ import { importMedia, uploadMedia, adoptCutIns, cutInPath, mediaUrl } from "../m
 import * as drive from "../drive.js";
 import { locations, miniGames } from "./world.js";
 import { stages } from "./stages.js";
-import { translateView, addLanguage, moveLanguage, removeLanguage, draftUiTexts, isDraft } from "./translate.js";
+import { translateView, addLanguage, moveLanguage, removeLanguage, draftUiTexts, isDraft, sourceArrived } from "./translate.js";
 import { searchView } from "./search.js";
 import { storyScenesOf, stageConditions, bringsLight } from "../storyflow.js";
 import { storyOutline, sceneHref } from "../outline.js";
@@ -68,12 +68,14 @@ const projectChanged = (ctx) => ctx.session.projectChanged();
 export function setText(ctx, key, locale, value) {
   const strings = ctx.data.uiText.strings;
   const t = (strings[key] ??= {});
+  const src = ctx.data.project.sourceLocale;
+  const from = ctx.data.uiText.translatedFrom?.[key];
+  if (locale === src && value && !t[src]) sourceArrived(from, value);
   if (value) t[locale] = value;
   else delete t[locale];
   // Claude's draft, now edited by hand: checked
-  const from = ctx.data.uiText.translatedFrom?.[key];
   if (from?.[locale]?.startsWith("draft:")) {
-    if (value) from[locale] = sourceHash(t[ctx.data.project.sourceLocale] ?? "");
+    if (value && locale !== src) from[locale] = sourceHash(t[src] ?? "");
     else delete from[locale];
   }
   ctx.session.uiTextChanged(key);
@@ -1231,12 +1233,14 @@ function uiText(root, ctx) {
         const markDraft = () => {
           const draft = isDraft(ctx, key, l.code);
           el.classList.toggle("draft", draft);
-          el.title = draft ? "Claude's draft, not checked yet: edit it here, or go through the drafts on the Translation page" : "";
+          el.title = draft ? "Claude's draft, not checked yet" : "";
+          right.hidden = !draft;
         };
+        const right = h("button.link-btn.small.draft-right", { type: "button", "aria-label": `${key}, ${l.name}: looks right`, onclick: () => { setText(ctx, key, l.code, el.value.trim()); markDraft(); el.focus(); } }, "✓ Looks right");
         markDraft();
         el.value = strings[key][l.code] ?? "";
         if (!el.value) el.classList.add("missing");
-        return h("td", el);
+        return h("td", el, right);
       }))),
     ...(keys.length > LIMIT ? [h("tr", h("td.dim", { colSpan: p.locales.length + 1 }, `${keys.length - LIMIT} more: search to find them.`))] : []));
   };

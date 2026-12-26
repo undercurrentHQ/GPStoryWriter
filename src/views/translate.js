@@ -15,7 +15,8 @@ const state = { locale: null, filter: "todo", scope: "all", query: "", limit: PA
 // ---- Rows -------------------------------------------------------------------------------------------
 
 // Every text holder: lines and choice options of each conversation, then UI texts. Each row knows how to save itself.
-function collect(ctx) {
+// sourceless: also the UI texts that have no source text yet, only one in another language.
+function collect(ctx, sourceless = false) {
   const { data, session } = ctx;
   const src = data.project.sourceLocale;
   const rows = [];
@@ -42,7 +43,8 @@ function collect(ctx) {
 
   // read each time: a save that merges another device's copy replaces them
   for (const key of Object.keys(data.uiText.strings).sort()) {
-    if (!data.uiText.strings[key]?.[src]) continue;
+    const t = data.uiText.strings[key];
+    if (!t?.[src] && !(sourceless && Object.values(t ?? {}).some(Boolean))) continue;
     rows.push({ kind: "ui", key, holder: { get text() { return data.uiText.strings[key]; }, get translatedFrom() { return data.uiText.translatedFrom?.[key]; } } });
   }
 
@@ -63,9 +65,10 @@ function collect(ctx) {
       } else {
         const t = (data.uiText.strings[r.key] ??= {});
         const from = (data.uiText.translatedFrom ??= {});
+        const f = (from[r.key] ??= {});
+        if (loc === src && value && !t[src]) sourceArrived(f, value);
         if (value) t[loc] = value;
         else delete t[loc];
-        const f = (from[r.key] ??= {});
         if (value) f[loc] = stamp(t[src]);
         else delete f[loc];
         if (!Object.keys(f).length) delete from[r.key];
@@ -74,6 +77,15 @@ function collect(ctx) {
     };
   }
   return rows;
+}
+
+// A text's source is written for the first time: what was translated before it (from another language) isn't outdated by it.
+export function sourceArrived(from, text) {
+  const none = sourceHash("");
+  for (const [loc, stamp] of Object.entries(from ?? {})) {
+    if (stamp === none) from[loc] = sourceHash(text);
+    else if (stamp === `draft:${none}`) from[loc] = `draft:${sourceHash(text)}`;
+  }
 }
 
 function statusOf(row, src, loc) {
@@ -443,15 +455,16 @@ const CODE_BATCH = 150;   // rows per request pasted into Claude Code
 const WITH = "gpsw.draftWith";     // "api" or "code", as chosen last time in this browser
 const draftWith = () => localStorage.getItem(WITH) || (aiKey() ? "api" : "");
 
-// "Draft with Claude" on the UI text page: the missing and changed texts among keys, in one language or all of them.
+// "Draft with Claude" on the UI text page: the missing and changed texts among keys, in one language or all of them. A text
+// with no source yet is drafted from a language it has, the source included.
 // Returns how many were saved.
 export async function draftUiTexts(ctx, anchor, keys) {
   const p = ctx.data.project;
   const src = p.sourceLocale;
   const wanted = new Set(keys);
-  const rows = collect(ctx).filter((r) => r.kind === "ui" && wanted.has(r.key));
-  const jobs = p.locales.filter((l) => l.code !== src)
-    .map((l) => ({ loc: l.code, name: l.name, rows: rows.filter((r) => ["missing", "outdated"].includes(statusOf(r, src, l.code))) }))
+  const rows = collect(ctx, true).filter((r) => r.kind === "ui" && wanted.has(r.key));
+  const jobs = [...p.locales].sort((a, b) => (b.code === src) - (a.code === src))
+    .map((l) => ({ loc: l.code, name: l.name, rows: rows.filter((r) => (l.code === src ? ["missing"] : ["missing", "outdated"]).includes(statusOf(r, src, l.code))) }))
     .filter((j) => j.rows.length);
   if (!jobs.length) { toast("Nothing missing or changed in the texts shown."); return 0; }
   if (jobs.length === 1) return draftJobs(ctx, jobs, src);
@@ -519,7 +532,15 @@ async function draftJobs(ctx, jobs, src, single = false) {
   const how = single && draftWith() ? draftWith() : await askDraft(jobs, nameOf);
   if (!how || (how === "api" && !(await needKey()))) return 0;
 
+  // What each text is translated from: its source, or a language it has (kept from before any draft is saved)
+  const origins = new Map(jobs.flatMap((j) => j.rows).map((r) => {
+    const has = [src, ...p.locales.map((l) => l.code)].filter((code) => r.holder.text?.[code]);
+    const from = r.holder.text?.[src] ? src : has.find((code) => !r.holder.translatedFrom?.[code]?.startsWith("draft:")) ?? has[0];
+    return [r, { from, text: r.holder.text[from] }];
+  }));
+
   const item = (r, id, loc) => {
+    const origin = origins.get(r);
     const speaker = (who) => {
       const t = ctx.data.uiText.strings[who];
       return who ? `${t?.[src] ?? who}${t?.[loc] ? ` (${t[loc]})` : ""}` : "";
@@ -529,7 +550,8 @@ async function draftJobs(ctx, jobs, src, single = false) {
       kind: r.kind === "ui" ? "ui" : r.choice ? "choice" : "line",
       where: r.kind === "ui" ? r.key : r.entry.data.name,
       ...(r.kind === "line" && !r.choice ? { speaker: speaker(r.speaker) } : {}),
-      source: r.holder.text[src],
+      ...(origin.from !== src ? { from: nameOf(origin.from) } : {}),
+      source: origin.text,
       ...(r.before?.length ? { before: r.before.map((b) => ({ speaker: speaker(b.speaker), source: b.holder.text?.[src] ?? "" })) } : {}),
       ...(r.holder.text?.[loc] ? { old: r.holder.text[loc] } : {}),
     };
@@ -541,7 +563,7 @@ async function draftJobs(ctx, jobs, src, single = false) {
   const base = { game: p.game ?? "the game", sourceName: nameOf(src) };
   const all = jobs.flatMap((j) => j.rows.map((r) => ({ r, loc: j.loc })));
   const saved = how === "code" ? await draftByHand(all, item, language, base) : await draftByApi(all, item, language, base, nameOf, single);
-  if (!single && (saved || how === "api")) toast(saved < all.length ? `Saved ${saved} of ${all.length} draft(s).` : `Saved ${saved} draft(s). Check them on the Translation page, under “Claude's drafts”.`, saved < all.length ? "bad" : "ok", 6000);
+  if (!single && (saved || how === "api")) toast(saved < all.length ? `Saved ${saved} of ${all.length} draft(s).` : `Saved ${saved} draft(s). ${[...origins.values()].some((o) => o.from !== src) ? "Check them on the UI text page (dashed border)." : "Check them on the Translation page, under “Claude's drafts”."}`, saved < all.length ? "bad" : "ok", 6000);
   return saved;
 }
 

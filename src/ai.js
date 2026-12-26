@@ -33,6 +33,7 @@ const rules = (game, sourceName, targetNames) => [
   "Text in square brackets is markup the game runs, like [$wait:0.5], [$showi:book] or colour tags [c1]…[c]. Keep every bracketed token exactly as written and in the same place relative to the words around it; translate only the words.",
   "Lines are spoken by the named speaker (no speaker: narration). Choice options are what the player picks. UI text is short interface text: keep it as short as the source.",
   "\"before\" holds the lines just before a line, for context only: do not translate them.",
+  "\"from\" names the language a text is written in when it isn't the one above: translate it from that one.",
   "\"old\" is an earlier translation of a source that has since changed: keep its wording where the meaning did not change.",
 ];
 const languageRules = (targetName, glossary, notes) => [
