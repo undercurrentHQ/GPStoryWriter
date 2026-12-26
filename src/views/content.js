@@ -1147,6 +1147,19 @@ function uiText(root, ctx) {
   } }, "Use as my order");
   let shown = [];
   let found = [];     // every text the search finds
+  const drafts = () => found.flatMap((key) => p.locales.filter((l) => isDraft(ctx, key, l.code)).map((l) => ({ key, loc: l.code })));
+  const allRight = h("button.btn.small-btn", { type: "button", title: "Accept every draft of Claude's in the texts shown", onclick: async () => {
+    const list = drafts();
+    if (!(await confirm("All look right", `Mark ${list.length} draft(s) of Claude's as checked, in every language${search.value.trim() ? ", in the texts your search shows" : ""}?`, "Looks right"))) return;
+    for (const { key, loc } of list) setText(ctx, key, loc, all()[key]?.[loc] ?? "");
+    draw();
+    toast(`${list.length} draft(s) marked as checked.`);
+  } });
+  const countDrafts = () => {
+    const n = drafts().length;
+    allRight.hidden = !n;
+    allRight.textContent = `✓ All look right (${n})`;
+  };
 
   // Moving a text or adding one below another is about the writer's own order: shows it.
   const showOwn = () => {
@@ -1212,6 +1225,7 @@ function uiText(root, ctx) {
     const keys = (own ? uiTextOrder : uiTextByName)(ctx.data.uiText)
       .filter((key) => !q || key.toLowerCase().includes(q) || Object.values(strings[key]).some((v) => v?.toLowerCase().includes(q)));
     found = keys;
+    countDrafts();
     shown = keys.slice(0, LIMIT);
     body.replaceChildren(...shown.map((key) => h("tr", { dataset: { key } },
       h("td.key",
@@ -1229,6 +1243,7 @@ function uiText(root, ctx) {
           setText(ctx, key, l.code, el.value.trim());
           el.classList.toggle("missing", !el.value.trim());
           markDraft();
+          countDrafts();
         } });
         const markDraft = () => {
           const draft = isDraft(ctx, key, l.code);
@@ -1236,7 +1251,7 @@ function uiText(root, ctx) {
           el.title = draft ? "Claude's draft, not checked yet" : "";
           right.hidden = !draft;
         };
-        const right = h("button.link-btn.small.draft-right", { type: "button", "aria-label": `${key}, ${l.name}: looks right`, onclick: () => { setText(ctx, key, l.code, el.value.trim()); markDraft(); el.focus(); } }, "✓ Looks right");
+        const right = h("button.link-btn.small.draft-right", { type: "button", "aria-label": `${key}, ${l.name}: looks right`, onclick: () => { setText(ctx, key, l.code, el.value.trim()); markDraft(); countDrafts(); el.focus(); } }, "✓ Looks right");
         markDraft();
         el.value = strings[key][l.code] ?? "";
         if (!el.value) el.classList.add("missing");
@@ -1251,6 +1266,7 @@ function uiText(root, ctx) {
   root.append(
     h("div.section-head", search, sort, adopt, h("button.btn.small-btn", { type: "button", onclick: () => newText() }, "＋ Text"),
       p.locales.length > 1 ? h("button.btn.small-btn", { type: "button", title: "Translate the missing and changed texts shown with Claude", onclick: (e) => draftUiTexts(ctx, e.currentTarget, found).then((n) => { if (n) draw(); }).catch(fail) }, "✦ Draft with Claude") : null,
+      allRight,
       gpTextButton(ctx, draw)),
     h("div.table-wrap", h("table.table.text-table", h("thead", h("tr", h("th", "Key"), p.locales.map((l) => h("th", l.name)))), body)));
 }

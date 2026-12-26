@@ -350,6 +350,14 @@ function texts(root, ctx, rows, src, loc, nameOf) {
     redraw();
   }
 
+  const drafts = shown.filter((r) => statusOf(r, src, loc) === "draft");
+  async function acceptAll() {
+    if (!(await confirm("All look right", `Mark ${drafts.length} draft(s) of Claude's in ${nameOf(loc)} as checked? That's every draft in the rows this page's filters find.`, "Looks right"))) return;
+    for (const r of drafts) if (statusOf(r, src, loc) === "draft") r.save(loc, r.holder.text[loc]);
+    toast(`${drafts.length} draft(s) marked as checked.`);
+    redraw();
+  }
+
   root.append(...[
     h("div.tr-filters",
       select(state.filter, [["todo", "To do (missing, changed or draft)"], ["missing", "Missing"], ["outdated", "Source changed"], ["draft", "Claude's drafts"], ["done", "Done"], ["all", "Everything"]], (v) => { state.filter = v; state.limit = PAGE; redraw(); }),
@@ -360,7 +368,8 @@ function texts(root, ctx, rows, src, loc, nameOf) {
       h("button.btn.small-btn", { type: "button", title: `The rows shown, as a CSV file to translate in Excel or Google Sheets`, onclick: () => exportCsv(ctx, shown, src, loc, nameOf) }, "⇩ CSV"),
       h("button.btn.small-btn", { type: "button", title: `Bring back a translated CSV: shows every change before saving`, onclick: () => importCsv(ctx, rows, src, nameOf).then(redraw).catch(fail) }, "⇧ CSV"),
       h("button.btn.small-btn", { type: "button", title: "Translate the missing and changed rows shown with Claude",
-        onclick: () => draftRows(ctx, shown.filter((r) => ["missing", "outdated"].includes(statusOf(r, src, loc))), src, loc).then(redraw).catch(fail) }, "✦ Draft with Claude")),
+        onclick: () => draftRows(ctx, shown.filter((r) => ["missing", "outdated"].includes(statusOf(r, src, loc))), src, loc).then(redraw).catch(fail) }, "✦ Draft with Claude"),
+      drafts.length ? h("button.btn.small-btn", { type: "button", title: "Accept every draft of Claude's in the rows found", onclick: () => acceptAll().catch(fail) }, `✓ All look right (${drafts.length})`) : null),
     shown.length ? null : h("p.hint", state.filter === "todo" ? `Nothing left to do in ${nameOf(loc)}.` : "No rows."),
     h("div.tr-grid", shown.slice(0, state.limit).map((r) => row(ctx, r, src, loc, terms, hant))),
     shown.length > state.limit ? h("button.btn", { type: "button", onclick: () => { state.limit += PAGE; redraw(); } }, `Show ${Math.min(PAGE, shown.length - state.limit)} more`) : null].filter(Boolean));
