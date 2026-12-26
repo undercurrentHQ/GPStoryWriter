@@ -153,7 +153,9 @@ function openPlayer(ctx, opts) {
   const over = h("div.pl-fade.pl-over");     // the one over everything, between story scenes
   const flash = h("div.pl-fade.pl-over");
   const banner = h("div.pl-banner");
-  const stage = h("div.pl-stage", bg, map?.el ?? null, room, arrows, full, fade, portraits, phone, box, cut, icon, choices, fullText, over, flash, banner);
+  const ffButton = h("button.pl-ff", { type: "button", hidden: true, title: "Fast-forward (F): until a choice or the conversation's end", "aria-pressed": "false",
+    onmousedown: (e) => e.preventDefault(), onclick: () => toggleFast() }, "▶▶");     // the keyboard stays where it was
+  const stage = h("div.pl-stage", bg, map?.el ?? null, room, arrows, full, fade, portraits, phone, box, cut, icon, choices, fullText, ffButton, over, flash, banner);
 
   const logEl = h("ol.pl-log");
   const statePanel = h("div.pl-state");
@@ -175,9 +177,9 @@ function openPlayer(ctx, opts) {
       h("button.btn.small-btn", { type: "button", title: story ? "Clear the state and start again" : "Play again", onclick: () => restart(true) }, "↺ Restart"),
       h("button.btn.small-btn", { type: "button", onclick: () => close() }, "✕ Close")),
     h("div.pl-body", h("div.pl-left", stage, h("p.hint.small", story && topdown
-      ? "Click, Space or Enter: next line. Between conversations, walk with the arrow keys or WASD and use what is in front of you with Enter, Space or E, or click things and the ground. Esc: close."
-      : story ? "Click, Space or Enter: next line. In free move, click things in the room and the arrows at the edges. Esc: close."
-      : "Click, Space or Enter: next line. Esc: close.")),
+      ? "Click, Space or Enter: next line. F: fast-forward. Between conversations, walk with the arrow keys or WASD and use what is in front of you with Enter, Space or E, or click things and the ground. Esc: close."
+      : story ? "Click, Space or Enter: next line. F: fast-forward. In free move, click things in the room and the arrows at the edges. Esc: close."
+      : "Click, Space or Enter: next line. F: fast-forward. Esc: close.")),
       h("div.pl-side", h("h3", "State"), statePanel, h("h3", "What happened"), logEl)));
   document.body.append(dlg);
   dlg.showModal();
@@ -192,6 +194,7 @@ function openPlayer(ctx, opts) {
     for (const s of sounds) { s.stopped = true; s.audio?.pause(); }
     sounds.clear();
     advance = null;
+    setTalk(false);
     fadeNumber++;
     shield = fading = goOnNow = null;
   }
@@ -416,7 +419,7 @@ function openPlayer(ctx, opts) {
   const inked = (list) => list.filter((s) => !s.cmd).map((s) => (s.color ? h(`span.color.${s.color}`, s.ch) : s.ch));
   const dots = () => [h("span.pl-typing", h("i"), h("i"), h("i"))];
   async function hold(ms, run) {
-    await Promise.race([later(ms), waitPress()]);
+    await Promise.race([later(fast ? ms / FAST : ms), waitPress()]);
     advance = null;
     alive(run);
   }
@@ -437,7 +440,9 @@ function openPlayer(ctx, opts) {
     const who = holder.speaker || "";
     const write = bubble(who);
     write(dots());
-    if (isMine(who)) {
+    if (isMine(who) && fast) {
+      // at once, as in the game
+    } else if (isMine(who)) {
       phoneNext.hidden = false;
       await waitPress();
       phoneNext.hidden = true;
@@ -733,7 +738,7 @@ function openPlayer(ctx, opts) {
     if (wait) {
       box.hidden = true;
       portraits.style.visibility = "hidden";
-      await later(wait * 1000);
+      await later(wait * 1000 / (fast ? FAST : 1));
       portraits.style.visibility = "";
     }
     await pictures;
@@ -744,14 +749,40 @@ function openPlayer(ctx, opts) {
 
   let advance = null;
   const press = () => { if (shield) return; const a = advance; advance = null; a?.(); };
-  stage.addEventListener("click", (e) => { if (!e.target.closest(".pl-choices, .pl-banner, .pl-hotspot, .pl-arrow, .pl-thing")) press(); });
+  stage.addEventListener("click", (e) => { if (!e.target.closest(".pl-choices, .pl-banner, .pl-hotspot, .pl-arrow, .pl-thing, .pl-ff")) press(); });
   dlg.addEventListener("keyup", (e) => map?.key(e));
   dlg.addEventListener("keydown", (e) => {
     const own = e.target.closest("select, .pl-head, .pl-side, .pl-banner") || (e.target.closest("button") && !e.code.startsWith("Arrow") && !/^Key[WASD]$/.test(e.code));
     if (story && idle && !own && map?.key(e)) { e.preventDefault(); return; }
+    if (e.code === "KeyF" && talking && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest("select, input, textarea")) { e.preventDefault(); toggleFast(); return; }
     if ((e.key === " " || e.key === "Enter") && !e.target.closest("select, input, button")) { e.preventDefault(); press(); }
   });
   const waitPress = () => new Promise((ok) => (advance = ok));
+
+  // ---- Fast-forward ----
+
+  // As the game's DialogueUI does it: lines show at once and go on by themselves, Wait_ and phone chats run 4 times as
+  // fast, fades and room changes keep their time. It ends at a choice and with the conversation. The game also stops at
+  // a line the player has never read; here it doesn't, as in the game's Debug Mode.
+  const FAST = 4;
+  let fast = false;
+  let talking = false;     // a conversation is running
+  function setFast(on) {
+    fast = on;
+    ffButton.classList.toggle("on", on);
+    ffButton.setAttribute("aria-pressed", String(on));
+  }
+  function setTalk(on) {
+    talking = on;
+    ffButton.hidden = !on;
+    setFast(false);
+  }
+  function toggleFast() {
+    if (fast) return setFast(false);
+    if (!talking || shield || choices.childElementCount) return;
+    setFast(true);
+    press();     // what waits now
+  }
 
   // ---- Lines ----
 
@@ -771,15 +802,17 @@ function openPlayer(ctx, opts) {
     line.replaceChildren();
     line.classList.toggle("untranslated", !!untranslated);
     const delay = /[a-zA-Z]/.test(text) ? 22 : 45;   // slower for CJK, like the game's speeds
-    let skip = false;
-    advance = () => (skip = true);
+    let skip = fast;
+    let cutWait = null;
+    const finish = () => { skip = true; cutWait?.(); };     // a press shows the rest at once, also in a pause
+    advance = finish;
     setTalking(who, true);
     let parent = line;
     let color;
     for (const s of steps(text)) {
       alive(run);
       if (s.cmd) {
-        if (s.cmd === "wait" && !skip) { setTalking(who, false); await later(Number(s.arg) * 1000 || 0); setTalking(who, true); }
+        if (s.cmd === "wait" && !skip) { setTalking(who, false); await Promise.race([later(Number(s.arg) * 1000 || 0), new Promise((ok) => (cutWait = ok))]); setTalking(who, true); }
         else if (s.cmd === "play") play(s.arg);
         else if (s.cmd.startsWith("show")) pictureCommand(s.cmd, s.arg);
         continue;
@@ -795,7 +828,8 @@ function openPlayer(ctx, opts) {
     alive(run);
     next.hidden = false;
     if (untranslated) untranslatedCount++;
-    await waitPress();
+    if (fast) await later(30);
+    else await waitPress();
     alive(run);
   }
 
@@ -833,6 +867,7 @@ function openPlayer(ctx, opts) {
     } else if (n.kind === "choice" || n.kind === "condition") {
       const head = n.header ?? {};
       if (head.signal) await signal(head.signal, run);
+      if (n.kind === "choice") setFast(false);
       if (head.text) await say(head, run);
       else {
         if (!onPhone) showPortrait(head.portrait, head.speaker || "", null);
@@ -840,6 +875,7 @@ function openPlayer(ctx, opts) {
       }
       let option;
       if (n.kind === "choice") {
+        setFast(false);     // turned on again at its text
         option = await pick(n.options, run);
         log(`Picked “${textOf(option.text).text}”`, ".pick");
       } else {
@@ -889,6 +925,7 @@ function openPlayer(ctx, opts) {
     choices.replaceChildren();
     box.hidden = true;
     log(`— ${conv.data.name}${fromNode ? " (from a line)" : ""}${why ? ` · ${why}` : ""} —`, ".head");
+    setTalk(true);
     const chain = fromNode ? locate(conv.data.body, fromNode) : null;
     onPhone = !!conv.data.phone;
     if (onPhone) {
@@ -899,6 +936,7 @@ function openPlayer(ctx, opts) {
     if (chain) await runFrom(chain, run);
     else await runList(conv.data.body, [], run);
     alive(run);
+    setTalk(false);
     if (untranslatedCount) log(`${untranslatedCount} line(s) not in ${localeName(loc)} (shown in ${localeName(src)})`, ".dim");
     world.read.add(conv.data.name);
     box.hidden = true;
