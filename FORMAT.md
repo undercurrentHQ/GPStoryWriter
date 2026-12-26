@@ -17,6 +17,7 @@ syncs). Removing a game moves the folder to Drive's trash.
   project.json                  content: locales, characters, flags, states, signals, story scenes, locations, items, mini games
   ui-text.json                  UI_Text strings, every locale
   unity-report.json             written by Unity (see Unity report); the tool only creates it
+  tool/planning.json            the tool's only: to-dos and story scenes marked as done; Unity never reads this folder
   conversations/<scene>_<id>.json   one file per conversation (scene number, conversation id)
   media/                        pictures and sounds (see Media)
     portraits/<Character>/  chat-icons/  item-icons/  covers/  sounds/  cut-ins/
@@ -354,6 +355,17 @@ path (`set=1.2`). At runtime a row plays when its Branch is empty, `all`, the cu
 (`1` plays on `1.2`), so the rest of branch 1 goes on after a nested group. Choice/condition: the header row
 (`Choice` = option count, `Flag` = `StartChoice` / `SetBranch`), then the option rows (`Type` Choice / Branch,
 `Branch` = `set=<value>`), then each option's body. The first row is `Start`, the last `End` unless it is an option row.
+
+## tool/planning.json
+
+The writer's own planning, made with the first to-do or done mark. Unity's sync reads no folder but `conversations/` and
+`media/`, so a change here doesn't start one.
+
+```jsonc
+{ "format": 1,
+  "todos": [ { "id": "1a2b3c4d", "text": "…", "done": false } ],   // in the order shown
+  "scenesDone": [ "Home1" ] }                                       // story scene Ids
+```
 
 ## unity-report.json
 

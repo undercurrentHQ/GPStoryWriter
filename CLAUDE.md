@@ -42,6 +42,8 @@ owner. Data lives in Google Drive (one folder per game, format in `FORMAT.md`); 
   signals and `applyOrder` rewrites them (moving, adding, splitting, deleting; what ends the line moves to its new last section).
   Moving a whole line only changes `readingOrder`, not the game. `views/list-drag.js` does these by dragging in the story list. Conversations stay separate because each start can be a save
   point. The last change can be undone while nothing it touched was edited since. `conversation.title` is for the writer only.
+- The to-do list (Overview, `views/todo.js`) and the story scenes marked as done (Story scenes) are in `data.planning`
+  (`planning.js`; `session.planningChanged()`), saved to `tool/planning.json`, which Unity never reads. Two devices' changes are merged.
 
 ## Topdown games
 A project with `stages` (`isTopdown` in project.js) is a topdown game (GP Topdown): its story hangs on stages (views/stages.js)

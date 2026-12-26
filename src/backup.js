@@ -1,4 +1,4 @@
-// A dated zip of the game's text files (project.json, ui-text.json, conversations/), as they are open here, to keep
+// A dated zip of the game's text files (project.json, ui-text.json, tool/, conversations/), as they are open here, to keep
 // outside Drive before big changes. Pictures and sounds stay in Drive's media/ (they rarely change in bulk). The zip has
 // the folder layout of FORMAT.md.
 import { h, toast } from "./dom.js";
@@ -76,6 +76,7 @@ export async function downloadBackup(ctx) {
   const files = [
     { name: "project.json", bytes: json(data.project) },
     { name: "ui-text.json", bytes: json(data.uiText) },
+    { name: "tool/planning.json", bytes: json(data.planning) },
     ...data.conversations.map((c) => ({ name: "conversations/" + c.file.name, bytes: json(c.data) })),
   ];
   const stamp = new Date().toLocaleString("sv").replace(/[: ]/g, (c) => (c === " " ? "_" : "-")).slice(0, 16);

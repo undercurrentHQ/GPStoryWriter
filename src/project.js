@@ -5,12 +5,13 @@ import { dropMedia } from "./media.js";
 import { GP_SIGNALS, GP_TOPDOWN_SIGNALS, GP_INLINE_COMMANDS, GP_SOURCES } from "./gp-commands.js";
 import { GP_UI_TEXT } from "./gp-ui-text.js";
 import { sourceHash } from "./hash.js";
+import { findPlanning, normalPlanning } from "./planning.js";
 
 export const FORMAT = 1;
 
 // ---- Load -----------------------------------------------------------------------------------
 
-// Returns { folder, project, uiText, conversations: [{ file, data }], offline }.
+// Returns { folder, project, uiText, planning, conversations: [{ file, data }], offline }.
 export async function loadProject(folderId, onProgress, { cacheOnly = false } = {}) {
   if (isSample(folderId)) return loadSample(folderId);
   let index;
@@ -36,10 +37,11 @@ export async function loadProject(folderId, onProgress, { cacheOnly = false } = 
   const project = await read(index.project);
   if (project.format > FORMAT) throw new Error(`This project is format ${project.format}; this Story Writer reads up to ${FORMAT}. Reload the page to update it.`);
   const uiText = index.uiText ? await read(index.uiText) : { strings: {} };
+  const planning = index.planning ? await read(index.planning) : null;
   const conversations = await drive.pool(index.conversations, 6, async (file) => ({ file, data: await read(file) }), onProgress);
 
-  const files = { project: index.project, uiText: index.uiText, unityReport: index.unityReport ?? null, unityMaps: index.unityMaps ?? null, unityLooks: index.unityLooks ?? null, conversationsFolder: index.conversationsFolder };
-  return { folder: index.folder, files, project, uiText, conversations, offline };
+  const files = { project: index.project, uiText: index.uiText, planning: index.planning ?? null, unityReport: index.unityReport ?? null, unityMaps: index.unityMaps ?? null, unityLooks: index.unityLooks ?? null, conversationsFolder: index.conversationsFolder };
+  return { folder: index.folder, files, project, uiText, planning, conversations, offline };
 }
 
 // A made-up game shipped with the app (sample/), to try the Story Writer without signing in.
@@ -65,9 +67,10 @@ async function listProjectFiles(folderId) {
   const project = find("project.json");
   if (!project) throw new Error("This folder has no project.json.");
   const convFolder = top.find((f) => f.name === "conversations" && f.mimeType === drive.FOLDER);
-  const conversations = convFolder ? (await drive.children(convFolder.id)).filter((f) => f.name.endsWith(".json")) : [];
+  const [inFolder, { file: planning }] = await Promise.all([convFolder ? drive.children(convFolder.id) : [], findPlanning(folderId, top)]);
+  const conversations = inFolder.filter((f) => f.name.endsWith(".json"));
   conversations.sort((a, b) => fileOrder(a.name) - fileOrder(b.name));
-  return { folder, project, uiText: find("ui-text.json") ?? null, unityReport: find("unity-report.json") ?? null, unityMaps: find("unity-maps.json") ?? null, unityLooks: find("unity-looks.json") ?? null, conversations, conversationsFolder: convFolder ?? null };
+  return { folder, project, uiText: find("ui-text.json") ?? null, planning, unityReport: find("unity-report.json") ?? null, unityMaps: find("unity-maps.json") ?? null, unityLooks: find("unity-looks.json") ?? null, conversations, conversationsFolder: convFolder ?? null };
 }
 
 const fileOrder = (name) => {
@@ -219,7 +222,7 @@ export async function dropCached(folderId) {
   await dropMedia(folderId);
   const index = await getCached("index:" + folderId).catch(() => null);
   if (!index) return;
-  const files = [index.project, index.uiText, index.unityReport, index.unityMaps, index.unityLooks, ...index.conversations].filter(Boolean);
+  const files = [index.project, index.uiText, index.planning, index.unityReport, index.unityMaps, index.unityLooks, ...index.conversations].filter(Boolean);
   await Promise.all([deleteCached("index:" + folderId), ...files.map((f) => deleteCached(f.id))]);
 }
 
@@ -255,6 +258,7 @@ export function indexProject(loaded) {
   const data = { ...loaded };
   data.uiText ??= { format: FORMAT, strings: {} };
   data.uiText.strings ??= {};
+  data.planning = normalPlanning(data.planning);
   data.text = (key, locale) => {
     const t = data.uiText.strings?.[key];
     return t?.[locale] || t?.[data.project.sourceLocale] || t?.en || null;

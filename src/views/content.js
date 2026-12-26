@@ -28,6 +28,8 @@ import { recordProgress, progressSummary, setGoal } from "../progress.js";
 import { characterLines } from "./voice.js";
 import { lookDialog, lookThumb, bringInCard } from "./look-ui.js";
 import { hasPictures } from "../looks.js";
+import { rowDrag } from "./row-drag.js";
+import { todoCard } from "./todo.js";
 
 const ID = /^[A-Za-z][A-Za-z0-9]*$/;
 const FLAG = /^[A-Za-z][A-Za-z0-9_]*$/;
@@ -57,7 +59,7 @@ export function contentView(root, ctx) {
   draw();
   const onReloaded = () => (root.isConnected ? draw() : removeEventListener("gpsw:reloaded", onReloaded));
   addEventListener("gpsw:reloaded", onReloaded);
-  const onUnity = () => (!root.isConnected ? removeEventListener("gpsw:unity", onUnity) : (ctx.section === "conversations" || ctx.section === "map" || ctx.section === "stages" || (["characters", "locations"].includes(ctx.section) && !document.querySelector("dialog[open]") && !root.contains(document.activeElement))) ? draw() : null);
+  const onUnity = () => (!root.isConnected ? removeEventListener("gpsw:unity", onUnity) : ((ctx.section === "conversations" && !document.activeElement?.closest(".todo-card")) || ctx.section === "map" || ctx.section === "stages" || (["characters", "locations"].includes(ctx.section) && !document.querySelector("dialog[open]") && !root.contains(document.activeElement))) ? draw() : null);
   addEventListener("gpsw:unity", onUnity);
 }
 
@@ -257,6 +259,7 @@ function overview(root, ctx) {
       h("div.stat", { title: "At 400 characters or 230 words a minute" }, h("b", readingTime(words, p.sourceLocale)), h("span.muted", "to read")),
       stat(p.characters.length, "characters"),
       ...(isTopdown(p) ? [stat(p.stages.length, "stages")] : isOther(p) ? [stat(p.items.length, "items")] : [stat(p.locations.length, "locations"), stat(p.storyScenes.length, "story scenes")])),
+    todoCard(ctx),
     h("h2", "Translation"),
     h("div.progress-list", p.locales.map((l, i) => {
       const done = u.translated.get(l.code) ?? 0;
@@ -537,7 +540,19 @@ function story(root, ctx) {
       el.classList.add("flash");
     };
     const outline = storyOutline(ctx.data);
-    return h("div.scene-grid", scenes.map((s, i) => {
+    // marks of the writer's own (planning.js), not the game's
+    const { planning } = ctx.data;
+    const isDone = (s) => planning.scenesDone.includes(s.id);
+    const fill = h("span");
+    const count = h("span.scenes-count");
+    const showDone = () => {
+      const n = scenes.filter(isDone).length;
+      const pct = scenes.length ? Math.floor((n / scenes.length) * 100) : 0;
+      fill.style.width = pct + "%";
+      count.textContent = `${n} / ${scenes.length} done · ${pct}%`;
+    };
+    showDone();
+    const grid = h("div.scene-grid", scenes.map((s, i) => {
       const key = s.nameKey?.key;
       const name = ctx.data.uiText.strings[key]?.[ctx.locale] || ctx.data.uiText.strings[key]?.[p.sourceLocale] || s.id;
       const has = outline.scenes[i].sections.length;
@@ -547,8 +562,17 @@ function story(root, ctx) {
         : h("button.scene-cover", { type: "button", title: `${s.id} has no conversations yet: see its settings`, onclick: () => toCard(i) });
       cover.append(h("span.scene-number", String(i + 1)));
       if (picture) mediaUrl(ctx.data, picture).then((url) => url && cover.prepend(h("img", { src: url, alt: "" })), () => {});
-      return h("div.scene-tile", cover, h("button.scene-name", { type: "button", title: `${s.id}: its settings, below`, onclick: () => toCard(i) }, name));
+      const box = h("input", { type: "checkbox", checked: isDone(s), "aria-label": `${name}: done`, onchange: () => {
+        planning.scenesDone = planning.scenesDone.filter((id) => id !== s.id);
+        if (box.checked) planning.scenesDone.push(s.id);
+        tile.classList.toggle("done", box.checked);
+        ctx.session.planningChanged();
+        showDone();
+      } });
+      const tile = h(`div.scene-tile${isDone(s) ? ".done" : ""}`, cover, h("label.scene-done", { title: "Mark as done" }, box), h("button.scene-name", { type: "button", title: `${s.id}: its settings, below`, onclick: () => toCard(i) }, name));
+      return tile;
     }));
+    return [h("div.scenes-progress", h("span.bar", fill), count), grid];
   }
 
   const card = (s, i) => {
@@ -573,6 +597,10 @@ function story(root, ctx) {
             { icon: "🗑", label: "Delete this story scene", danger: true, run: async () => {
               if (!(await confirm("Delete story scene", `Delete ${s.id}? Saves made in it will no longer resume there. Its conversations stay.`, "Delete", true))) return;
               scenes.splice(i, 1);
+              if (ctx.data.planning.scenesDone.includes(s.id)) {
+                ctx.data.planning.scenesDone = ctx.data.planning.scenesDone.filter((id) => id !== s.id);
+                ctx.session.planningChanged();
+              }
               if (p.demoEndsBefore === s.id) delete p.demoEndsBefore;
               projectChanged(ctx);
               ctx.redraw();
@@ -615,7 +643,7 @@ function story(root, ctx) {
   };
 
   root.append(
-    sceneGrid(),
+    ...sceneGrid(),
     h("div.row-actions", h("p.hint", "In story order: a new game starts at the first one. Names and opening banners are written in the language picked above."),
       h("button.btn.primary.small-btn", { type: "button", title: "Play the story in the browser from the first story scene", onclick: () => playStory(ctx) }, "▶ Play the story")),
     h("ol.timeline", scenes.map(card)),
@@ -1199,7 +1227,7 @@ function uiText(root, ctx) {
     draw();
     const row = rowOf(key);
     row?.scrollIntoView({ block: "nearest" });
-    row?.querySelector(".text-grip").focus({ preventScroll: true });
+    row?.querySelector(".row-grip").focus({ preventScroll: true });
   };
 
   const gripMenu = (anchor, key) => {
@@ -1229,7 +1257,7 @@ function uiText(root, ctx) {
     shown = keys.slice(0, LIMIT);
     body.replaceChildren(...shown.map((key) => h("tr", { dataset: { key } },
       h("td.key",
-        h("button.mini.text-grip", { type: "button", draggable: "true", title: "Drag to move it, click for more", "aria-label": `Move ${key}`, onclick: (e) => gripMenu(e.currentTarget, key) }, "⠿"),
+        h("button.mini.row-grip", { type: "button", draggable: "true", title: "Drag to move it, click for more", "aria-label": `Move ${key}`, onclick: (e) => gripMenu(e.currentTarget, key) }, "⠿"),
         h("code", key),
         h("button.mini.row-del", { type: "button", title: "New text below this one", onclick: () => newText(key) }, "＋"),
         h("button.mini.row-del", { type: "button", title: "Delete this text", onclick: async () => {
@@ -1261,7 +1289,7 @@ function uiText(root, ctx) {
   };
 
   search.addEventListener("input", draw);
-  textDrag(body, move);
+  rowDrag(body, move, { row: "tr[data-key]", image: "code" });
   draw();
   root.append(
     h("div.section-head", search, sort, adopt, h("button.btn.small-btn", { type: "button", onclick: () => newText() }, "＋ Text"),
@@ -1269,54 +1297,4 @@ function uiText(root, ctx) {
       allRight,
       gpTextButton(ctx, draw)),
     h("div.table-wrap", h("table.table.text-table", h("thead", h("tr", h("th", "Key"), p.locales.map((l) => h("th", l.name)))), body)));
-}
-
-// Dragging a row by its ⠿. move(key, other, below)
-function textDrag(body, move) {
-  let drag = null;     // the row
-  let to = null;       // { row, below }
-  const clear = () => {
-    for (const tr of body.querySelectorAll(".drop-before, .drop-after")) tr.classList.remove("drop-before", "drop-after");
-    to = null;
-  };
-  const end = () => {
-    clear();
-    drag?.classList.remove("dragged");
-    drag = null;
-  };
-  body.addEventListener("dragstart", (e) => {
-    const row = e.target.closest?.(".text-grip")?.closest("tr");
-    if (!row) return;     // selected text in a cell
-    drag = row;
-    e.dataTransfer.clearData();
-    e.dataTransfer.setData("application/x-gpsw-ui-text", row.dataset.key);     // not text, so a cell doesn't take it
-    e.dataTransfer.effectAllowed = "move";
-    e.dataTransfer.setDragImage(row.querySelector("code"), 0, 10);
-    row.classList.add("dragged");
-  });
-  const over = (e) => {
-    if (!drag) return;
-    clear();
-    const row = e.target.closest?.("tr[data-key]");
-    if (!row) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
-    const r = row.getBoundingClientRect();
-    const below = e.clientY > r.top + r.height / 2;
-    if (row === drag || (below ? row.nextElementSibling : row.previousElementSibling) === drag) return;     // where it is
-    to = { row, below };
-    row.classList.add(below ? "drop-after" : "drop-before");
-  };
-  body.addEventListener("dragover", over);
-  body.addEventListener("dragenter", over);
-  body.addEventListener("dragleave", (e) => { if (!body.contains(e.relatedTarget)) clear(); });
-  body.addEventListener("drop", (e) => {
-    if (!drag) return;
-    e.preventDefault();
-    const key = drag.dataset.key;
-    const target = to;
-    end();
-    if (target) move(key, target.row.dataset.key, target.below);
-  });
-  body.addEventListener("dragend", end);
 }

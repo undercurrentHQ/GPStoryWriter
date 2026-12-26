@@ -5,6 +5,7 @@ import * as drive from "./drive.js";
 import { getCached, putCached, deleteCached } from "./store.js";
 import { h, modal, toast } from "./dom.js";
 import { refreshIndex } from "./project.js";
+import { TOOL_FOLDER, PLANNING_FILE, findPlanning, mergePlanning } from "./planning.js";
 
 const SAVE_DELAY = 1500;
 const DRAFT_DELAY = 300;
@@ -18,6 +19,8 @@ export function createSession(data) {
   const ORDER = Symbol("order");
   const stripCounters = (p) => JSON.stringify({ ...p, nextLineId: null, nextConversationId: null });
   let projectBase = stripCounters(data.project);   // project.json as last loaded or saved, without the id counters
+  let planningDirty = false;
+  let planningBase = structuredClone(data.planning);   // the to-dos and done marks as last loaded or saved
   let saving = null;                  // the running save loop
   let timer = null;
   let state = sample ? "sample" : "saved";
@@ -101,6 +104,11 @@ export function createSession(data) {
     uiTextChanged(ORDER);
   }
 
+  function planningChanged() {
+    planningDirty = true;
+    if (!sample) schedule();
+  }
+
   function schedule(delay = SAVE_DELAY) {
     if (state !== "offline" && state !== "error") setState("pending");
     clearTimeout(timer);
@@ -111,7 +119,7 @@ export function createSession(data) {
   async function flush() {
     if (sample) return;
     clearTimeout(timer);
-    const waiting = () => dirty.size || projectDirty || uiTextKeys.size;
+    const waiting = () => dirty.size || projectDirty || uiTextKeys.size || planningDirty;
     if (saving) return saving.then(() => (waiting() ? flush() : undefined));
     if (!waiting()) return;
     saving = (async () => {
@@ -126,6 +134,10 @@ export function createSession(data) {
             const keys = [...uiTextKeys];
             uiTextKeys.clear();
             await saveUiText(keys).catch((e) => { keys.forEach((k) => uiTextKeys.add(k)); throw e; });
+          }
+          if (planningDirty) {
+            planningDirty = false;
+            await savePlanning().catch((e) => { planningDirty = true; throw e; });
           }
           for (const entry of [...dirty]) {
             dirty.delete(entry);
@@ -253,6 +265,33 @@ export function createSession(data) {
     await putCached(meta.id, { md5: file.md5Checksum, data: data.uiText });
   }
 
+  // tool/planning.json (made with the first to-do or done mark): changes made on two devices are put together.
+  async function savePlanning() {
+    let sent = structuredClone(data.planning);
+    const saveMerged = async (now) => {
+      const remote = await drive.readJson(now.id);
+      replaceInPlace(data.planning, mergePlanning(planningBase, data.planning, remote));
+      sent = structuredClone(data.planning);
+      dispatchEvent(new CustomEvent("gpsw:reloaded", { detail: null }));
+      return drive.updateFile(now.id, json(sent), now.version);
+    };
+    const meta = data.files.planning;
+    let file;
+    if (meta) {
+      file = await drive.updateFile(meta.id, json(sent), { version: meta.version, md5: meta.md5Checksum })
+        .catch((e) => { if (!e.conflict) throw e; return saveMerged({ ...e.conflict, id: meta.id }); });
+    } else {
+      const found = await findPlanning(data.folder.id);     // another device may have made it since
+      file = found.file ? await saveMerged(found.file)
+        : await drive.createFile(PLANNING_FILE, (found.folder ?? await drive.createFolder(TOOL_FOLDER, data.folder.id)).id, json(sent));
+    }
+    planningBase = sent;
+    data.files.planning = file;
+    await putCached(file.id, { md5: file.md5Checksum, data: sent });
+    const index = meta ? null : await getCached("index:" + data.folder.id);     // so opening offline finds it
+    if (index) await putCached("index:" + data.folder.id, { ...index, planning: file });
+  }
+
   // ---- Opening: unsaved copies from last time --------------------------------------------------
 
   async function restoreDrafts() {
@@ -284,7 +323,7 @@ export function createSession(data) {
   // Drafts saved with version null overwrite; restore the check once written.
   addEventListener("online", () => (state === "offline" ? flush().catch(() => {}) : null));
   addEventListener("beforeunload", (e) => {
-    if (!sample && (dirty.size || projectDirty || uiTextKeys.size || saving)) {
+    if (!sample && (dirty.size || projectDirty || uiTextKeys.size || planningDirty || saving)) {
       flush().catch(() => {});
       e.preventDefault();
     }
@@ -294,9 +333,9 @@ export function createSession(data) {
     sample,
     get state() { return state; },
     get error() { return lastError; },
-    get pending() { return dirty.size + (projectDirty ? 1 : 0) + uiTextKeys.size; },
+    get pending() { return dirty.size + (projectDirty ? 1 : 0) + uiTextKeys.size + (planningDirty ? 1 : 0); },
     onState(fn) { listeners.add(fn); return () => listeners.delete(fn); },
-    changed, projectChanged, uiTextChanged, uiTextOrderChanged, flush, newLineId, newConversationId, restoreDrafts,
+    changed, projectChanged, uiTextChanged, uiTextOrderChanged, planningChanged, flush, newLineId, newConversationId, restoreDrafts,
     forget(entry) { dirty.delete(entry); },
   };
 }
