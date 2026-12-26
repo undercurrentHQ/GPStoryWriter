@@ -1038,6 +1038,8 @@ function openPlayer(ctx, opts) {
       setCover(false);
       setFade(over, { opacity: 0 });
       setFade(over, { opacity: 1, color: "#000" });
+    } else {
+      full.replaceChildren();   // a new story scene clears the picture the last one left up
     }
     const s = p.storyScenes.find((x) => x.id === id);
     if (!s) return;

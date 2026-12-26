@@ -5,7 +5,7 @@ import { parseSignals } from "./project.js";
 import { toAtoms } from "./richtext.js";
 import { parsePicture } from "./markup.js";
 import { ownActionNames, lookOfMarker, hasAction } from "./looks.js";
-import { bringsLight } from "./storyflow.js";
+import { bringsLight, conversationArgs } from "./storyflow.js";
 import { PLAYER, markersOf, emotesOf, knowsWalkers, stagesOfConversation } from "./markers.js";
 
 export function lintIndex(data) {
@@ -39,6 +39,8 @@ export function lintIndex(data) {
     knowsWalkers: knowsWalkers(data),
     stagesOf: (name) => stagesOfConversation(data, name),
     conversations: new Set(data.conversations.map((c) => c.data.name)),
+    conversation: (name) => data.byName.get(name)?.data ?? null,
+    leadsTo: (s) => conversationArgs(s, data)[0] ?? null,
     lineIds,
   };
 }
@@ -286,9 +288,9 @@ export function lintConversation(conv, ix) {
   return out;
 }
 
-// Pictures still on screen when the conversation ends, on any way through it: they stay over what comes next. A
-// fullscreen picture does until HideF_. A cut-in or icon is hidden by the end itself, but not by Cancel or by the end of
-// a phone conversation. GP's CoreContentCheck has the same check.
+// Pictures nothing hides, on any way through the conversation. A fullscreen picture stays until HideF_ or the next story
+// scene, also in the conversations this one goes on to (Next_), so those are followed. A cut-in or icon is
+// hidden by the end itself, but not by Cancel or by the end of a phone conversation. GP's CoreContentCheck has the same check.
 const PICTURES = /\[\$(show[fi]?):([^\]]*)\]/g;
 const SLOTS = {
   showf: { what: "fullscreen picture", hide: "HideF_" },
@@ -296,19 +298,43 @@ const SLOTS = {
   showi: { what: "icon", hide: "HideIcon" },
 };
 function leftShowing(conv, ix) {
-  const src = ix.p.sourceLocale;
   const found = new Map();
-  // the ways through, each { path, showf, show, showi }: the branch picked so far, and per slot { name, lineId } showing
-  const unique = (ways) => [...new Map(ways.map((w) => [JSON.stringify([w.path, w.showf, w.show, w.showi]), w])).values()];
-  const ends = (way, cancelled) => {
-    for (const [slot, { what, hide }] of Object.entries(SLOTS)) {
-      const pic = way[slot];
-      if (!pic || (slot !== "showf" && !cancelled && !conv.phone)) continue;
-      const why = slot === "showf" ? "" : cancelled ? " (Cancel doesn't hide it)" : " (a phone conversation doesn't hide it)";
-      found.set(`${slot} ${pic.name} ${pic.lineId}`, { lineId: pic.lineId,
-        message: `The ${what} ${pic.name} is still showing when this conversation ends${why}, so it stays in the next one. Hide it with ${hide} if it shouldn't.` });
-    }
+  const report = (slot, pic, message) => found.set(`${slot} ${pic.name} ${pic.lineId}`, { lineId: pic.lineId, message });
+  const seen = new Set();
+  const next = [];   // [conversation name, the fullscreen picture it starts with]
+  const go = (way, c) => {
+    if (!way.showf || way.next === null) return;     // hidden, or the next story scene clears it
+    if (way.next) return void next.push([way.next, way.showf]);
+    const { name } = way.showf;
+    report("showf", way.showf, c === conv ? `The fullscreen picture ${name} stays on screen: it is still showing when this conversation ends. Hide it with HideF_ if it shouldn't.`
+      : `The fullscreen picture ${name} stays on screen: nothing hides it up to the end of ${c.name}, where this leads. Hide it with HideF_ if it shouldn't.`);
   };
+  picturesAtEnd(conv, ix, null, (way, cancelled) => {
+    go(way, conv);
+    if (!cancelled && !conv.phone) return;
+    const why = cancelled ? " (Cancel doesn't hide it)" : " (a phone conversation doesn't hide it)";
+    for (const slot of ["show", "showi"]) {
+      const { what, hide } = SLOTS[slot];
+      if (way[slot]) report(slot, way[slot], `The ${what} ${way[slot].name} stays on screen: it is still showing when this conversation ends${why}. Hide it with ${hide} if it shouldn't.`);
+    }
+  });
+  while (next.length) {
+    const [name, pic] = next.pop();
+    const key = `${name} ${pic.name} ${pic.lineId}`;
+    const c = seen.has(key) ? null : name === conv.name ? conv : ix.conversation(name);
+    seen.add(key);
+    // a later conversation's own pictures are its own check's
+    if (c) picturesAtEnd(c, ix, { ...pic, carried: true }, (way) => { if (way.showf?.carried) go(way, c); });
+  }
+  return [...found.values()];
+}
+
+// Runs onEnd(way, cancelled) for every way through a conversation that starts with the fullscreen picture `showf` (or null).
+// way.next: the conversation it goes on to ("" none, null: it leaves the story scene).
+function picturesAtEnd(conv, ix, showf, onEnd) {
+  const src = ix.p.sourceLocale;
+  // the ways through, each { path, showf, show, showi, next }: the branch picked so far, and per slot { name, lineId } showing
+  const unique = (ways) => [...new Map(ways.map((w) => [JSON.stringify([w.path, w.showf, w.show, w.showi, w.next]), w])).values()];
   const shows = (ways, slot, name, lineId) => ways.map((w) => ({ ...w, [slot]: name ? { name, lineId } : null }));
   const signals = (ways, raw, lineId) => {
     for (const s of parseSignals(raw, ix.signals)) {
@@ -317,8 +343,12 @@ function leftShowing(conv, ix) {
       else if (s.name === "HideImage") ways = shows(ways, "show", null);
       else if (s.name === "HideIcon") ways = shows(ways, "showi", null);
       else if (s.name === "Cancel") {
-        for (const w of ways) ends(w, true);
+        for (const w of ways) onEnd(w, true);
         return [];
+      } else if (s.name === "NextStoryScene" || s.name === "GoStoryScene") ways = ways.map((w) => ({ ...w, next: null }));
+      else {
+        const to = ix.leadsTo(s);
+        if (to) ways = ways.map((w) => (w.next === null ? w : { ...w, next: to }));
       }
     }
     return ways;
@@ -356,12 +386,11 @@ function leftShowing(conv, ix) {
       }
       ways = unique(ways);
       if (n.end) {
-        for (const w of ways) ends(w, false);
+        for (const w of ways) onEnd(w, false);
         return [];
       }
     }
     return ways;
   };
-  for (const w of list(conv.body, [{ path: [], showf: null, show: null, showi: null }], 0)) ends(w, false);
-  return [...found.values()];
+  for (const w of list(conv.body, [{ path: [], showf, show: null, showi: null, next: "" }], 0)) onEnd(w, false);
 }
