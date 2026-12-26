@@ -254,7 +254,8 @@ Requirement: `{ "kind": "Flag" | "State" | "ConversationRead" | "Item" | "StoryS
 
 ```jsonc
 { "format": 1, "strings": { "<key>": { "en": "...", "zh-Hans": "...", ... } },
-  "translatedFrom": { "<key>": { "en": "<hash>" } } }   // tool only: hash of the source text each translation was made from ("draft:<hash>": drafted by Claude, not checked yet)
+  "translatedFrom": { "<key>": { "en": "<hash>" } },   // tool only: hash of the source text each translation was made from ("draft:<hash>": drafted by Claude, not checked yet)
+  "order": ["<key>", ...] }                 // optional, tool only: the writer's order on the UI text page; keys not in it go after the one before them by name
 ```
 
 ## conversations/<scene>_<id>.json

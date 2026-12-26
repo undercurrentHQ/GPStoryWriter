@@ -223,6 +223,32 @@ export async function dropCached(folderId) {
   await Promise.all([deleteCached("index:" + folderId), ...files.map((f) => deleteCached(f.id))]);
 }
 
+// ---- The order of the UI texts ---------------------------------------------------------------
+
+const byName = new Intl.Collator("en", { numeric: true }).compare;     // scene2 before scene10
+export const uiTextByName = (uiText) => Object.keys(uiText.strings).sort(byName);
+
+// The writer's own order (uiText.order). A text that isn't in it yet (added elsewhere, or by Unity) goes right after the
+// one before it by name; with no order made yet, that is all by name.
+export function uiTextOrder(uiText) {
+  const own = [...new Set(uiText.order ?? [])].filter((k) => uiText.strings[k]);
+  if (!own.length) return uiTextByName(uiText);
+  const known = new Set(own);
+  let before = null;
+  for (const key of uiTextByName(uiText)) {
+    if (!known.has(key)) own.splice(before == null ? 0 : own.indexOf(before) + 1, 0, key);
+    before = key;
+  }
+  return own;
+}
+
+// Puts a text right below another one, or right above it.
+export function placeUiText(uiText, key, other, below = true) {
+  const order = uiTextOrder(uiText).filter((k) => k !== key);
+  order.splice(order.indexOf(other) + (below ? 1 : 0), 0, key);
+  uiText.order = order;
+}
+
 // ---- Lookups used by the views --------------------------------------------------------------
 
 export function indexProject(loaded) {

@@ -635,7 +635,13 @@ button.chip:hover { border-color: var(--accent); }
 .cell { width: 100%; min-width: 160px; resize: vertical; font: inherit; font-size: 13px; padding: 3px 6px; }
 .cell.missing { border-color: #6b3b3b; }
 .row-del { opacity: 0; margin-left: 4px; }
-tr:hover .row-del { opacity: 1; }
+tr:hover .row-del, tr:focus-within .row-del { opacity: 1; }
+@media (hover: none) { .row-del { opacity: 1; } }
+.text-grip { cursor: grab; color: var(--dim); padding: 0 4px; margin-right: 2px; }
+.text-sort { width: auto; }
+.text-table tr.dragged { opacity: 0.45; }
+.text-table tr.drop-before td { box-shadow: inset 0 2px var(--accent); }
+.text-table tr.drop-after td { box-shadow: inset 0 -2px var(--accent); }
 .item .text-field { margin-top: 4px; }
 
 /* ---- Pictures and sounds ---- */

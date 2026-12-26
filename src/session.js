@@ -14,7 +14,8 @@ export function createSession(data) {
   const sample = !!data.sample;
   const dirty = new Set();            // conversation entries waiting to be saved
   let projectDirty = false;
-  const uiTextKeys = new Set();       // UI text keys changed since the last save
+  const uiTextKeys = new Set();       // UI text keys changed since the last save (ORDER: their order)
+  const ORDER = Symbol("order");
   const stripCounters = (p) => JSON.stringify({ ...p, nextLineId: null, nextConversationId: null });
   let projectBase = stripCounters(data.project);   // project.json as last loaded or saved, without the id counters
   let saving = null;                  // the running save loop
@@ -94,6 +95,10 @@ export function createSession(data) {
   function uiTextChanged(key) {
     uiTextKeys.add(key);
     if (!sample) schedule();
+  }
+
+  function uiTextOrderChanged() {
+    uiTextChanged(ORDER);
   }
 
   function schedule(delay = SAVE_DELAY) {
@@ -233,7 +238,8 @@ export function createSession(data) {
       if (!e.conflict) throw e;
       const remote = await drive.readJson(meta.id);
       remote.strings ??= {};
-      for (const key of keys) {
+      if (keys.includes(ORDER)) remote.order = data.uiText.order;
+      for (const key of keys.filter((k) => k !== ORDER)) {
         if (data.uiText.strings[key]) remote.strings[key] = data.uiText.strings[key];
         else delete remote.strings[key];
         const from = data.uiText.translatedFrom?.[key];
@@ -290,7 +296,7 @@ export function createSession(data) {
     get error() { return lastError; },
     get pending() { return dirty.size + (projectDirty ? 1 : 0) + uiTextKeys.size; },
     onState(fn) { listeners.add(fn); return () => listeners.delete(fn); },
-    changed, projectChanged, uiTextChanged, flush, newLineId, newConversationId, restoreDrafts,
+    changed, projectChanged, uiTextChanged, uiTextOrderChanged, flush, newLineId, newConversationId, restoreDrafts,
     forget(entry) { dirty.delete(entry); },
   };
 }

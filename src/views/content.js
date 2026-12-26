@@ -3,7 +3,7 @@
 // Unity's sync builds the assets from them.
 import { playStory } from "./player.js";
 import { h, hue, fail, toast } from "../dom.js";
-import { hasPage, parseSignals, gpUiText, isTopdown, isOther, TYPES, typeOf } from "../project.js";
+import { hasPage, parseSignals, gpUiText, uiTextOrder, uiTextByName, placeUiText, isTopdown, isOther, TYPES, typeOf } from "../project.js";
 import { pick, menu, ask, confirm } from "../pickers.js";
 import { renameNames, portraitUses } from "../rename.js";
 import { localePicker, SECTIONS } from "./project.js";
@@ -1105,50 +1105,169 @@ function gpTextButton(ctx, draw) {
   } }, `＋ GP's texts (${count})`);
 }
 
+const TEXT_SORT = "gpsw:ui-text-sort";
+const TEXT_KEY = /^[A-Za-z0-9_.-]+$/;
+
+// A free key for a text below this one: story_scene3 → story_scene4 (or the next one free), btn_cancel → btn_
+function nextTextKey(strings, key) {
+  const [, stem, n] = /^(.*?)(\d+)$/.exec(key) ?? [];
+  if (n == null) return key.slice(0, key.lastIndexOf("_") + 1);
+  let i = +n + 1;
+  while (strings[stem + i]) i++;
+  return stem + i;
+}
+
 function uiText(root, ctx) {
   const p = ctx.data.project;
-  const strings = ctx.data.uiText.strings;
-  const search = h("input.input.search", { type: "search", placeholder: `Search ${Object.keys(strings).length} texts…` });
+  const all = () => ctx.data.uiText.strings;     // a save that merges another device's copy replaces it
+  const search = h("input.input.search", { type: "search" });
   search.value = textQuery;
   const body = h("tbody");
-  const LIMIT = 200;
+  const LIMIT = 500;
+  const sort = h("select.input.text-sort", { title: "My order: drag ⠿ to change it. By name: A to Z; your own order is kept.", "aria-label": "Order of the texts", onchange: () => { localStorage.setItem(TEXT_SORT, sort.value); draw(); } },
+    h("option", { value: "own" }, "My order"), h("option", { value: "name" }, "By name (A–Z)"));
+  sort.value = localStorage.getItem(TEXT_SORT) === "name" ? "name" : "own";
+  const adopt = h("button.btn.small-btn", { type: "button", title: "Put My order in A to Z order too", onclick: async () => {
+    if (!(await confirm("Sort my order", "Put your own order in A to Z order too? The order you made by hand is lost.", "Sort"))) return;
+    delete ctx.data.uiText.order;     // no order made: by name
+    ctx.session.uiTextOrderChanged();
+    sort.value = "own";
+    localStorage.setItem(TEXT_SORT, "own");
+    draw();
+    toast("My order is now A to Z");
+  } }, "Use as my order");
+  let shown = [];
+
+  const rowOf = (key) => [...body.children].find((tr) => tr.dataset.key === key);
+
+  const newText = async (below) => {
+    const strings = all();
+    const key = await ask({
+      title: below ? `New UI text below ${below}` : "New UI text", label: "Key, e.g. menu_continue", value: below ? nextTextKey(strings, below) : "",
+      validate: (v) => (!v ? "Give it a key." : !TEXT_KEY.test(v) ? "Letters, digits, _ . and - only." : all()[v] ? `${v} already exists.` : ""),
+    });
+    if (!key) return;
+    all()[key] = {};
+    ctx.session.uiTextChanged(key);
+    if (below) {
+      placeUiText(ctx.data.uiText, key, below);
+      ctx.session.uiTextOrderChanged();
+      if (!key.toLowerCase().includes(search.value.trim().toLowerCase())) search.value = "";
+    } else search.value = key;
+    draw();
+    const row = rowOf(key);
+    row?.scrollIntoView({ block: "nearest" });
+    row?.querySelector("textarea")?.focus({ preventScroll: true });
+  };
+
+  const move = (key, other, below) => {
+    placeUiText(ctx.data.uiText, key, other, below);
+    ctx.session.uiTextOrderChanged();
+    draw();
+    const row = rowOf(key);
+    row?.scrollIntoView({ block: "nearest" });
+    row?.querySelector(".text-grip").focus({ preventScroll: true });
+  };
+
+  const gripMenu = (anchor, key) => {
+    const i = shown.indexOf(key);
+    menu(anchor, [
+      { icon: "＋", label: "New text below", run: () => newText(key) },
+      { icon: "↑", label: "Move up", disabled: i === 0, run: () => move(key, shown[i - 1], false) },
+      { icon: "↓", label: "Move down", disabled: i === shown.length - 1, run: () => move(key, shown[i + 1], true) },
+      { icon: "⤵", label: "Move below…", run: async () => {
+        const other = await pick(anchor, { title: `Move ${key} below`, items: uiTextOrder(ctx.data.uiText).filter((k) => k !== key).map((k) => ({ value: k, label: k, hint: all()[k][ctx.locale] ?? "" })) });
+        if (other) move(key, other, true);
+      } },
+    ], key);
+  };
 
   const draw = () => {
+    const strings = all();
+    const own = sort.value === "own";
+    adopt.hidden = own || uiTextOrder(ctx.data.uiText).join() === uiTextByName(ctx.data.uiText).join();
     const q = (textQuery = search.value.trim()).toLowerCase();
     search.placeholder = `Search ${Object.keys(strings).length} texts…`;
-    const rows = Object.entries(strings)
-      .filter(([key, t]) => !q || key.toLowerCase().includes(q) || Object.values(t).some((v) => v?.toLowerCase().includes(q)))
-      .sort(([a], [b]) => a.localeCompare(b));
-    body.replaceChildren(...rows.slice(0, LIMIT).map(([key, t]) => h("tr",
-      h("td.key", h("code", key), h("button.mini.row-del", { type: "button", title: "Delete this text", onclick: async () => {
-        if (!(await confirm("Delete UI text", `Delete ${key} in every language? Anything in Unity that shows it will show nothing.`, "Delete", true))) return;
-        delete strings[key];
-        ctx.session.uiTextChanged(key);
-        draw();
-      } }, "✕")),
+    const keys = (own ? uiTextOrder : uiTextByName)(ctx.data.uiText)
+      .filter((key) => !q || key.toLowerCase().includes(q) || Object.values(strings[key]).some((v) => v?.toLowerCase().includes(q)));
+    shown = keys.slice(0, LIMIT);
+    body.replaceChildren(...shown.map((key) => h("tr", { dataset: { key } },
+      h("td.key",
+        own ? h("button.mini.text-grip", { type: "button", draggable: "true", title: "Drag to move it, click for more", "aria-label": `Move ${key}`, onclick: (e) => gripMenu(e.currentTarget, key) }, "⠿") : null,
+        h("code", key),
+        own ? h("button.mini.row-del", { type: "button", title: "New text below this one", onclick: () => newText(key) }, "＋") : null,
+        h("button.mini.row-del", { type: "button", title: "Delete this text", onclick: async () => {
+          if (!(await confirm("Delete UI text", `Delete ${key} in every language? Anything in Unity that shows it will show nothing.`, "Delete", true))) return;
+          delete all()[key];
+          ctx.session.uiTextChanged(key);
+          draw();
+        } }, "✕")),
       p.locales.map((l) => {
         const el = h("textarea.input.cell", { rows: 1, spellcheck: false, onchange: () => {
           setText(ctx, key, l.code, el.value.trim());
           el.classList.toggle("missing", !el.value.trim());
         } });
-        el.value = t[l.code] ?? "";
+        el.value = strings[key][l.code] ?? "";
         if (!el.value) el.classList.add("missing");
         return h("td", el);
       }))),
-    ...(rows.length > LIMIT ? [h("tr", h("td.dim", { colSpan: p.locales.length + 1 }, `${rows.length - LIMIT} more: search to find them.`))] : []));
+    ...(keys.length > LIMIT ? [h("tr", h("td.dim", { colSpan: p.locales.length + 1 }, `${keys.length - LIMIT} more: search to find them.`))] : []));
   };
 
   search.addEventListener("input", draw);
+  textDrag(body, move);
   draw();
   root.append(
-    h("div.section-head", search, h("button.btn.small-btn", { type: "button", onclick: async () => {
-      const key = await ask({ title: "New UI text", label: "Key, e.g. menu_continue", validate: (v) => (!v ? "Give it a key." : !/^[A-Za-z0-9_.-]+$/.test(v) ? "Letters, digits, _ . and - only." : strings[v] ? `${v} already exists.` : "") });
-      if (!key) return;
-      strings[key] = {};
-      ctx.session.uiTextChanged(key);
-      search.value = key;
-      draw();
-      body.querySelector("textarea")?.focus();
-    } }, "＋ Text"), gpTextButton(ctx, draw)),
+    h("div.section-head", search, sort, adopt, h("button.btn.small-btn", { type: "button", onclick: () => newText() }, "＋ Text"), gpTextButton(ctx, draw)),
     h("div.table-wrap", h("table.table.text-table", h("thead", h("tr", h("th", "Key"), p.locales.map((l) => h("th", l.name)))), body)));
+}
+
+// Dragging a row by its ⠿. move(key, other, below)
+function textDrag(body, move) {
+  let drag = null;     // the row
+  let to = null;       // { row, below }
+  const clear = () => {
+    for (const tr of body.querySelectorAll(".drop-before, .drop-after")) tr.classList.remove("drop-before", "drop-after");
+    to = null;
+  };
+  const end = () => {
+    clear();
+    drag?.classList.remove("dragged");
+    drag = null;
+  };
+  body.addEventListener("dragstart", (e) => {
+    const row = e.target.closest?.(".text-grip")?.closest("tr");
+    if (!row) return;     // selected text in a cell
+    drag = row;
+    e.dataTransfer.clearData();
+    e.dataTransfer.setData("application/x-gpsw-ui-text", row.dataset.key);     // not text, so a cell doesn't take it
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setDragImage(row.querySelector("code"), 0, 10);
+    row.classList.add("dragged");
+  });
+  const over = (e) => {
+    if (!drag) return;
+    clear();
+    const row = e.target.closest?.("tr[data-key]");
+    if (!row) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    const r = row.getBoundingClientRect();
+    const below = e.clientY > r.top + r.height / 2;
+    if (row === drag || (below ? row.nextElementSibling : row.previousElementSibling) === drag) return;     // where it is
+    to = { row, below };
+    row.classList.add(below ? "drop-after" : "drop-before");
+  };
+  body.addEventListener("dragover", over);
+  body.addEventListener("dragenter", over);
+  body.addEventListener("dragleave", (e) => { if (!body.contains(e.relatedTarget)) clear(); });
+  body.addEventListener("drop", (e) => {
+    if (!drag) return;
+    e.preventDefault();
+    const key = drag.dataset.key;
+    const target = to;
+    end();
+    if (target) move(key, target.row.dataset.key, target.below);
+  });
+  body.addEventListener("dragend", end);
 }
