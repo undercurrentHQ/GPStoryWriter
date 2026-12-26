@@ -86,6 +86,8 @@ directions; areas trigger when clicked, not when walked through. Story map for s
    Part 2 done (ai.js): drafts from Claude (claude-opus-5-5, fetch with the user's own key kept in localStorage, never in
    Drive or the repo), 25 rows a request with speaker, two lines before, glossary and per-language style notes; saved with
    a `draft:<hash>` stamp until accepted or edited.
+   Also without a key, through Claude Code: the request (150 rows, any languages together) is copied, pasted into a chat and
+   its JSON answer pasted back (`draftRequest` / `readAnswer`). Both are on the Translation and UI text pages (`draftJobs`).
 7. Preview player, then a playable story in the browser.
    Part 1 done (views/player.js): ▶ Play on a conversation and "Play from here" on a line. Its fades copy the game's ScreenFader
    (they run beside the text, a new one stops the last, only Wait_ holds the text); it starts covered where the story is (places.js `black` / `white`). Typewriter with markup,

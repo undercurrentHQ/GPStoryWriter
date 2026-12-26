@@ -6,7 +6,7 @@ import { renderText } from "../markup.js";
 import { sourceHash } from "../hash.js";
 import { confirm, ask, pick } from "../pickers.js";
 import { LANGUAGES } from "../project.js";
-import { aiKey, setAiKey, draftTranslations } from "../ai.js";
+import { aiKey, setAiKey, draftTranslations, draftRequest, readAnswer } from "../ai.js";
 import { toCsv, parseCsv } from "../csv.js";
 
 const PAGE = 150;
@@ -40,11 +40,10 @@ function collect(ctx) {
     walk(entry.data.body, entry);
   }
 
-  const strings = data.uiText.strings;
-  const from = (data.uiText.translatedFrom ??= {});
-  for (const key of Object.keys(strings).sort()) {
-    if (!strings[key]?.[src]) continue;
-    rows.push({ kind: "ui", key, holder: { get text() { return strings[key]; }, get translatedFrom() { return from[key]; } } });
+  // read each time: a save that merges another device's copy replaces them
+  for (const key of Object.keys(data.uiText.strings).sort()) {
+    if (!data.uiText.strings[key]?.[src]) continue;
+    rows.push({ kind: "ui", key, holder: { get text() { return data.uiText.strings[key]; }, get translatedFrom() { return data.uiText.translatedFrom?.[key]; } } });
   }
 
   for (const r of rows) {
@@ -62,7 +61,8 @@ function collect(ctx) {
         if (!Object.keys(holder.translatedFrom).length) delete holder.translatedFrom;
         session.changed(r.entry);
       } else {
-        const t = (strings[r.key] ??= {});
+        const t = (data.uiText.strings[r.key] ??= {});
+        const from = (data.uiText.translatedFrom ??= {});
         if (value) t[loc] = value;
         else delete t[loc];
         const f = (from[r.key] ??= {});
@@ -438,7 +438,33 @@ function row(ctx, r, src, loc, terms, hant) {
 
 // ---- Drafts from Claude -------------------------------------------------------------------------------
 
-const BATCH = 25;
+const BATCH = 25;         // rows per request to the API
+const CODE_BATCH = 150;   // rows per request pasted into Claude Code
+const WITH = "gpsw.draftWith";     // "api" or "code", as chosen last time in this browser
+const draftWith = () => localStorage.getItem(WITH) || (aiKey() ? "api" : "");
+
+// "Draft with Claude" on the UI text page: the missing and changed texts among keys, in one language or all of them.
+// Returns how many were saved.
+export async function draftUiTexts(ctx, anchor, keys) {
+  const p = ctx.data.project;
+  const src = p.sourceLocale;
+  const wanted = new Set(keys);
+  const rows = collect(ctx).filter((r) => r.kind === "ui" && wanted.has(r.key));
+  const jobs = p.locales.filter((l) => l.code !== src)
+    .map((l) => ({ loc: l.code, name: l.name, rows: rows.filter((r) => ["missing", "outdated"].includes(statusOf(r, src, l.code))) }))
+    .filter((j) => j.rows.length);
+  if (!jobs.length) { toast("Nothing missing or changed in the texts shown."); return 0; }
+  if (jobs.length === 1) return draftJobs(ctx, jobs, src);
+  const all = jobs.reduce((n, j) => n + j.rows.length, 0);
+  const which = await pick(anchor, { title: "Draft with Claude", items: [
+    { value: "", label: "All languages", hint: `${all} missing or changed` },
+    ...jobs.map((j) => ({ value: j.loc, label: j.name, hint: `${j.rows.length} missing or changed` })),
+  ], search: false });
+  if (which === undefined) return 0;
+  return draftJobs(ctx, which ? jobs.filter((j) => j.loc === which) : jobs, src);
+}
+
+export const isDraft = (ctx, key, loc) => !!ctx.data.uiText.translatedFrom?.[key]?.[loc]?.startsWith("draft:");
 
 async function needKey(change) {
   if (aiKey() && !change) return true;
@@ -452,36 +478,74 @@ async function needKey(change) {
 
 // Drafts rows' translations with Claude and saves them as drafts. Returns how many were saved.
 async function draftRows(ctx, rows, src, loc, single = false) {
+  if (!rows.length) { toast("Nothing missing or changed in the rows shown."); return 0; }
+  return draftJobs(ctx, [{ loc, rows }], src, single);
+}
+
+// Which Claude, and the go-ahead. Resolves with "api", "code" or null.
+async function askDraft(jobs, nameOf) {
+  const count = jobs.reduce((n, j) => n + j.rows.length, 0);
+  const requests = jobs.reduce((n, j) => n + Math.ceil(j.rows.length / BATCH), 0);
+  let how = draftWith() || "code";
+  const about = h("p.hint");
+  const keyTools = h("p", h("button.btn.small-btn", { type: "button", onclick: () => needKey(true).then(show).catch(fail) }, "Change key"), " ",
+    h("button.btn.small-btn", { type: "button", onclick: () => { setAiKey(""); toast("Key removed from this browser."); show(); } }, "Forget key"));
+  const show = () => {
+    about.textContent = how === "api"
+      ? `${requests} request(s), sent from this page and billed to your Anthropic API account.${aiKey() ? "" : " Asks for your API key first."}`
+      : `You copy a request, paste it into a Claude Code chat, and paste the answer back here${count > CODE_BATCH ? `, ${Math.ceil(count / CODE_BATCH)} times` : ""}. No API key; it counts toward your Claude plan.`;
+    keyTools.hidden = how !== "api" || !aiKey();
+  };
+  const option = (value, label) => h("label.toggle", h("input", { type: "radio", name: "draft-with", checked: how === value, onchange: () => { how = value; show(); } }), " ", label);
+  show();
+  const go = await modal({
+    title: "Draft with Claude",
+    body: h("div",
+      h("p", `Translate ${count} text(s) into ${jobs.map((j) => nameOf(j.loc)).join(", ")}. They are saved as drafts for you to check.`),
+      h("div.toggles", { role: "radiogroup", "aria-label": "Which Claude" }, option("code", "Claude Code (copy and paste)"), option("api", "Claude API (automatic)")),
+      about, keyTools,
+      h("p.hint", "Claude gets each text, its speaker, the two lines before it, the glossary and the style notes from the Translation page's Glossary tab.")),
+    actions: [{ label: "Cancel", value: false }, { label: "Draft", kind: "primary", value: true }],
+  });
+  if (!go) return null;
+  localStorage.setItem(WITH, how);
+  return how;
+}
+
+// jobs: [{ loc, rows }]. single: one row, without asking again which Claude.
+async function draftJobs(ctx, jobs, src, single = false) {
   const p = ctx.data.project;
   const nameOf = (code) => p.locales.find((l) => l.code === code)?.name ?? code;
-  if (!rows.length) { toast("Nothing missing or changed in the rows shown."); return 0; }
-  if (!(await needKey())) return 0;
-  if (!single) {
-    const choice = await modal({
-      title: "Draft with Claude",
-      body: h("div",
-        h("p", `Translate ${rows.length} row(s) into ${nameOf(loc)} with Claude (${Math.ceil(rows.length / BATCH)} request(s)). They are saved as drafts for you to check.`),
-        h("p.hint", "Claude gets each row's text, its speaker, the two lines before it, the glossary and the style notes from the Glossary tab.")),
-      actions: [{ label: "Cancel", value: null }, { label: "Change key", value: "key" }, { label: "Forget key", value: "forget" }, { label: "Draft", kind: "primary", value: "go" }],
-    });
-    if (choice === "forget") { setAiKey(""); toast("Key removed from this browser."); return 0; }
-    if (choice === "key") return (await needKey(true)) ? draftRows(ctx, rows, src, loc) : 0;
-    if (choice !== "go") return 0;
-  }
+  const how = single && draftWith() ? draftWith() : await askDraft(jobs, nameOf);
+  if (!how || (how === "api" && !(await needKey()))) return 0;
 
-  const strings = ctx.data.uiText.strings;
-  const speaker = (id) => (id ? `${strings[id]?.[src] ?? id}${strings[id]?.[loc] ? ` (${strings[id][loc]})` : ""}` : "");
-  const item = (r, i) => ({
-    id: String(i),
-    kind: r.kind === "ui" ? "ui" : r.choice ? "choice" : "line",
-    where: r.kind === "ui" ? r.key : r.entry.data.name,
-    ...(r.kind === "line" && !r.choice ? { speaker: speaker(r.speaker) } : {}),
-    source: r.holder.text[src],
-    ...(r.before?.length ? { before: r.before.map((b) => ({ speaker: speaker(b.speaker), source: b.holder.text?.[src] ?? "" })) } : {}),
-    ...(r.holder.text?.[loc] ? { old: r.holder.text[loc] } : {}),
+  const item = (r, id, loc) => {
+    const speaker = (who) => {
+      const t = ctx.data.uiText.strings[who];
+      return who ? `${t?.[src] ?? who}${t?.[loc] ? ` (${t[loc]})` : ""}` : "";
+    };
+    return {
+      id,
+      kind: r.kind === "ui" ? "ui" : r.choice ? "choice" : "line",
+      where: r.kind === "ui" ? r.key : r.entry.data.name,
+      ...(r.kind === "line" && !r.choice ? { speaker: speaker(r.speaker) } : {}),
+      source: r.holder.text[src],
+      ...(r.before?.length ? { before: r.before.map((b) => ({ speaker: speaker(b.speaker), source: b.holder.text?.[src] ?? "" })) } : {}),
+      ...(r.holder.text?.[loc] ? { old: r.holder.text[loc] } : {}),
+    };
+  };
+  const language = (loc) => ({
+    targetName: nameOf(loc), notes: p.translationNotes?.[loc],
+    glossary: (p.glossary ?? []).filter((g) => g.term && g.text?.[loc]).map((g) => ({ term: g.term, text: g.text[loc], note: g.note })),
   });
-  const glossary = (p.glossary ?? []).filter((g) => g.term && g.text?.[loc]).map((g) => ({ term: g.term, text: g.text[loc], note: g.note }));
+  const base = { game: p.game ?? "the game", sourceName: nameOf(src) };
+  const all = jobs.flatMap((j) => j.rows.map((r) => ({ r, loc: j.loc })));
+  const saved = how === "code" ? await draftByHand(all, item, language, base) : await draftByApi(all, item, language, base, nameOf, single);
+  if (!single && (saved || how === "api")) toast(saved < all.length ? `Saved ${saved} of ${all.length} draft(s).` : `Saved ${saved} draft(s). Check them on the Translation page, under “Claude's drafts”.`, saved < all.length ? "bad" : "ok", 6000);
+  return saved;
+}
 
+async function draftByApi(all, item, language, base, nameOf, single) {
   const abort = new AbortController();
   const status = h("p", "Starting…");
   const progress = single ? null : h("dialog.modal", h("h2", "Drafting with Claude"), h("div.modal-body", status),
@@ -490,11 +554,11 @@ async function draftRows(ctx, rows, src, loc, single = false) {
 
   let saved = 0;
   try {
-    for (let start = 0; start < rows.length && !abort.signal.aborted; start += BATCH) {
-      const batch = rows.slice(start, start + BATCH);
-      status.textContent = `Rows ${start + 1}–${start + batch.length} of ${rows.length}…`;
-      const request = () => draftTranslations({ game: p.game ?? "the game", sourceName: nameOf(src), targetName: nameOf(loc), items: batch.map(item),
-        glossary, notes: p.translationNotes?.[loc], signal: abort.signal });
+    for (let start = 0; start < all.length && !abort.signal.aborted;) {
+      const { loc } = all[start];     // one language per request
+      const batch = all.slice(start, start + BATCH).filter((x) => x.loc === loc);
+      status.textContent = `${nameOf(loc)}: ${start + 1}–${start + batch.length} of ${all.length}…`;
+      const request = () => draftTranslations({ ...base, ...language(loc), items: batch.map((x, i) => item(x.r, String(i), loc)), signal: abort.signal });
       let result;
       try { result = await request(); } catch (e) {
         if (!e.retryAfter) throw e;
@@ -502,7 +566,8 @@ async function draftRows(ctx, rows, src, loc, single = false) {
         await new Promise((ok) => setTimeout(ok, e.retryAfter * 1000));
         result = await request();
       }
-      batch.forEach((r, i) => { if (result[String(i)]) { r.save(loc, result[String(i)], undefined, true); saved++; } });
+      batch.forEach((x, i) => { if (result[String(i)]) { x.r.save(loc, result[String(i)], undefined, true); saved++; } });
+      start += batch.length;
     }
   } catch (e) {
     if (e.name !== "AbortError") throw Object.assign(e, { message: `${e.message}${saved ? ` (${saved} draft(s) saved before this)` : ""}` });
@@ -510,8 +575,77 @@ async function draftRows(ctx, rows, src, loc, single = false) {
     progress?.close();
     progress?.remove();
   }
-  if (!single) toast(saved < rows.length ? `Saved ${saved} of ${rows.length} draft(s).` : `Saved ${saved} draft(s). Check them under “Claude's drafts”.`, saved < rows.length ? "bad" : "ok", 6000);
   return saved;
+}
+
+// Through Claude Code: each request is copied and its answer pasted back.
+async function draftByHand(all, item, language, base) {
+  let saved = 0;
+  const parts = Math.ceil(all.length / CODE_BATCH);
+  for (let part = 0; part < parts; part++) {
+    const batch = all.slice(part * CODE_BATCH, (part + 1) * CODE_BATCH);
+    const tag = Math.random().toString(36).slice(2, 5);     // an older answer pasted by mistake matches nothing
+    const ids = batch.map((_, i) => `${tag}-${i + 1}`);
+    const languages = [...new Set(batch.map((x) => x.loc))].map((loc) => ({
+      ...language(loc), items: batch.map((x, i) => (x.loc === loc ? item(x.r, ids[i], loc) : null)).filter(Boolean),
+    }));
+    const answers = await exchange(draftRequest({ ...base, languages }), ids, parts > 1 ? ` (${part + 1} of ${parts})` : "");
+    if (!answers) break;
+    batch.forEach((x, i) => { if (answers[ids[i]]) { x.r.save(x.loc, answers[ids[i]], undefined, true); saved++; } });
+  }
+  return saved;
+}
+
+// Resolves with { id: text }, or null when cancelled.
+function exchange(request, ids, which) {
+  return new Promise((resolve) => {
+    let answers = null;
+    const close = (v) => { d.close(); d.remove(); resolve(v); };
+    const note = h("p.hint", { role: "status" });
+    const save = h("button.btn.primary", { type: "button", disabled: true, onclick: () => close(answers) }, "Save drafts");
+    const box = h("textarea.input.draft-answer", { rows: 6, spellcheck: false, placeholder: "Paste Claude's answer here", "aria-label": "Claude's answer", oninput: () => {
+      answers = null;
+      note.className = "hint";
+      note.textContent = "";
+      if (box.value.trim()) {
+        try {
+          answers = readAnswer(box.value, ids);
+          const n = Object.keys(answers).length;
+          note.textContent = n < ids.length ? `${n} of ${ids.length} translations found. You can save them and draft the rest later.` : `All ${n} translations found.`;
+        } catch (e) {
+          note.className = "bad small";
+          note.textContent = e.message;
+        }
+      }
+      save.disabled = !answers;
+    } });
+    const copy = h("button.btn.primary", { type: "button", onclick: async () => {
+      try {
+        await navigator.clipboard.writeText(request);
+        copy.textContent = "✓ Copied";
+        setTimeout(() => { copy.textContent = "Copy the request"; }, 2500);
+        box.focus();
+      } catch {     // no clipboard access: select it to copy by hand
+        text.closest("details").open = true;
+        text.focus();
+        text.select();
+      }
+    } }, "Copy the request");
+    const text = h("textarea.input.draft-answer", { rows: 8, readOnly: true, spellcheck: false, "aria-label": "The request" });
+    text.value = request;
+    const d = h("dialog.modal", h("h2", `Draft with Claude Code${which}`),
+      h("div.modal-body",
+        h("p", `1. Copy the request (${ids.length} text(s)) and paste it into a new Claude Code chat.`),
+        h("p", copy),
+        h("details", h("summary.dim.small", "See the request"), text),
+        h("p", "2. Copy Claude's whole answer and paste it here."),
+        box, note),
+      h("div.modal-actions", h("button.btn", { type: "button", onclick: () => close(null) }, "Cancel"), save));
+    d.addEventListener("cancel", (e) => { e.preventDefault(); if (!box.value.trim()) close(null); });
+    document.body.append(d);
+    d.showModal();
+    copy.focus();
+  });
 }
 
 // ---- Glossary -----------------------------------------------------------------------------------------

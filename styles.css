@@ -634,6 +634,8 @@ button.chip:hover { border-color: var(--accent); }
 .text-table td.key { white-space: nowrap; }
 .cell { width: 100%; min-width: 160px; resize: vertical; font: inherit; font-size: 13px; padding: 3px 6px; }
 .cell.missing { border-color: #6b3b3b; }
+.cell.draft { border-style: dashed; border-color: var(--accent); }
+.draft-answer { width: 100%; font-family: ui-monospace, monospace; font-size: 12px; }
 .row-del { opacity: 0; margin-left: 4px; }
 tr:hover .row-del, tr:focus-within .row-del { opacity: 1; }
 @media (hover: none) { .row-del { opacity: 1; } }

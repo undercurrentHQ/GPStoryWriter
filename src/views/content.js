@@ -5,6 +5,7 @@ import { playStory } from "./player.js";
 import { h, hue, fail, toast } from "../dom.js";
 import { hasPage, parseSignals, gpUiText, uiTextOrder, uiTextByName, placeUiText, isTopdown, isOther, TYPES, typeOf } from "../project.js";
 import { pick, menu, ask, confirm } from "../pickers.js";
+import { sourceHash } from "../hash.js";
 import { renameNames, portraitUses } from "../rename.js";
 import { localePicker, SECTIONS } from "./project.js";
 import { imageSlot, portraitDialog, portraitPreview, layersOf, soundButton, chooseFile } from "./media-ui.js";
@@ -12,7 +13,7 @@ import { importMedia, uploadMedia, adoptCutIns, cutInPath, mediaUrl } from "../m
 import * as drive from "../drive.js";
 import { locations, miniGames } from "./world.js";
 import { stages } from "./stages.js";
-import { translateView, addLanguage, moveLanguage, removeLanguage } from "./translate.js";
+import { translateView, addLanguage, moveLanguage, removeLanguage, draftUiTexts, isDraft } from "./translate.js";
 import { searchView } from "./search.js";
 import { storyScenesOf, stageConditions, bringsLight } from "../storyflow.js";
 import { storyOutline, sceneHref } from "../outline.js";
@@ -69,6 +70,12 @@ export function setText(ctx, key, locale, value) {
   const t = (strings[key] ??= {});
   if (value) t[locale] = value;
   else delete t[locale];
+  // Claude's draft, now edited by hand: checked
+  const from = ctx.data.uiText.translatedFrom?.[key];
+  if (from?.[locale]?.startsWith("draft:")) {
+    if (value) from[locale] = sourceHash(t[ctx.data.project.sourceLocale] ?? "");
+    else delete from[locale];
+  }
   ctx.session.uiTextChanged(key);
 }
 
@@ -1137,6 +1144,7 @@ function uiText(root, ctx) {
     toast("My order is now A to Z");
   } }, "Use as my order");
   let shown = [];
+  let found = [];     // every text the search finds
 
   // Moving a text or adding one below another is about the writer's own order: shows it.
   const showOwn = () => {
@@ -1201,6 +1209,7 @@ function uiText(root, ctx) {
     search.placeholder = `Search ${Object.keys(strings).length} texts…`;
     const keys = (own ? uiTextOrder : uiTextByName)(ctx.data.uiText)
       .filter((key) => !q || key.toLowerCase().includes(q) || Object.values(strings[key]).some((v) => v?.toLowerCase().includes(q)));
+    found = keys;
     shown = keys.slice(0, LIMIT);
     body.replaceChildren(...shown.map((key) => h("tr", { dataset: { key } },
       h("td.key",
@@ -1217,7 +1226,14 @@ function uiText(root, ctx) {
         const el = h("textarea.input.cell", { rows: 1, spellcheck: false, onchange: () => {
           setText(ctx, key, l.code, el.value.trim());
           el.classList.toggle("missing", !el.value.trim());
+          markDraft();
         } });
+        const markDraft = () => {
+          const draft = isDraft(ctx, key, l.code);
+          el.classList.toggle("draft", draft);
+          el.title = draft ? "Claude's draft, not checked yet: edit it here, or go through the drafts on the Translation page" : "";
+        };
+        markDraft();
         el.value = strings[key][l.code] ?? "";
         if (!el.value) el.classList.add("missing");
         return h("td", el);
@@ -1229,7 +1245,9 @@ function uiText(root, ctx) {
   textDrag(body, move);
   draw();
   root.append(
-    h("div.section-head", search, sort, adopt, h("button.btn.small-btn", { type: "button", onclick: () => newText() }, "＋ Text"), gpTextButton(ctx, draw)),
+    h("div.section-head", search, sort, adopt, h("button.btn.small-btn", { type: "button", onclick: () => newText() }, "＋ Text"),
+      p.locales.length > 1 ? h("button.btn.small-btn", { type: "button", title: "Translate the missing and changed texts shown with Claude", onclick: (e) => draftUiTexts(ctx, e.currentTarget, found).then((n) => { if (n) draw(); }).catch(fail) }, "✦ Draft with Claude") : null,
+      gpTextButton(ctx, draw)),
     h("div.table-wrap", h("table.table.text-table", h("thead", h("tr", h("th", "Key"), p.locales.map((l) => h("th", l.name)))), body)));
 }
 
