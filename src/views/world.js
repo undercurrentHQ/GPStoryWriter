@@ -228,10 +228,12 @@ export function whenDialog(ctx, when) {
   });
 }
 
-// An editable first-match rule list (arrival rules). onChange() after every edit.
-export function ruleList(ctx, rules, onChange) {
+// An editable first-match rule list (arrival rules). onChange() after every edit. extra(rule): more fields for a rule;
+// keep(rules): writes the list where it belongs before onChange; presentation: false where no script stages them.
+export function ruleList(ctx, rules, onChange, { extra = () => null, keep = null, presentation = true } = {}) {
   const conversations = () => [...ctx.data.byName.keys()].sort().map((n) => ({ value: n, label: n }));
   const change = () => {
+    keep?.(rules);
     onChange();
     ctx.redraw();
   };
@@ -241,6 +243,7 @@ export function ruleList(ctx, rules, onChange) {
         const v = await whenDialog(ctx, r.when);
         if (v) { r.when = v; change(); }
       } }, r.when?.requirements?.length ? `${i ? "else if" : "if"} ${describeWhen(r.when)}` : i ? "otherwise" : "always"),
+      extra(r),
       h("span.dim", "→"),
       pickerButton(r.conversation, "pick a conversation…", (a) => pick(a, { title: "Conversation", items: conversations(), current: r.conversation, search: true })
         .then((v) => { if (v) { r.conversation = v; change(); } })),
@@ -252,7 +255,7 @@ export function ruleList(ctx, rules, onChange) {
       h("button.mini", { type: "button", title: "More", onclick: (e) => menu(e.currentTarget, [
         i > 0 ? { icon: "↑", label: "Check earlier", run: () => { [rules[i - 1], rules[i]] = [rules[i], rules[i - 1]]; change(); } } : null,
         i < rules.length - 1 ? { icon: "↓", label: "Check later", run: () => { [rules[i + 1], rules[i]] = [rules[i], rules[i + 1]]; change(); } } : null,
-        { icon: "🎭", label: r.presentation ? "Change the presentation key…" : "Presentation key…", run: async () => {
+        !presentation ? null : { icon: "🎭", label: r.presentation ? "Change the presentation key…" : "Presentation key…", run: async () => {
           const v = await ask({ title: "Presentation key", label: `Staged by the ${isTopdown(ctx.data.project) ? "stage" : "location"}'s script (PresentConversation). Empty: none.`, value: r.presentation ?? "" });
           if (v == null) return;
           if (v.trim()) r.presentation = v.trim();

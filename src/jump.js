@@ -2,6 +2,7 @@
 // signal or page by name (or a line by its id or its text).
 import { h } from "./dom.js";
 import { hasPage, isOther } from "./project.js";
+import { gameLists, gameSections, listPage, entriesOf, oneOf } from "./game-lists.js";
 import { storyOutline, placeOf, numberOf, sceneTitle, sceneHref } from "./outline.js";
 
 let getCtx = null;
@@ -30,6 +31,8 @@ function entries(ctx) {
   const page = (section, find) => ({ href: `${base}/${section}`, find });
   const list = [];
   for (const [id, label] of PAGES) if (hasPage(p, id)) list.push({ kind: "Page", label, ...page(id) });
+  for (const [id, label] of gameSections(data)) list.push({ kind: "Page", label, ...page(id) });
+  for (const l of gameLists(data)) for (const e of entriesOf(data, l.key)) list.push({ kind: oneOf(l)[0].toUpperCase() + oneOf(l).slice(1), label: e.id, ...page(listPage(l.key), e.id) });
   const outline = storyOutline(data);
   for (const s of outline?.scenes ?? []) list.push({ kind: "Scene page", label: sceneTitle(data, s, locale), sub: `${s.number} · ${s.id}`, href: sceneHref(base, s.id) });
   const number = (name) => { const at = placeOf(outline, name); return at ? numberOf(at) : ""; };

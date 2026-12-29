@@ -3,6 +3,7 @@
 // (Not a story scene, and not `conversation.scene`, which is the conversation's group.)
 import { parseSignals } from "./project.js";
 import { conversationArgs } from "./storyflow.js";
+import { listRules, ruleHow } from "./game-lists.js";
 
 const formatSignal = (s) => [s.name, ...s.args].join("_");
 export const setSignal = (holder, signals) => {
@@ -43,6 +44,7 @@ export function dataStarts(project) {
       add(o, "locked", `${o.id} in ${s.id} is closed`);
     }
   }
+  for (const r of listRules(project)) add(r.rule, "conversation", ruleHow(r));
   return out;
 }
 

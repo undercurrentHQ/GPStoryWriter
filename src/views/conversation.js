@@ -26,7 +26,9 @@ import { replaceInPlace } from "../session.js";
 import { localePicker } from "./project.js";
 import { unityProblems } from "../unity.js";
 import { renameConversation, deleteConversation, showHistory } from "../conversations.js";
-import { chainOf } from "../chains.js";
+import { chainOf, chainIndex } from "../chains.js";
+import { choicesOf, entryOfConversation, speakerPicture } from "../game-lists.js";
+import { choiceItems, openEntry, picture } from "./game-lists.js";
 import { convHref as hrefOf, placeOf, numberOf, sceneTitle, sectionLabel, sceneHref, nextScenes, whyStarts, storyOutline } from "../outline.js";
 import { setWholeScene, splitSection, addSection } from "../sections.js";
 
@@ -189,6 +191,8 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
     problems = [...lintConversation(conv, ix), ...unityProblems(data, entry)];
     carried = carriedPortraits(conv.body);
     start = isOther(data.project) ? null : conversationStarts(data).get(conv.name) ?? null;
+    let leads = null;
+    owner = entryOfConversation(data, conv.name, (n) => (leads ??= chainIndex(data)).get(n)?.before ?? []);
     if (part) {
       const folded = part.folded();
       root.replaceChildren(...[
@@ -326,6 +330,7 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
 
   // ---- Where each line happens: the room's background (or a fullscreen picture) behind its card ----------------
 
+  let owner = null;     // whose conversation it is: an entry of one of the game's own lists (game-lists.js)
   let start = null;     // { place, why } from conversationStarts
   const noPlace = { loc: null, pic: null, black: false };
 
@@ -335,6 +340,7 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
       if (s) return h("a.badge.place-badge", { href: `#/p/${ctx.folderId ?? data.folder.id}/stages/${s.stage}`, title: `Starts when ${s.how}. Click to open the stage.` }, `📍 ${s.how}`);
       return h("span.badge.place-unknown", { title: "Give it to a door, a thing or an area on the Stages page, or start it from another conversation (Next_)." }, start ? `📍 ${start.why}` : "📍 nothing starts it yet");
     }
+    if (owner) return h("button.badge.place-badge", { type: "button", title: `${owner.entry.id} starts it. Click to open.`, onclick: () => openEntry(ctx, owner.list.key, owner.entry.id) }, owner.picture ? picture(owner.picture, ".small") : null, owner.how);
     if (isOther(data.project)) return null;
     if (!start) {
       return h("span.badge.place-unknown", { title: "Nothing says where it starts yet: make it a story scene's opening, a room's arrival rule or hotspot click, a mini game's follow-up, or start it from another conversation (Next_)." }, "📍 place unknown");
@@ -851,6 +857,8 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
   const displayName = (id) => data.text(id, loc) ?? id;
 
   function avatar(id) {
+    const seen = id ? speakerPicture(data, id, owner?.entry) : null;
+    if (seen) return picture(seen, ".face");
     return id ? h("span.avatar", { style: { "--h": hue(id) } }, (displayName(id) || "?").slice(0, 1).toUpperCase()) : h("span.avatar.none", "—");
   }
 
@@ -1509,6 +1517,8 @@ export function conversationView(root, ctx, fileName, startLine = null, part = n
           { value: "Idle", label: "Idle", icon: "🧍", hint: "Stops the action: stands normally again" },
         ] });
       }
+      case "Choice": return pick(anchor, { title, items: choiceItems(data, arg.from).map((c) => ({ ...c, value: String(c.value) })), current, search: true, emptyText: "Unity hasn't sent any yet.",
+        custom: choicesOf(data, arg.from) ? undefined : (t) => (/[_%]/.test(t) ? undefined : t) });
       case "Emote": return fromList(emotesOf(data), "❕");
       case "Sound": return fromList(data.project.sounds ?? [], "♪");
       case "Sprite": return fromList(data.project.sprites ?? [], "🖼");

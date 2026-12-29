@@ -6,6 +6,7 @@ import { ask, confirm } from "./pickers.js";
 import { parseSignals, refreshIndex } from "./project.js";
 import { walk } from "./lint.js";
 import { dataStarts } from "./chains.js";
+import { listRules, ruleHow, renamedInLists } from "./game-lists.js";
 import { sectionGone, sectionGoneNote } from "./sections.js";
 import { renamedInOrders } from "./outline.js";
 import { renderReadOnly } from "./views/readonly.js";
@@ -35,8 +36,9 @@ export function references(data, name) {
       }
     });
   }
-  const unity = [...new Set(dataStarts(data.project).filter((s) => s.name === name).map((s) => s.how))];
-  return { signals, unity };
+  const lists = [...new Set(listRules(data.project).filter((r) => r.rule.conversation === name).map(ruleHow))];     // changed here
+  const unity = [...new Set(dataStarts(data.project).filter((s) => s.name === name).map((s) => s.how))].filter((how) => !lists.includes(how));
+  return { signals, unity, lists };
 }
 
 // Makes a conversation and its file, and puts it into the open game.
@@ -124,6 +126,7 @@ export async function renameConversation(ctx, entry) {
   const notes = [];
   if (fixable.length) notes.push(h("li", `${fixable.length} signal${fixable.length === 1 ? "" : "s"} in other conversations will start “${name}” instead.`));
   if (fixable.length < refs.signals.length) notes.push(h("li.bad", `${refs.signals.length - fixable.length} signal${refs.signals.length - fixable.length === 1 ? "" : "s"} can't: they need a name starting with their prefix.`));
+  if (refs.lists.length) notes.push(h("li", `${refs.lists.join(", ")} will start “${name}” instead.`));
   if (refs.unity.length) notes.push(h("li.warn", `Unity still starts “${old}” from ${refs.unity.join(", ")}. Change those in Unity, or the Content Check will list them.`));
   notes.push(h("li.muted", "Code and interactables that start it by name aren't known here: the Content Check lists them after the sync."));
   if (!(await confirm("Rename", h("div", h("p", `Rename “${old}” to “${name}”?`), h("ul", notes)), "Rename"))) return;
@@ -132,7 +135,8 @@ export async function renameConversation(ctx, entry) {
   data.byName.delete(old);
   data.byName.set(name, entry);
   session.changed(entry);
-  if (renamedInOrders(data, old, name)) session.projectChanged();
+  const inLists = renamedInLists(data.project, old, name);
+  if (renamedInOrders(data, old, name) || inLists) session.projectChanged();
   for (const r of fixable) {
     const signals = parseSignals(r.holder.signal, data.signals);
     signals[r.k].args[r.i] = name.slice(r.prefix.length);
@@ -151,6 +155,7 @@ export async function deleteConversation(ctx, entry) {
   const notes = [];
   if (closes) notes.push(h("li", closes));
   else if (refs.signals.length) notes.push(h("li.warn", `${refs.signals.length} signal${refs.signals.length === 1 ? "" : "s"} in ${[...new Set(refs.signals.map((r) => r.entry.data.name))].join(", ")} start${refs.signals.length === 1 ? "s" : ""} it.`));
+  if (!closes && refs.lists.length) notes.push(h("li.warn", `${refs.lists.join(", ")} start${refs.lists.length === 1 ? "s" : ""} it.`));
   if (!closes && refs.unity.length) notes.push(h("li.warn", `Unity starts it from ${refs.unity.join(", ")}.`));
   const body = h("div",
     h("p", `Delete “${name}”? Its file goes to Drive's trash (restorable there for 30 days), and Unity removes the conversation at the next sync.`),

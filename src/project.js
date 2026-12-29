@@ -6,6 +6,7 @@ import { GP_SIGNALS, GP_TOPDOWN_SIGNALS, GP_INLINE_COMMANDS, GP_SOURCES } from "
 import { GP_UI_TEXT } from "./gp-ui-text.js";
 import { sourceHash } from "./hash.js";
 import { findPlanning, normalPlanning } from "./planning.js";
+import { GAME_FILE, readGameFile } from "./game-lists.js";
 
 export const FORMAT = 1;
 
@@ -38,10 +39,11 @@ export async function loadProject(folderId, onProgress, { cacheOnly = false } = 
   if (project.format > FORMAT) throw new Error(`This project is format ${project.format}; this Story Writer reads up to ${FORMAT}. Reload the page to update it.`);
   const uiText = index.uiText ? await read(index.uiText) : { strings: {} };
   const planning = index.planning ? await read(index.planning) : null;
+  const unityGame = await readGameFile(index.unityGame, offline);
   const conversations = await drive.pool(index.conversations, 6, async (file) => ({ file, data: await read(file) }), onProgress);
 
-  const files = { project: index.project, uiText: index.uiText, planning: index.planning ?? null, unityReport: index.unityReport ?? null, unityMaps: index.unityMaps ?? null, unityLooks: index.unityLooks ?? null, conversationsFolder: index.conversationsFolder };
-  return { folder: index.folder, files, project, uiText, planning, conversations, offline };
+  const files = { project: index.project, uiText: index.uiText, planning: index.planning ?? null, unityReport: index.unityReport ?? null, unityMaps: index.unityMaps ?? null, unityLooks: index.unityLooks ?? null, unityGame: index.unityGame ?? null, conversationsFolder: index.conversationsFolder };
+  return { folder: index.folder, files, project, uiText, planning, unityGame, conversations, offline };
 }
 
 // A made-up game shipped with the app (sample/), to try the Story Writer without signing in.
@@ -57,7 +59,8 @@ async function loadSample(id) {
   const index = await get("index.json");
   const project = await get("project.json");
   const conversations = await Promise.all(index.conversations.map(async (name) => ({ file: { id: name, name }, data: await get("conversations/" + name) })));
-  return { folder: { id, name: project.game + " (sample)" }, files: {}, project, uiText: await get("ui-text.json"), conversations, offline: false, sample: true };
+  const unityGame = index.unityGame ? await get(GAME_FILE) : null;
+  return { folder: { id, name: project.game + " (sample)" }, files: {}, unityGame, project, uiText: await get("ui-text.json"), conversations, offline: false, sample: true };
 }
 
 async function listProjectFiles(folderId) {
@@ -70,7 +73,7 @@ async function listProjectFiles(folderId) {
   const [inFolder, { file: planning }] = await Promise.all([convFolder ? drive.children(convFolder.id) : [], findPlanning(folderId, top)]);
   const conversations = inFolder.filter((f) => f.name.endsWith(".json"));
   conversations.sort((a, b) => fileOrder(a.name) - fileOrder(b.name));
-  return { folder, project, uiText: find("ui-text.json") ?? null, planning, unityReport: find("unity-report.json") ?? null, unityMaps: find("unity-maps.json") ?? null, unityLooks: find("unity-looks.json") ?? null, conversations, conversationsFolder: convFolder ?? null };
+  return { folder, project, uiText: find("ui-text.json") ?? null, planning, unityReport: find("unity-report.json") ?? null, unityMaps: find("unity-maps.json") ?? null, unityLooks: find("unity-looks.json") ?? null, unityGame: find(GAME_FILE) ?? null, conversations, conversationsFolder: convFolder ?? null };
 }
 
 const fileOrder = (name) => {
@@ -222,7 +225,7 @@ export async function dropCached(folderId) {
   await dropMedia(folderId);
   const index = await getCached("index:" + folderId).catch(() => null);
   if (!index) return;
-  const files = [index.project, index.uiText, index.planning, index.unityReport, index.unityMaps, index.unityLooks, ...index.conversations].filter(Boolean);
+  const files = [index.project, index.uiText, index.planning, index.unityReport, index.unityMaps, index.unityLooks, index.unityGame, ...index.conversations].filter(Boolean);
   await Promise.all([deleteCached("index:" + folderId), ...files.map((f) => deleteCached(f.id))]);
 }
 
@@ -287,6 +290,8 @@ export function refreshIndex(data) {
       data.signals.set(s.name, { ...mine, args: mine.args.map((a, i) => (a.kind === "Text" ? { ...a, kind: s.args[i].kind } : a)) });
     }
   }
+  // the game's own, as its code declares them now
+  for (const s of data.unityGame?.signals ?? []) if (data.signals.get(s.name)?.source !== "StoryWriter") data.signals.set(s.name, s);
   data.characters = new Map(project.characters.map((c) => [c.id, c]));
   data.sceneNames = new Map(project.scenes.map((s) => [s.value, s.name]));
   data.usage = null;

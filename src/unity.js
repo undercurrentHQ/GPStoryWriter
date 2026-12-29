@@ -4,6 +4,8 @@
 import * as drive from "./drive.js";
 import { fits } from "./fit.js";
 import { refreshMaps } from "./maps.js";
+import { refreshGame } from "./game-lists.js";
+import { refreshIndex } from "./project.js";
 import { getCached, putCached } from "./store.js";
 
 export const REPORT_FILE = "unity-report.json";
@@ -38,6 +40,13 @@ export function watchUnityReport(data) {
     if (Date.now() - last < 20000 || !data.files?.unityReport || data.offline) return;
     last = Date.now();
     refreshMaps(data).then((changed) => changed && dispatchEvent(new Event("gpsw:unity")), () => {});
+    refreshGame(data).then((changed) => {
+      if (!changed) return;
+      refreshIndex(data);
+      // other pages on the left: all of it is drawn again, unless something is being written
+      const busy = document.querySelector("dialog[open], .popover") || document.activeElement?.closest?.("input, textarea, [contenteditable]");
+      dispatchEvent(changed.pages && !busy ? new HashChangeEvent("hashchange") : new Event("gpsw:unity"));
+    }, () => {});
     try {
       const meta = await drive.meta(data.files.unityReport.id);
       if (meta.md5Checksum === data.files.unityReport.md5Checksum) return;

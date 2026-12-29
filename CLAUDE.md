@@ -55,6 +55,11 @@ picture (a new stage can start from one), camera and footsteps. `mapOf` (maps.js
 `unityPlacesOf` are Unity's own. `src/stage-checks.js` fills the map from the start points and reports ways out of it, things out
 of reach and start points in walls. Tilemaps, scattered nature, effects and code stay in Unity. A project with `type: "other"` (`isOther`) is any
 other genre: no story scenes, places or map pages (`hasPage`). `#/p/sample-topdown` is a made-up one.
+A game's own content (`src/game-lists.js`, `views/game-lists.js`; any genre): Unity describes its lists, choices and signals in unity-game.json
+(FORMAT.md), the page is built from that, the entries are in `project.gameLists`. Never put a game's name or content in this repo: what a game
+needs is described by its own Unity code. Rules and conditions in entries are found by their shape (`listRules`, `listConditions`), so renames,
+uses and chains follow them; a conversation shows whose it is (`entryOfConversation`) and that picture beside their lines.
+unity-game.json is read in `loadProject`, since it decides which pages there are.
 Stage directions are signals (`Emote_`, `Walk_`, `Act_`, `CamTo_`, `CamBack_`, `Follow_`, `StopFollow_`, `WaitDone`, `GoStage_`) that name markers, NPCs and emotes
 (`src/markers.js`: from Unity's report, else the export); the picker and lint put the stages a conversation plays in first.
 Unity's pictures of the maps (`src/maps.js`, unity-maps.json) are shown on the Stages page and in the player. A thing's item and

@@ -15,6 +15,7 @@ import { storyOutline, placeOf } from "../outline.js";
 import { chainOf } from "../chains.js";
 import { loadUnityReport, watchUnityReport } from "../unity.js";
 import { loadMaps } from "../maps.js";
+import { gameSections, makeGameFile } from "../game-lists.js";
 import { installJump } from "../jump.js";
 import { recordProgress } from "../progress.js";
 
@@ -59,7 +60,12 @@ export const SECTIONS = [
 ];
 
 // The pages of this kind of game: a topdown game's story hangs on its stages, a visual novel's on story scenes and rooms.
-export const sectionsOf = (project) => SECTIONS.filter(([id]) => hasPage(project, id));
+// The game's own lists (game-lists.js) come after its places.
+export function sectionsOf(data) {
+  const pages = SECTIONS.filter(([id]) => hasPage(data.project, id));
+  pages.splice(pages.findIndex(([id]) => id === "characters"), 0, ...gameSections(data));
+  return pages;
+}
 
 // Games opened on this computer (their copy is kept in IndexedDB): listed on the start page, openable offline.
 const RECENT_KEY = "gpsw:recent";
@@ -122,6 +128,7 @@ export function projectView(root, { folderId, section = "conversations", item, l
       render(root, current.data, section, item, line, within);
       loadUnityReport(data).then(() => dispatchEvent(new Event("gpsw:unity")), () => {});
       loadMaps(data).then(() => (data.maps || data.unityLooks) && dispatchEvent(new Event("gpsw:unity")), () => {});
+      makeGameFile(data).catch(() => {});
       watchUnityReport(data);
       keepPictures(data).catch(() => {});
     }, (e) => {
@@ -156,7 +163,7 @@ function render(root, data, section, item, line, within) {
   const place = asked ? { scene: asked, index: 0 } : entry ? placeOf(outline, entry.data.name, within) : null;
   Object.assign(ctx, { outline, within: place?.scene.id ?? null });
 
-  const nav = navigator(ctx, sectionsOf(data.project), outline, entry || place ? { name: entry?.data.name ?? null, scene: place?.scene.id ?? null } : null);
+  const nav = navigator(ctx, sectionsOf(data), outline, entry || place ? { name: entry?.data.name ?? null, scene: place?.scene.id ?? null } : null);
   root.append(h("div.layout", nav.el, main));
   installJump(() => (root.isConnected ? ctx : null));
 

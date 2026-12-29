@@ -30,6 +30,8 @@ import { lookDialog, lookThumb, bringInCard } from "./look-ui.js";
 import { hasPictures } from "../looks.js";
 import { rowDrag } from "./row-drag.js";
 import { todoCard } from "./todo.js";
+import { isListPage, listOfPage, listConditions, words } from "../game-lists.js";
+import { gameListPage } from "./game-lists.js";
 
 const ID = /^[A-Za-z][A-Za-z0-9]*$/;
 const FLAG = /^[A-Za-z][A-Za-z0-9_]*$/;
@@ -46,7 +48,8 @@ const TOPDOWN_ARG_KINDS = [
 export function contentView(root, ctx) {
   if (ctx.section === "map" && hasPage(ctx.data.project, "story")) ctx = { ...ctx, section: "story" };     // an old link
   const pages = { conversations: overview, stages, story, characters, locations, items, minigames: miniGames, flags, signals, sounds, cutins: cutIns, text: uiText, translate: translateView, search: searchView, marks: marksView, map: mapView };
-  const title = SECTIONS.find(([id]) => id === ctx.section)?.[1] ?? "Overview";
+  if (isListPage(ctx.section)) pages[ctx.section] = gameListPage;
+  const title = SECTIONS.find(([id]) => id === ctx.section)?.[1] ?? listOfPage(ctx.data, ctx.section)?.name ?? "Overview";
   const draw = () => {
     const scroll = document.scrollingElement.scrollTop;
     root.replaceChildren(h("div.page-head",
@@ -59,7 +62,7 @@ export function contentView(root, ctx) {
   draw();
   const onReloaded = () => (root.isConnected ? draw() : removeEventListener("gpsw:reloaded", onReloaded));
   addEventListener("gpsw:reloaded", onReloaded);
-  const onUnity = () => (!root.isConnected ? removeEventListener("gpsw:unity", onUnity) : ((ctx.section === "conversations" && !document.activeElement?.closest(".todo-card")) || ctx.section === "map" || ctx.section === "stages" || (["characters", "locations"].includes(ctx.section) && !document.querySelector("dialog[open]") && !root.contains(document.activeElement))) ? draw() : null);
+  const onUnity = () => (!root.isConnected ? removeEventListener("gpsw:unity", onUnity) : ((ctx.section === "conversations" && !document.activeElement?.closest(".todo-card")) || ctx.section === "map" || ctx.section === "stages" || ((["characters", "locations"].includes(ctx.section) || isListPage(ctx.section)) && !document.querySelector("dialog[open]") && !root.contains(document.activeElement))) ? draw() : null);
   addEventListener("gpsw:unity", onUnity);
 }
 
@@ -170,7 +173,7 @@ function usage(ctx) {
   for (const loc of ctx.data.project.locations) {
     for (const r of loc.arrivalRules ?? []) for (const q of r.when?.requirements ?? []) if (q.kind === "Flag" || q.kind === "State") bump(u.flagsRead, q.value, "arrival at " + loc.id);
   }
-  for (const { when, where } of stageConditions(ctx.data.project)) for (const q of when.requirements ?? []) if (q.kind === "Flag" || q.kind === "State") bump(u.flagsRead, q.value, where);
+  for (const { when, where } of [...stageConditions(ctx.data.project), ...listConditions(ctx.data.project)]) for (const q of when.requirements ?? []) if (q.kind === "Flag" || q.kind === "State") bump(u.flagsRead, q.value, where);
   return (ctx.data.usage = u);
 }
 
@@ -1032,7 +1035,7 @@ function signals(root, ctx) {
     h("table.table", h("thead", h("tr", h("th", "Signal"), h("th", "Arguments"), h("th", "What it does"), h("th", "Uses"))),
       h("tbody", theirs.map((s) => h("tr",
         h("td", h("code", s.name), h("div.dim.small", s.source)),
-        h("td", h("div.chips", (s.args ?? []).map((a) => h("span.chip", { title: a.values?.length ? a.values.join(", ") : "" }, a.name, h("span.dim", " " + a.kind))))),
+        h("td", h("div.chips", (s.args ?? []).map((a) => h("span.chip", { title: a.values?.length ? a.values.join(", ") : "" }, a.name, h("span.dim", " " + (a.kind === "Choice" ? `from ${words(a.from ?? "")}` : a.kind)))))),
         h("td.muted", s.description ?? ""),
         h("td", used(u.signals.get(s.name))))))));
 }

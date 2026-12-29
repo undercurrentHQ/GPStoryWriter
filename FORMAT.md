@@ -17,6 +17,7 @@ syncs). Removing a game moves the folder to Drive's trash.
   project.json                  content: locales, characters, flags, states, signals, story scenes, locations, items, mini games
   ui-text.json                  UI_Text strings, every locale
   unity-report.json             written by Unity (see Unity report); the tool only creates it
+  unity-game.json               written by Unity (see unity-game.json); the tool only creates it
   tool/planning.json            the tool's only: to-dos and story scenes marked as done; Unity never reads this folder
   conversations/<scene>_<id>.json   one file per conversation (scene number, conversation id)
   media/                        pictures and sounds (see Media)
@@ -86,6 +87,7 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
       "name": "Go", "description": "...",
       "args": [ { "name": "location", "kind": "Location", "prefix": "", "allowList": false, "values": [] } ],
       // kind: Text, Number, WholeNumber, Conversation, Location, StoryScene, Stage, Sound, Sprite (a value names one of those; only a Sound's may contain "_");
+      // Choice (with "from": one of the game's own lists or choices, unity-game.json; only in the signals Unity sends there);
       // topdown: StartPoint (of the stage before it), Marker (a place's id, or Player), Walker (one that walks), Emote,
       // Action (an own action in animationSets, or Idle: ends one)
       "location": "Hall",                    // optional, for one made in the tool: the location (topdown: "stage") whose own
@@ -216,6 +218,8 @@ All files are UTF-8 JSON. Unknown keys must be kept by whoever rewrites a file (
   "sprites": [ "spriteName", ... ]           // cut-ins ([$show:name], [$showi:name], [$showf:name], Sprite arguments; show/showf may add options after commas: fade-in seconds (0 = at once), "pop" for a cut-in, "shake" for a fullscreen picture, e.g. [$show:name,0.3,pop])
   "cutIns": { "spriteName": "media/cut-ins/..." },   // each cut-in's picture (absent: Unity keeps its own; the tool
                                              // makes it from media/cut-ins/<name>.* the first time a cut-in is changed)
+  "gameLists": { "customers": [ { "id": "Ann", ... } ] }   // the game's own lists (see unity-game.json), in order: list key → entries.
+                                             // A list that isn't there yet is Unity's own business; an empty one is empty.
 }
 ```
 
@@ -401,6 +405,39 @@ In a topdown game, `playthrough` names the stage as `location` (no `storyScene`)
 With `layout`, the tool wraps every line itself as you type (`src/fit.js`) and drops Unity's own "Text overflow"
 results; with `playthrough`, a topdown game's Story map marks what the play-through played; `tests` show on Overview, the Story map
 and the conversation they're about.
+
+## unity-game.json
+
+What the tool should know about a game's own content, so that it can be written here without the tool knowing the game: lists
+(people who come by, shops, quests…), what can be chosen in them, and the signals of the game's own code. Made by the game's own
+part of the sync (an `IStoryWriterExtension` in the game: `AddReportFiles`, and `ApplyContent` for the entries, which are in
+`StoryProject.Extra["gameLists"]`). Created empty (`{}`) by the tool like the report; Unity sends it when it changed and never downloads it.
+
+```jsonc
+{ "format": 1,
+  "lists": [ {                               // each is a page; its entries are project.json's gameLists[key]
+    "key": "customers", "name": "Customers", "one": "customer", "hint": "Above the list.",
+    "fields": [ {
+      "key": "look",                         // the entry's key. "id" is taken: letters and digits, unique in the list
+      "label": "Looks like", "hint": "", "group": "Who",      // group: a heading before this field
+      "kind": "Choice",
+      "default": null,                       // what a missing key means: the tool writes no key for a value that is the default
+      "empty": "Made up",                    // Choice, Character, Number, Text: nothing may be chosen, and what that is called
+      "required": true, "summary": true,     // summary: in the entry's one line; or a text with {} for the value, "to floor {}"
+      "showIf": { "key": "other", "is": false },
+      "differsFrom": { "key": "other", "message": "Said when both have the same value." }
+    } ] } ],
+  "choices": { "looks": [ { "id": "Red", "name": "Red", "hint": "", "group": "", "picture": "data:image/png;base64,..." } ] },   // id: a string or a number
+  "signals": [ { "name": "CustomerComes", "description": "", "source": "MyGame", "args": [ { "name": "customer", "kind": "Choice", "from": "customers" } ] } ]
+}
+```
+
+Field kinds: `Text`, `Number` (`min`, `max`; whole), `Toggle`, `Select` (`options`: `[{ id, name }]`), `Choice` (`from`: a key of `choices` or
+of a list; `what`: the word for one in messages), `Character`, `When` (a condition, as a rule's `when`; absent = always), `Rules` (Rule[], first match;
+`extra`: more fields per rule, written into the rule).
+An entry's picture is that of the first Choice that has one; `emptyFrom` names choices with the entries' own ids, for while nothing is chosen.
+`choices[<a list's key>]` are entries that exist only in Unity: signals may name them, the tool doesn't change them.
+Signals here win over ones with the same name in project.json, except the tool's own.
 
 ## Translation CSV
 

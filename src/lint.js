@@ -2,6 +2,7 @@
 // empty lines and choices, conditions that can't be met. Unity's Content Check still runs after every sync; this
 // catches the same mistakes before they leave the browser.
 import { parseSignals } from "./project.js";
+import { choicesOf } from "./game-lists.js";
 import { toAtoms } from "./richtext.js";
 import { parsePicture } from "./markup.js";
 import { ownActionNames, lookOfMarker, hasAction } from "./looks.js";
@@ -39,6 +40,7 @@ export function lintIndex(data) {
     lookOf: (id) => lookOfMarker(data, id),
     knowsWalkers: knowsWalkers(data),
     stagesOf: (name) => stagesOfConversation(data, name),
+    choices: (from) => choicesOf(data, from),
     conversations: new Set(data.conversations.map((c) => c.data.name)),
     conversation: (name) => data.byName.get(name)?.data ?? null,
     leadsTo: (s) => conversationArgs(s, data)[0] ?? null,
@@ -267,6 +269,10 @@ export function lintConversation(conv, ix) {
         if (!ix.actions.has(v)) return `no action called ${v}.`;
         const look = ix.lookOf(before);
         return look && !hasAction(look, v) ? `${before} has no pictures for ${v}.` : "";
+      }
+      case "Choice": {     // of the game's own; nothing to check against until Unity sent them
+        const known = ix.choices(arg.from);
+        return !known || known.some((c) => String(c.id) === v) ? "" : `no ${arg.name} called ${v}.`;
       }
       case "Emote": return ix.emotes.has(v) ? "" : `no emote called ${v}.`;
       case "Conversation": return ix.conversations.has((arg.prefix ?? "") + v) ? "" : `no conversation called ${(arg.prefix ?? "") + v}.`;
